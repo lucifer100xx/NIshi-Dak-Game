@@ -26,8 +26,13 @@ export class CameraController {
   private targetFov = 46;
   private time = 0;
 
+  // Temporary cinematic focus (e.g. pond reflection horror, hallway lightning reveal)
+  private focusTimer = 0;
+  private focusPos = new THREE.Vector3();
+  private focusLook = new THREE.Vector3();
+
   constructor(aspect: number) {
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.15, 160);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.15, 260);
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentTarget);
   }
@@ -40,6 +45,7 @@ export class CameraController {
     const cx = THREE.MathUtils.clamp(x, this.bounds.minX, this.bounds.maxX);
     this.currentPos.set(cx, y + this.bounds.offsetY, z + this.bounds.offsetZ);
     this.currentTarget.set(cx, y + this.bounds.lookOffsetY, z * 0.4);
+    this.focusTimer = 0;
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentTarget);
   }
@@ -48,12 +54,20 @@ export class CameraController {
     this.shakeIntensity = Math.min(1.0, this.shakeIntensity + amount);
   }
 
+  public triggerCinematicFocus(pos: THREE.Vector3, lookAt: THREE.Vector3, duration: number): void {
+    this.focusPos.copy(pos);
+    this.focusLook.copy(lookAt);
+    this.focusTimer = duration;
+  }
+
   public update(
     dt: number,
     playerPos: THREE.Vector3,
     facingDir: number,
     options: {
       isChased: boolean;
+      isIndoor?: boolean;
+      isHiding?: boolean;
       fear: number;
       cameraShakeEnabled: boolean;
       overridePos?: THREE.Vector3 | null;
@@ -62,33 +76,54 @@ export class CameraController {
   ): void {
     this.time += dt;
 
-    if (options.overridePos && options.overrideLookAt) {
-      this.currentPos.x = THREE.MathUtils.damp(this.currentPos.x, options.overridePos.x, 3.2, dt);
-      this.currentPos.y = THREE.MathUtils.damp(this.currentPos.y, options.overridePos.y, 3.2, dt);
-      this.currentPos.z = THREE.MathUtils.damp(this.currentPos.z, options.overridePos.z, 3.2, dt);
+    if (this.focusTimer > 0) {
+      this.focusTimer = Math.max(0, this.focusTimer - dt);
+    }
 
-      this.currentTarget.x = THREE.MathUtils.damp(this.currentTarget.x, options.overrideLookAt.x, 3.6, dt);
-      this.currentTarget.y = THREE.MathUtils.damp(this.currentTarget.y, options.overrideLookAt.y, 3.6, dt);
-      this.currentTarget.z = THREE.MathUtils.damp(this.currentTarget.z, options.overrideLookAt.z, 3.6, dt);
+    const activeOverridePos = options.overridePos ?? (this.focusTimer > 0 ? this.focusPos : null);
+    const activeOverrideLook = options.overrideLookAt ?? (this.focusTimer > 0 ? this.focusLook : null);
+
+    if (activeOverridePos && activeOverrideLook) {
+      this.currentPos.x = THREE.MathUtils.damp(this.currentPos.x, activeOverridePos.x, 3.0, dt);
+      this.currentPos.y = THREE.MathUtils.damp(this.currentPos.y, activeOverridePos.y, 3.0, dt);
+      this.currentPos.z = THREE.MathUtils.damp(this.currentPos.z, activeOverridePos.z, 3.0, dt);
+
+      this.currentTarget.x = THREE.MathUtils.damp(this.currentTarget.x, activeOverrideLook.x, 3.4, dt);
+      this.currentTarget.y = THREE.MathUtils.damp(this.currentTarget.y, activeOverrideLook.y, 3.4, dt);
+      this.currentTarget.z = THREE.MathUtils.damp(this.currentTarget.z, activeOverrideLook.z, 3.4, dt);
 
       this.camera.position.copy(this.currentPos);
       this.camera.lookAt(this.currentTarget);
       return;
     }
 
-    // Look-ahead along movement direction
-    const desiredLookAhead = facingDir * (options.isChased ? 2.6 : 1.65);
-    this.lookAheadX = THREE.MathUtils.damp(this.lookAheadX, desiredLookAhead, 2.8, dt);
+    // Context-aware look-ahead & framing distance
+    const desiredLookAhead = facingDir * (options.isChased ? 3.0 : options.isIndoor ? 1.15 : 1.85);
+    this.lookAheadX = THREE.MathUtils.damp(this.lookAheadX, desiredLookAhead, 2.9, dt);
+
+    // Gradually move camera closer as fear rises, or tighter indoors, wider during calm exploration or chases
+    const fearZoom = Math.max(0, (options.fear - 25) / 75) * 1.15;
+    const indoorZoom = options.isIndoor ? 1.25 : 0;
+    const hidingZoom = options.isHiding ? 0.75 : 0;
+    const chasePullBack = options.isChased ? 1.3 : 0;
 
     const desiredX = THREE.MathUtils.clamp(
       playerPos.x + this.lookAheadX,
       this.bounds.minX,
       this.bounds.maxX,
     );
-    const desiredY = playerPos.y + this.bounds.offsetY + (options.isChased ? 0.25 : 0);
-    const desiredZ = playerPos.z * 0.45 + this.bounds.offsetZ + (options.isChased ? 1.15 : 0);
+    const desiredY =
+      playerPos.y +
+      this.bounds.offsetY +
+      (options.isChased ? 0.28 : 0) -
+      (options.isIndoor ? 0.25 : 0) -
+      (options.isHiding ? 0.3 : 0);
+    const desiredZ = Math.max(
+      5.4,
+      playerPos.z * 0.42 + this.bounds.offsetZ + chasePullBack - fearZoom - indoorZoom - hidingZoom,
+    );
 
-    const smooth = options.isChased ? 6.5 : 4.2;
+    const smooth = options.isChased ? 6.6 : 4.2;
     this.currentPos.x = THREE.MathUtils.damp(this.currentPos.x, desiredX, smooth, dt);
     this.currentPos.y = THREE.MathUtils.damp(this.currentPos.y, desiredY, smooth, dt);
     this.currentPos.z = THREE.MathUtils.damp(this.currentPos.z, desiredZ, smooth, dt);
@@ -101,39 +136,31 @@ export class CameraController {
     this.currentTarget.x = THREE.MathUtils.damp(this.currentTarget.x, targetX, 6.2, dt);
     this.currentTarget.y = THREE.MathUtils.damp(
       this.currentTarget.y,
-      playerPos.y + this.bounds.lookOffsetY,
+      playerPos.y + this.bounds.lookOffsetY - (options.isHiding ? 0.25 : 0),
       5.5,
       dt,
     );
     this.currentTarget.z = THREE.MathUtils.damp(this.currentTarget.z, playerPos.z * 0.55, 5.5, dt);
 
-    // FOV widens slightly during chase for speed & tension
-    this.targetFov = options.isChased ? 54 : 46;
+    // Dynamic FOV: wider during chase, tighter during tense moments
+    this.targetFov = options.isChased ? 55 : options.isIndoor ? 44 : 46 - fearZoom * 1.6;
     if (Math.abs(this.camera.fov - this.targetFov) > 0.05) {
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, this.targetFov, 4.0, dt);
       this.camera.updateProjectionMatrix();
     }
 
-    // Decay impact/thunder shake + subtle fear handheld sway
+    // Impact/thunder shake + subtle nervous breathing handheld sway
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 1.9);
     let sx = 0;
     let sy = 0;
     if (options.cameraShakeEnabled) {
-      const fearSway = Math.max(0, (options.fear - 30) / 70) * 0.055;
-      const totalShake = this.shakeIntensity * 0.24 + (options.isChased ? 0.065 : 0);
-      sx =
-        Math.sin(this.time * 19.3) * totalShake +
-        Math.sin(this.time * 1.8) * fearSway;
-      sy =
-        Math.cos(this.time * 23.1) * totalShake +
-        Math.cos(this.time * 2.4) * fearSway;
+      const fearSway = Math.max(0, (options.fear - 28) / 72) * 0.055;
+      const totalShake = this.shakeIntensity * 0.24 + (options.isChased ? 0.068 : 0);
+      sx = Math.sin(this.time * 19.3) * totalShake + Math.sin(this.time * 1.8) * fearSway;
+      sy = Math.cos(this.time * 23.1) * totalShake + Math.cos(this.time * 2.4) * fearSway;
     }
 
-    this.camera.position.set(
-      this.currentPos.x + sx,
-      this.currentPos.y + sy,
-      this.currentPos.z,
-    );
+    this.camera.position.set(this.currentPos.x + sx, this.currentPos.y + sy, this.currentPos.z);
     this.camera.lookAt(this.currentTarget);
   }
 

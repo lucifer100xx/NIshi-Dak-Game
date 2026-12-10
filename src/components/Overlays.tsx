@@ -13,10 +13,14 @@ export const CutsceneOverlay: React.FC<{
     Math.floor(progress * cutscene.lines.length),
   );
   const currentLine = cutscene.lines[lineIndex];
+  const isDawn = Boolean(cutscene.isDawn);
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col justify-between pointer-events-auto bg-[#06090D]/55">
-      {/* Top cinematic letterbox bar */}
+    <div
+      className={`fixed inset-0 z-30 flex flex-col justify-between pointer-events-auto ${
+        isDawn ? 'bg-gradient-to-b from-[#2A1F18]/50 via-transparent to-[#1B130E]/65' : 'bg-[#06090D]/55'
+      }`}
+    >
       <div className="h-14 sm:h-16 bg-[#040608] w-full flex items-center justify-end px-6">
         <button
           onClick={onSkip}
@@ -26,7 +30,6 @@ export const CutsceneOverlay: React.FC<{
         </button>
       </div>
 
-      {/* Center cinematic quote or Title Card */}
       <div className="flex-1 flex flex-col items-center justify-center px-6 text-center space-y-5">
         {cutscene.titleCard ? (
           <div className="space-y-3">
@@ -44,16 +47,15 @@ export const CutsceneOverlay: React.FC<{
 
         {currentLine && (
           <p
-            className={`max-w-2xl text-lg sm:text-2xl text-[#ECE6DC] leading-relaxed drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] ${
-              language === 'bn' ? 'font-bengali' : 'font-display italic'
-            }`}
+            className={`max-w-2xl text-lg sm:text-2xl leading-relaxed drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)] ${
+              isDawn ? 'text-[#FFF4DE]' : 'text-[#ECE6DC]'
+            } ${language === 'bn' ? 'font-bengali' : 'font-display italic'}`}
           >
             {t(currentLine, language)}
           </p>
         )}
       </div>
 
-      {/* Bottom cinematic letterbox bar */}
       <div className="h-14 sm:h-16 bg-[#040608] w-full" />
     </div>
   );
@@ -181,68 +183,83 @@ export const EndingOverlay: React.FC<{
   language: Language;
   onReplay: () => void;
   onMainMenu: () => void;
-}> = ({ ending, summary, language, onReplay, onMainMenu }) => (
-  <div className="fixed inset-0 z-40 flex items-center justify-center p-6 bg-[#05080C]/95 pointer-events-auto">
-    <div className="max-w-xl w-full bg-[#0A0F15] border border-[#FFB65C]/30 p-7 sm:p-9 space-y-6">
-      <div className="space-y-1.5 border-b border-white/10 pb-4">
-        <p className="text-xs tracking-[0.22em] text-[#FFB65C] uppercase">
-          {ending.type === 'secret'
-            ? language === 'bn'
-              ? 'গোপন পরিণতি'
-              : 'Secret Ending Unlocked'
-            : ending.type === 'bad'
+}> = ({ ending, summary, language, onReplay, onMainMenu }) => {
+  const isDawn = Boolean(ending.dawnScene);
+  return (
+    <div
+      className={`fixed inset-0 z-40 flex items-center justify-center p-6 pointer-events-auto ${
+        isDawn
+          ? 'bg-gradient-to-b from-[#241B14]/88 via-[#121012]/92 to-[#090B0E]/96'
+          : 'bg-[#05080C]/95'
+      }`}
+    >
+      <div
+        className={`max-w-xl w-full p-7 sm:p-9 space-y-6 border ${
+          isDawn
+            ? 'bg-[#12100E]/96 border-[#FFB65C]/50'
+            : 'bg-[#0A0F15] border-[#6B2020]/50'
+        }`}
+      >
+        <div className="space-y-1.5 border-b border-white/10 pb-4">
+          <p className="text-xs tracking-[0.22em] text-[#FFB65C] uppercase">
+            {ending.type === 'secret'
               ? language === 'bn'
-                ? 'অন্ধকার পরিণতি'
-                : 'Dark Ending'
-              : language === 'bn'
-                ? 'বেঁচে ফেরা'
-                : 'Survivor Ending'}
-        </p>
-        <h1 className={`text-2xl sm:text-3xl text-[#F4EFE6] ${language === 'bn' ? 'font-bengali font-semibold' : 'font-display'}`}>
-          {t(ending.title, language)}
-        </h1>
-      </div>
-
-      <div className={`space-y-4 text-sm sm:text-base text-[#D4DCE2] leading-relaxed ${language === 'bn' ? 'font-bengali' : ''}`}>
-        <p>{t(ending.description, language)}</p>
-        <p className="text-[#FFB65C]/90 italic">{t(ending.epilogue, language)}</p>
-      </div>
-
-      {summary && (
-        <div className="flex items-center justify-between text-xs text-[#8FA2B2] border-t border-white/10 pt-4">
-          <span>
-            {language === 'bn' ? 'সূত্র' : 'Clues'}:{' '}
-            <strong className="font-mono-num text-[#F0EAE0]">{summary.cluesFound}</strong>
-          </span>
-          <span>
-            {language === 'bn' ? 'উপেক্ষিত ডাক' : 'Calls Resisted'}:{' '}
-            <strong className="font-mono-num text-[#82B89A]">{summary.ignoredCalls}</strong>
-          </span>
-          <span>
-            {language === 'bn' ? 'উত্তর দেওয়া ডাক' : 'Calls Answered'}:{' '}
-            <strong className="font-mono-num text-[#C95C5C]">{summary.answeredCalls}</strong>
-          </span>
+                ? 'গোপন পরিণতি'
+                : 'Secret Ending Unlocked'
+              : ending.type === 'bad'
+                ? language === 'bn'
+                  ? 'অন্ধকার পরিণতি'
+                  : 'Bad Ending'
+                : language === 'bn'
+                  ? 'ভালো পরিণতি'
+                  : 'Good Ending'}
+          </p>
+          <h1 className={`text-2xl sm:text-3xl text-[#F4EFE6] ${language === 'bn' ? 'font-bengali font-semibold' : 'font-display'}`}>
+            {t(ending.title, language)}
+          </h1>
         </div>
-      )}
 
-      <div className="flex flex-col sm:flex-row gap-3 pt-2">
-        <button
-          onClick={onReplay}
-          className={`flex-1 py-3 bg-[#FFB65C] hover:bg-[#FFC477] text-[#080A0C] font-semibold text-sm cursor-pointer ${
-            language === 'bn' ? 'font-bengali' : ''
-          }`}
-        >
-          {language === 'bn' ? 'পুনরায় শুরু করুন' : 'Play Again'}
-        </button>
-        <button
-          onClick={onMainMenu}
-          className={`py-3 px-6 bg-[#101822] hover:bg-[#192634] border border-white/10 text-[#C8D3DC] text-sm cursor-pointer ${
-            language === 'bn' ? 'font-bengali' : ''
-          }`}
-        >
-          {t(UI_STRINGS.mainMenu, language)}
-        </button>
+        <div className={`space-y-4 text-sm sm:text-base text-[#D4DCE2] leading-relaxed ${language === 'bn' ? 'font-bengali' : ''}`}>
+          <p>{t(ending.description, language)}</p>
+          <p className="text-[#FFB65C]/90 italic">{t(ending.epilogue, language)}</p>
+        </div>
+
+        {summary && (
+          <div className="flex items-center justify-between text-xs text-[#8FA2B2] border-t border-white/10 pt-4">
+            <span>
+              {language === 'bn' ? 'সূত্র' : 'Clues'}:{' '}
+              <strong className="font-mono-num text-[#F0EAE0]">{summary.cluesFound}</strong>
+            </span>
+            <span>
+              {language === 'bn' ? 'উপেক্ষিত ডাক' : 'Calls Resisted'}:{' '}
+              <strong className="font-mono-num text-[#82B89A]">{summary.ignoredCalls}</strong>
+            </span>
+            <span>
+              {language === 'bn' ? 'উত্তর দেওয়া ডাক' : 'Calls Answered'}:{' '}
+              <strong className="font-mono-num text-[#C95C5C]">{summary.answeredCalls}</strong>
+            </span>
+          </div>
+        )}
+
+        <div className="flex flex-col sm:flex-row gap-3 pt-2">
+          <button
+            onClick={onReplay}
+            className={`flex-1 py-3 bg-[#FFB65C] hover:bg-[#FFC477] text-[#080A0C] font-semibold text-sm cursor-pointer ${
+              language === 'bn' ? 'font-bengali' : ''
+            }`}
+          >
+            {language === 'bn' ? 'পুনরায় শুরু করুন' : 'Play Again'}
+          </button>
+          <button
+            onClick={onMainMenu}
+            className={`py-3 px-6 bg-[#101822] hover:bg-[#192634] border border-white/10 text-[#C8D3DC] text-sm cursor-pointer ${
+              language === 'bn' ? 'font-bengali' : ''
+            }`}
+          >
+            {t(UI_STRINGS.mainMenu, language)}
+          </button>
+        </div>
       </div>
     </div>
-  </div>
-);
+  );
+};

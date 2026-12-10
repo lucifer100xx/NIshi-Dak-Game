@@ -13,31 +13,48 @@ import {
 import { PauseMenu } from './components/PauseMenu';
 import { PuzzleModal } from './components/PuzzleModal';
 import { SettingsMenu } from './components/SettingsMenu';
+import { VoiceStudio } from './components/VoiceStudio';
 import { GameEngine } from './game/GameEngine';
 import { createDefaultFlags, SaveManager } from './game/SaveManager';
-import { ActivePuzzle, ChapterId, GameSettings, HUDSnapshot, SaveData } from './game/types';
+import {
+  ActivePuzzle,
+  ChapterId,
+  GameSettings,
+  HUDSnapshot,
+  ProfileProgress,
+  SaveData,
+} from './game/types';
 
 const INITIAL_HUD: HUDSnapshot = {
   gameState: 'MENU',
   chapter: 'prologue',
+  nightmareMode: false,
   objective: { bn: '', en: '' },
   fear: 0,
+  stamina: 100,
+  isExhausted: false,
   lanternFuel: 100,
   lanternOn: false,
+  lanternMalfunction: false,
   hasLantern: false,
   isHiding: false,
   isCrouching: false,
+  inSafeZone: false,
   enemyState: 'DORMANT',
+  enemyAwareness: 0,
   enemyDistance: 999,
   nearbyInteractable: null,
   dialogue: null,
+  subtitleHistory: [],
   voiceEncounter: null,
   activePuzzle: null,
   cutscene: null,
   inventory: [],
   clues: [],
+  journal: [],
   flags: createDefaultFlags(),
   notification: null,
+  horrorFlashText: null,
   chapterSummary: null,
   ending: null,
   fpsLowWarning: false,
@@ -50,11 +67,20 @@ export default function App() {
 
   const [settings, setSettings] = useState<GameSettings>(() => SaveManager.loadSettings());
   const [savedGame, setSavedGame] = useState<SaveData | null>(() => SaveManager.loadGame());
+  const [profile, setProfile] = useState<ProfileProgress>(() => SaveManager.loadProfile());
   const [hud, setHud] = useState<HUDSnapshot>(INITIAL_HUD);
   const [showSettings, setShowSettings] = useState(false);
   const [showInventory, setShowInventory] = useState(false);
+  const [inventoryInitialTab, setInventoryInitialTab] = useState<'items' | 'journal' | 'evidence'>('items');
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const [showVoiceStudio, setShowVoiceStudio] = useState<boolean>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('dev') === 'voice';
+    } catch {
+      return false;
+    }
+  });
   const preMuteVolRef = useRef(settings.masterVolume);
 
   // Detect touch capability once on mount
@@ -77,11 +103,13 @@ export default function App() {
       initialSettings,
       (snapshot) => {
         setHud(snapshot);
-        if (snapshot.gameState === 'MENU') {
+        if (snapshot.gameState === 'MENU' || snapshot.gameState === 'ENDING' || snapshot.gameState === 'CHAPTER_COMPLETE') {
           setSavedGame(SaveManager.loadGame());
+          setProfile(SaveManager.loadProfile());
         }
       },
       () => {
+        setInventoryInitialTab('items');
         setShowInventory((prev) => !prev);
       },
     );
@@ -93,9 +121,17 @@ export default function App() {
     };
   }, []);
 
-  // Keyboard shortcuts for closing modals and quick-starting from Main Menu
+  // Keyboard shortcuts (Escape, Menu Quick-Start, and Hidden Developer Voice Studio Ctrl+Shift+V)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && (e.key === 'V' || e.key === 'v')) {
+        e.preventDefault();
+        setShowVoiceStudio((prev) => !prev);
+        return;
+      }
+
+      if (showVoiceStudio) return;
+
       if (e.code === 'Escape') {
         if (showSettings) {
           e.preventDefault();
@@ -112,12 +148,12 @@ export default function App() {
         document.activeElement?.tagName !== 'BUTTON'
       ) {
         e.preventDefault();
-        engineRef.current?.startNewGame();
+        engineRef.current?.startNewGame(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hud.gameState, hud.webglError, showSettings, showInventory]);
+  }, [hud.gameState, hud.webglError, showSettings, showInventory, showVoiceStudio]);
 
   const handleSettingsChange = useCallback((next: GameSettings) => {
     setSettings(next);
@@ -141,10 +177,10 @@ export default function App() {
     });
   }, [settings, handleSettingsChange]);
 
-  const handleNewGame = useCallback(() => {
+  const handleNewGame = useCallback((nightmareMode = false) => {
     setShowInventory(false);
     setShowSettings(false);
-    engineRef.current?.startNewGame();
+    engineRef.current?.startNewGame(nightmareMode);
   }, []);
 
   const handleContinue = useCallback(() => {
@@ -153,16 +189,17 @@ export default function App() {
     engineRef.current?.continueGame();
   }, []);
 
-  const handleSelectChapter = useCallback((chapter: ChapterId) => {
+  const handleSelectChapter = useCallback((chapter: ChapterId, nightmareMode = false) => {
     setShowInventory(false);
     setShowSettings(false);
-    engineRef.current?.startChapter(chapter);
+    engineRef.current?.startChapter(chapter, nightmareMode);
   }, []);
 
   const handleMainMenu = useCallback(() => {
     setShowInventory(false);
     setShowSettings(false);
     setSavedGame(SaveManager.loadGame());
+    setProfile(SaveManager.loadProfile());
     engineRef.current?.loadMenuScene();
   }, []);
 
@@ -184,6 +221,7 @@ export default function App() {
     !hud.voiceEncounter &&
     !showInventory &&
     !showSettings &&
+    !showVoiceStudio &&
     (isTouchDevice || settings.forceTouchControls);
 
   return (
@@ -191,7 +229,7 @@ export default function App() {
       {/* Isolated WebGL Viewport Container */}
       <div ref={canvasMountRef} className="absolute inset-0 w-full h-full" />
 
-      {/* Subtle atmospheric film grain layer (non-interactive, no backdrop-filter) */}
+      {/* Subtle atmospheric film grain layer */}
       <div className="film-grain fixed inset-0 z-[5]" />
 
       {/* WebGL Recovery Overlay */}
@@ -215,6 +253,7 @@ export default function App() {
         <MainMenu
           settings={settings}
           savedGame={savedGame}
+          profile={profile}
           onNewGame={handleNewGame}
           onContinue={handleContinue}
           onSelectChapter={handleSelectChapter}
@@ -232,7 +271,7 @@ export default function App() {
         />
       )}
 
-      {/* IN-GAME HUD & DIALOGUE */}
+      {/* IN-GAME HUD & AUDIO-SYNCED DIALOGUE */}
       {hud.gameState === 'PLAYING' && (
         <>
           <GameHUD
@@ -240,20 +279,25 @@ export default function App() {
             settings={settings}
             isMuted={isMuted}
             onPause={() => engineRef.current?.pauseGame()}
-            onOpenInventory={() => setShowInventory(true)}
+            onOpenInventory={() => {
+              setInventoryInitialTab('items');
+              setShowInventory(true);
+            }}
             onToggleMute={handleToggleMute}
           />
           <Dialogue
             dialogue={hud.dialogue}
+            subtitleHistory={hud.subtitleHistory}
             voiceEncounter={hud.voiceEncounter}
-            language={settings.language}
-            subtitlesEnabled={settings.subtitles}
+            settings={settings}
             onVoiceChoice={(action) => engineRef.current?.resolveVoiceChoice(action)}
+            onSkipDialogue={() => engineRef.current?.skipDialogue()}
           />
           {hud.activePuzzle && (
             <PuzzleModal
               puzzle={hud.activePuzzle}
               language={settings.language}
+              nightmareMode={hud.nightmareMode}
               onSolve={handleSolvePuzzle}
               onClose={() => engineRef.current?.closePuzzle()}
             />
@@ -262,7 +306,10 @@ export default function App() {
             <Inventory
               items={hud.inventory}
               clues={hud.clues}
+              journal={hud.journal}
+              flags={hud.flags}
               language={settings.language}
+              initialTab={inventoryInitialTab}
               onUseItem={(id) => engineRef.current?.useInventoryItem(id)}
               onClose={() => setShowInventory(false)}
             />
@@ -270,7 +317,7 @@ export default function App() {
           {showTouchUI && engineRef.current && (
             <MobileControls
               input={engineRef.current.input}
-              language={settings.language}
+              settings={settings}
               hasLantern={hud.hasLantern}
               lanternOn={hud.lanternOn}
               canInteract={Boolean(hud.nearbyInteractable)}
@@ -280,14 +327,32 @@ export default function App() {
       )}
 
       {/* PAUSE MENU */}
-      {hud.gameState === 'PAUSED' && !showSettings && (
+      {hud.gameState === 'PAUSED' && !showSettings && !showInventory && (
         <PauseMenu
           language={settings.language}
           onResume={() => engineRef.current?.resumeGame()}
+          onOpenJournal={() => {
+            setInventoryInitialTab('journal');
+            setShowInventory(true);
+          }}
           onRetryCheckpoint={() => engineRef.current?.retryCheckpoint()}
           onRestartChapter={() => engineRef.current?.restartChapter()}
           onOpenSettings={() => setShowSettings(true)}
           onMainMenu={handleMainMenu}
+        />
+      )}
+
+      {/* JOURNAL VIEWABLE FROM PAUSE */}
+      {hud.gameState === 'PAUSED' && showInventory && (
+        <Inventory
+          items={hud.inventory}
+          clues={hud.clues}
+          journal={hud.journal}
+          flags={hud.flags}
+          language={settings.language}
+          initialTab={inventoryInitialTab}
+          onUseItem={(id) => engineRef.current?.useInventoryItem(id)}
+          onClose={() => setShowInventory(false)}
         />
       )}
 
@@ -306,7 +371,7 @@ export default function App() {
         <ChapterCompleteOverlay
           summary={hud.chapterSummary}
           language={settings.language}
-          onContinueChapter={handleSelectChapter}
+          onContinueChapter={(next) => handleSelectChapter(next, hud.nightmareMode)}
           onMainMenu={handleMainMenu}
         />
       )}
@@ -317,7 +382,7 @@ export default function App() {
           ending={hud.ending}
           summary={hud.chapterSummary}
           language={settings.language}
-          onReplay={handleNewGame}
+          onReplay={() => handleNewGame(hud.nightmareMode)}
           onMainMenu={handleMainMenu}
         />
       )}
@@ -330,6 +395,9 @@ export default function App() {
           onClose={() => setShowSettings(false)}
         />
       )}
+
+      {/* HIDDEN DEVELOPER-ONLY VOICE STUDIO (Ctrl+Shift+V or ?dev=voice) */}
+      {showVoiceStudio && <VoiceStudio onClose={() => setShowVoiceStudio(false)} />}
     </div>
   );
 }

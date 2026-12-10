@@ -5,6 +5,7 @@ import { Language } from '../game/types';
 interface PauseMenuProps {
   language: Language;
   onResume: () => void;
+  onOpenJournal: () => void;
   onRetryCheckpoint: () => void;
   onRestartChapter: () => void;
   onOpenSettings: () => void;
@@ -14,6 +15,7 @@ interface PauseMenuProps {
 export const PauseMenu: React.FC<PauseMenuProps> = ({
   language,
   onResume,
+  onOpenJournal,
   onRetryCheckpoint,
   onRestartChapter,
   onOpenSettings,
@@ -40,6 +42,14 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
             }`}
           >
             {t(UI_STRINGS.resume, language)}
+          </button>
+          <button
+            onClick={onOpenJournal}
+            className={`w-full py-2.5 px-4 bg-[#111923] hover:bg-[#192634] border border-white/10 text-[#E4EAEF] text-sm cursor-pointer transition-colors ${
+              language === 'bn' ? 'font-bengali' : ''
+            }`}
+          >
+            {t(UI_STRINGS.journal, language)}
           </button>
           <button
             onClick={onRetryCheckpoint}

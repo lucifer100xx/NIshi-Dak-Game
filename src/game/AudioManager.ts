@@ -1,9 +1,11 @@
+import { AmbienceMode } from '../levels/LevelTypes';
 import { GameSettings } from './types';
 
 /**
- * 100% Procedural Web Audio API horror soundscape & voice synthesizer.
- * Generates monsoon rain, wind, rural crickets, frogs, footsteps, wooden creaks,
- * thunder, heartbeats, lantern ignition, ambient horror drone, and eerie stereo Nishi whispers.
+ * 100% Procedural Web Audio API horror soundscape & spatial voice synthesizer.
+ * Features indoor tin-roof acoustic filtering, outdoor spacious ambience, pond stillness,
+ * mansion resonance, violent thunderstorms, dawn birdsong, distant village dogs,
+ * school bell tolls, water splashes, wood creaks, exhausted breathing, and stereo Nishi whispers.
  */
 export class AudioManager {
   private ctx: AudioContext | null = null;
@@ -11,9 +13,15 @@ export class AudioManager {
   private musicGain: GainNode | null = null;
   private envGain: GainNode | null = null;
   private voiceGain: GainNode | null = null;
+  private whisperGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
 
+  private targetMusicVol = 0.55;
+  private targetEnvVol = 0.75;
+  private isDucking = false;
+
   private rainGain: GainNode | null = null;
+  private rainFilter: BiquadFilterNode | null = null;
   private windGain: GainNode | null = null;
   private droneGain: GainNode | null = null;
 
@@ -21,7 +29,8 @@ export class AudioManager {
   private cricketTimer = 0;
   private frogTimer = 0;
   private bambooCreakTimer = 0;
-  private ambienceMode: 'menu' | 'village' | 'house' | 'forest' | 'silence' = 'menu';
+  private birdTimer = 0;
+  private ambienceMode: AmbienceMode = 'menu';
 
   public init(settings: GameSettings): void {
     if (this.initialized) {
@@ -33,7 +42,9 @@ export class AudioManager {
     }
 
     try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
 
       this.ctx = new AudioCtx();
@@ -41,11 +52,13 @@ export class AudioManager {
       this.musicGain = this.ctx.createGain();
       this.envGain = this.ctx.createGain();
       this.voiceGain = this.ctx.createGain();
+      this.whisperGain = this.ctx.createGain();
       this.sfxGain = this.ctx.createGain();
 
       this.musicGain.connect(this.masterGain);
       this.envGain.connect(this.masterGain);
       this.voiceGain.connect(this.masterGain);
+      this.whisperGain.connect(this.masterGain);
       this.sfxGain.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
 
@@ -57,47 +70,119 @@ export class AudioManager {
     }
   }
 
+  public getContext(): AudioContext | null {
+    return this.ctx;
+  }
+
+  public getVoiceGain(): GainNode | null {
+    return this.voiceGain;
+  }
+
+  public getWhisperGain(): GainNode | null {
+    return this.whisperGain;
+  }
+
+  /**
+   * Smoothly ducks background music and rain/ambience while Bengali dialogue is playing,
+   * then restores full atmospheric mix cleanly after speech ends.
+   */
+  public setDucking(active: boolean): void {
+    this.isDucking = active;
+    if (!this.ctx || !this.musicGain || !this.envGain) return;
+    const now = this.ctx.currentTime;
+    const musicScale = active ? 0.42 : 1.0;
+    const envScale = active ? 0.58 : 1.0;
+    this.musicGain.gain.setTargetAtTime(this.targetMusicVol * musicScale, now, active ? 0.14 : 0.35);
+    this.envGain.gain.setTargetAtTime(this.targetEnvVol * envScale, now, active ? 0.14 : 0.35);
+  }
+
   public applySettings(s: GameSettings): void {
-    if (!this.ctx || !this.masterGain || !this.musicGain || !this.envGain || !this.voiceGain || !this.sfxGain) {
+    this.targetMusicVol = s.musicVolume;
+    this.targetEnvVol = s.environmentVolume;
+    if (
+      !this.ctx ||
+      !this.masterGain ||
+      !this.musicGain ||
+      !this.envGain ||
+      !this.voiceGain ||
+      !this.whisperGain ||
+      !this.sfxGain
+    ) {
       return;
     }
     const now = this.ctx.currentTime;
+    const musicScale = this.isDucking ? 0.42 : 1.0;
+    const envScale = this.isDucking ? 0.58 : 1.0;
     this.masterGain.gain.setTargetAtTime(s.masterVolume, now, 0.05);
-    this.musicGain.gain.setTargetAtTime(s.musicVolume, now, 0.05);
-    this.envGain.gain.setTargetAtTime(s.environmentVolume, now, 0.05);
+    this.musicGain.gain.setTargetAtTime(s.musicVolume * musicScale, now, 0.05);
+    this.envGain.gain.setTargetAtTime(s.environmentVolume * envScale, now, 0.05);
     this.voiceGain.gain.setTargetAtTime(s.voiceVolume, now, 0.05);
+    this.whisperGain.gain.setTargetAtTime(s.whisperVolume ?? s.voiceVolume, now, 0.05);
     this.sfxGain.gain.setTargetAtTime(s.sfxVolume, now, 0.05);
   }
 
-  public setAmbienceMode(mode: 'menu' | 'village' | 'house' | 'forest' | 'silence'): void {
+  public setAmbienceMode(mode: AmbienceMode): void {
     this.ambienceMode = mode;
-    if (!this.ctx || !this.rainGain || !this.windGain || !this.droneGain) return;
+    if (!this.ctx || !this.rainGain || !this.windGain || !this.droneGain || !this.rainFilter) return;
     const now = this.ctx.currentTime;
 
-    if (mode === 'silence') {
-      this.rainGain.gain.setTargetAtTime(0.015, now, 0.6);
-      this.windGain.gain.setTargetAtTime(0.01, now, 0.6);
-      this.droneGain.gain.setTargetAtTime(0.06, now, 0.6);
-    } else if (mode === 'house') {
-      // Rain muted slightly as if pattering on a tin roof overhead
-      this.rainGain.gain.setTargetAtTime(0.11, now, 0.5);
-      this.windGain.gain.setTargetAtTime(0.04, now, 0.5);
-      this.droneGain.gain.setTargetAtTime(0.09, now, 0.5);
-    } else if (mode === 'forest') {
-      this.rainGain.gain.setTargetAtTime(0.22, now, 0.5);
-      this.windGain.gain.setTargetAtTime(0.18, now, 0.5);
-      this.droneGain.gain.setTargetAtTime(0.14, now, 0.5);
-    } else {
-      this.rainGain.gain.setTargetAtTime(0.14, now, 0.5);
-      this.windGain.gain.setTargetAtTime(0.08, now, 0.5);
-      this.droneGain.gain.setTargetAtTime(0.09, now, 0.5);
+    switch (mode) {
+      case 'silence':
+        this.rainGain.gain.setTargetAtTime(0.01, now, 0.5);
+        this.windGain.gain.setTargetAtTime(0.008, now, 0.5);
+        this.droneGain.gain.setTargetAtTime(0.04, now, 0.5);
+        break;
+      case 'house':
+        // Enclosed metallic tin-roof rain patter
+        this.rainFilter.frequency.setTargetAtTime(860, now, 0.4);
+        this.rainGain.gain.setTargetAtTime(0.13, now, 0.5);
+        this.windGain.gain.setTargetAtTime(0.035, now, 0.5);
+        this.droneGain.gain.setTargetAtTime(0.09, now, 0.5);
+        break;
+      case 'mansion':
+        // Hollow echoing interior with dripping rain
+        this.rainFilter.frequency.setTargetAtTime(680, now, 0.4);
+        this.rainGain.gain.setTargetAtTime(0.09, now, 0.5);
+        this.windGain.gain.setTargetAtTime(0.12, now, 0.5);
+        this.droneGain.gain.setTargetAtTime(0.15, now, 0.5);
+        break;
+      case 'pond':
+        // Unnatural stillness over dark water
+        this.rainFilter.frequency.setTargetAtTime(1100, now, 0.4);
+        this.rainGain.gain.setTargetAtTime(0.045, now, 0.5);
+        this.windGain.gain.setTargetAtTime(0.06, now, 0.5);
+        this.droneGain.gain.setTargetAtTime(0.12, now, 0.5);
+        break;
+      case 'forest':
+        this.rainFilter.frequency.setTargetAtTime(1450, now, 0.4);
+        this.rainGain.gain.setTargetAtTime(0.22, now, 0.5);
+        this.windGain.gain.setTargetAtTime(0.19, now, 0.5);
+        this.droneGain.gain.setTargetAtTime(0.14, now, 0.5);
+        break;
+      case 'storm':
+        this.rainFilter.frequency.setTargetAtTime(1650, now, 0.4);
+        this.rainGain.gain.setTargetAtTime(0.32, now, 0.4);
+        this.windGain.gain.setTargetAtTime(0.28, now, 0.4);
+        this.droneGain.gain.setTargetAtTime(0.18, now, 0.4);
+        break;
+      case 'dawn':
+        // Rain stops, peaceful sunrise silence + birdsong
+        this.rainGain.gain.setTargetAtTime(0.005, now, 1.2);
+        this.windGain.gain.setTargetAtTime(0.03, now, 1.2);
+        this.droneGain.gain.setTargetAtTime(0.005, now, 1.2);
+        break;
+      default:
+        this.rainFilter.frequency.setTargetAtTime(1350, now, 0.4);
+        this.rainGain.gain.setTargetAtTime(0.14, now, 0.5);
+        this.windGain.gain.setTargetAtTime(0.08, now, 0.5);
+        this.droneGain.gain.setTargetAtTime(0.09, now, 0.5);
+        break;
     }
   }
 
   private startAmbientBeds(): void {
     if (!this.ctx || !this.envGain || !this.musicGain) return;
 
-    // Create 3-second brown/pink noise buffer
     const sr = this.ctx.sampleRate;
     const bufLen = sr * 3;
     const noiseBuf = this.ctx.createBuffer(1, bufLen, sr);
@@ -109,17 +194,17 @@ export class AudioManager {
       data[i] = last * 3.2 + white * 0.25;
     }
 
-    // 1. Rain on foliage / tin roof bed
+    // 1. Rain bed
     const rainSrc = this.ctx.createBufferSource();
     rainSrc.buffer = noiseBuf;
     rainSrc.loop = true;
-    const rainFilter = this.ctx.createBiquadFilter();
-    rainFilter.type = 'bandpass';
-    rainFilter.frequency.value = 1350;
-    rainFilter.Q.value = 0.7;
+    this.rainFilter = this.ctx.createBiquadFilter();
+    this.rainFilter.type = 'bandpass';
+    this.rainFilter.frequency.value = 1350;
+    this.rainFilter.Q.value = 0.7;
     this.rainGain = this.ctx.createGain();
     this.rainGain.gain.value = 0.14;
-    rainSrc.connect(rainFilter).connect(this.rainGain).connect(this.envGain);
+    rainSrc.connect(this.rainFilter).connect(this.rainGain).connect(this.envGain);
     rainSrc.start();
 
     // 2. Wind howl bed
@@ -135,7 +220,7 @@ export class AudioManager {
     windSrc.connect(windFilter).connect(this.windGain).connect(this.envGain);
     windSrc.start();
 
-    // 3. Dark Bengali horror atmospheric drone (minor second / fifth)
+    // 3. Dark Bengali horror atmospheric drone
     this.droneGain = this.ctx.createGain();
     this.droneGain.gain.value = 0.09;
     const droneFilter = this.ctx.createBiquadFilter();
@@ -158,7 +243,15 @@ export class AudioManager {
     if (!this.initialized || !this.ctx || this.ctx.state !== 'running') return;
     if (this.ambienceMode === 'silence') return;
 
-    // Rural Bangladesh night crickets & frogs
+    if (this.ambienceMode === 'dawn') {
+      this.birdTimer -= dt;
+      if (this.birdTimer <= 0) {
+        this.birdTimer = 1.8 + Math.random() * 2.5;
+        this.playDawnBird();
+      }
+      return;
+    }
+
     if (this.ambienceMode === 'village' || this.ambienceMode === 'menu' || this.ambienceMode === 'forest') {
       this.cricketTimer -= dt;
       if (this.cricketTimer <= 0) {
@@ -167,7 +260,7 @@ export class AudioManager {
       }
     }
 
-    if (this.ambienceMode === 'village' || this.ambienceMode === 'menu') {
+    if (this.ambienceMode === 'village' || this.ambienceMode === 'menu' || this.ambienceMode === 'pond') {
       this.frogTimer -= dt;
       if (this.frogTimer <= 0) {
         this.frogTimer = 5.5 + Math.random() * 7.5;
@@ -175,12 +268,31 @@ export class AudioManager {
       }
     }
 
-    if (this.ambienceMode === 'forest' || fear > 50) {
+    if (this.ambienceMode === 'forest' || this.ambienceMode === 'mansion' || fear > 50) {
       this.bambooCreakTimer -= dt;
       if (this.bambooCreakTimer <= 0) {
         this.bambooCreakTimer = 4.0 + Math.random() * 6.0;
         this.playBambooCreak();
       }
+    }
+  }
+
+  private playDawnBird(): void {
+    if (!this.ctx || !this.envGain) return;
+    const now = this.ctx.currentTime;
+    const base = 2100 + Math.random() * 900;
+    for (let i = 0; i < 3; i++) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(base, now + i * 0.14);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.28, now + i * 0.14 + 0.08);
+      g.gain.setValueAtTime(0.0001, now + i * 0.14);
+      g.gain.linearRampToValueAtTime(0.032, now + i * 0.14 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.14 + 0.11);
+      osc.connect(g).connect(this.envGain);
+      osc.start(now + i * 0.14);
+      osc.stop(now + i * 0.14 + 0.12);
     }
   }
 
@@ -237,19 +349,105 @@ export class AudioManager {
     osc.stop(now + 0.5);
   }
 
-  public playFootstep(isWood = false, isRunning = false): void {
+  public playFootstep(surface: 'mud' | 'wood' | 'water' = 'mud', isRunning = false, pan = 0): void {
     if (!this.ctx || !this.sfxGain) return;
     const now = this.ctx.currentTime;
+    const dest = this.createPanner(pan, this.sfxGain);
+
+    if (surface === 'water') {
+      // Filtered noise splash
+      const len = Math.floor(this.ctx.sampleRate * 0.14);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        ch[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = 1150;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(isRunning ? 0.2 : 0.12, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      src.connect(f).connect(g).connect(dest);
+      src.start(now);
+      return;
+    }
+
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
-    osc.type = isWood ? 'triangle' : 'sine';
-    osc.frequency.setValueAtTime(isWood ? 155 : 95, now);
-    osc.frequency.exponentialRampToValueAtTime(isWood ? 62 : 38, now + 0.08);
+    osc.type = surface === 'wood' ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(surface === 'wood' ? 165 : 95, now);
+    osc.frequency.exponentialRampToValueAtTime(surface === 'wood' ? 62 : 36, now + 0.08);
     g.gain.setValueAtTime(isRunning ? 0.2 : 0.12, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
-    osc.connect(g).connect(this.sfxGain);
+    osc.connect(g).connect(dest);
     osc.start(now);
     osc.stop(now + 0.1);
+  }
+
+  public playBreathing(exhausted = false): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    const dur = exhausted ? 0.55 : 0.42;
+    const buf = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * dur), this.ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < ch.length; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.sin((i / ch.length) * Math.PI);
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 680;
+    f.Q.value = 2.4;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(exhausted ? 0.12 : 0.07, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(f).connect(g).connect(this.sfxGain);
+    src.start(now);
+  }
+
+  public playSchoolBell(pan = 0.5): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    const dest = this.createPanner(pan, this.sfxGain);
+    for (const freq of [528, 792, 1320]) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(freq === 528 ? 0.12 : 0.05, now + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 2.4);
+      osc.connect(g).connect(dest);
+      osc.start(now);
+      osc.stop(now + 2.5);
+    }
+  }
+
+  public playDistantDog(pan = -0.6): void {
+    if (!this.ctx || !this.envGain) return;
+    const now = this.ctx.currentTime;
+    const dest = this.createPanner(pan, this.envGain);
+    for (let i = 0; i < 2; i++) {
+      const t0 = now + i * 0.34;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(280, t0);
+      osc.frequency.exponentialRampToValueAtTime(165, t0 + 0.18);
+      const f = this.ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 520;
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.05, t0 + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.2);
+      osc.connect(f).connect(g).connect(dest);
+      osc.start(t0);
+      osc.stop(t0 + 0.22);
+    }
   }
 
   public playLanternToggle(lit: boolean): void {
@@ -354,7 +552,6 @@ export class AudioManager {
   public playStinger(): void {
     if (!this.ctx || !this.sfxGain) return;
     const now = this.ctx.currentTime;
-    // Unsettling dissonant horror sting
     for (const freq of [110, 155.56, 311.13]) {
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
@@ -363,9 +560,9 @@ export class AudioManager {
       osc.frequency.exponentialRampToValueAtTime(freq * 0.88, now + 1.1);
       const f = this.ctx.createBiquadFilter();
       f.type = 'lowpass';
-      f.frequency.value = 820;
+      f.frequency.value = 780;
       g.gain.setValueAtTime(0.001, now);
-      g.gain.linearRampToValueAtTime(0.11, now + 0.06);
+      g.gain.linearRampToValueAtTime(0.095, now + 0.08);
       g.gain.exponentialRampToValueAtTime(0.001, now + 1.15);
       osc.connect(f).connect(g).connect(this.sfxGain);
       osc.start(now);
@@ -373,75 +570,42 @@ export class AudioManager {
     }
   }
 
-  /**
-   * Plays an eerie stereo-panned supernatural whisper + optional browser Bengali SpeechSynthesis.
-   */
-  public playNishiVoice(textBn: string, pan = 0, voiceVolume = 0.85): void {
-    // 1. Always synthesize eerie breathy whisper chord via Web Audio API
-    if (this.ctx && this.voiceGain) {
+  public playNishiVoice(_textBn: string, pan = 0, _voiceVolume = 0.85): void {
+    if (this.ctx && this.whisperGain) {
       const now = this.ctx.currentTime;
-      const panner = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
-      if (panner) {
-        panner.pan.value = Math.max(-1, Math.min(1, pan));
-        panner.connect(this.voiceGain);
-      }
-      const dest = panner ?? this.voiceGain;
+      const dest = this.createPanner(pan, this.whisperGain);
 
-      // Breathy formant whisper
-      const dur = 1.65;
+      const dur = 1.45;
       const buf = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * dur), this.ctx.sampleRate);
       const ch = buf.getChannelData(0);
       for (let i = 0; i < ch.length; i++) {
         const env = Math.sin((i / ch.length) * Math.PI);
-        ch[i] = (Math.random() * 2 - 1) * env * 0.4;
+        ch[i] = (Math.random() * 2 - 1) * env * 0.22;
       }
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
       const f = this.ctx.createBiquadFilter();
       f.type = 'bandpass';
-      f.frequency.setValueAtTime(980, now);
-      f.frequency.linearRampToValueAtTime(620, now + dur);
+      f.frequency.setValueAtTime(920, now);
+      f.frequency.linearRampToValueAtTime(540, now + dur);
       f.Q.value = 6.5;
 
       const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.24, now);
+      g.gain.setValueAtTime(0.11, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + dur);
       src.connect(f).connect(g).connect(dest);
       src.start(now);
-
-      // Haunting vocal sine echo
-      const vOsc = this.ctx.createOscillator();
-      const vGain = this.ctx.createGain();
-      vOsc.type = 'sine';
-      vOsc.frequency.setValueAtTime(370, now);
-      vOsc.frequency.exponentialRampToValueAtTime(295, now + 1.4);
-      vGain.gain.setValueAtTime(0.001, now);
-      vGain.gain.linearRampToValueAtTime(0.065, now + 0.25);
-      vGain.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
-      vOsc.connect(vGain).connect(dest);
-      vOsc.start(now);
-      vOsc.stop(now + 1.55);
     }
+  }
 
-    // 2. Gracefully attempt Bengali Web Speech synthesis if a Bengali voice exists on the device
-    try {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window && voiceVolume > 0.05) {
-        const voices = window.speechSynthesis.getVoices();
-        const bnVoice = voices.find((v) => v.lang.toLowerCase().startsWith('bn'));
-        if (bnVoice) {
-          window.speechSynthesis.cancel();
-          const utt = new SpeechSynthesisUtterance(textBn);
-          utt.voice = bnVoice;
-          utt.lang = 'bn-BD';
-          utt.rate = 0.72;
-          utt.pitch = 0.85;
-          utt.volume = Math.min(1, voiceVolume * 0.75);
-          window.speechSynthesis.speak(utt);
-        }
-      }
-    } catch {
-      // Safe fallback: synthesized whisper + subtitles already handle everything
+  private createPanner(pan: number, fallback: AudioNode): AudioNode {
+    if (this.ctx && this.ctx.createStereoPanner) {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, pan));
+      panner.connect(fallback);
+      return panner;
     }
+    return fallback;
   }
 
   public dispose(): void {

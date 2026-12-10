@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { NishiRig } from '../assets/CharacterBuilder';
+import { CollisionSystem } from './CollisionSystem';
 import { EnemyState } from './types';
 
 export interface EnemyUpdateInput {
@@ -8,11 +9,20 @@ export interface EnemyUpdateInput {
   playerLanternOn: boolean;
   playerHiding: boolean;
   inSafeZone: boolean;
+  nightmareMode: boolean;
+  collision?: CollisionSystem;
+}
+
+export interface EnemyUpdateEvents {
+  justEnteredAmbushWarning: boolean;
+  justStartedLure: boolean;
+  justLostPlayerWhileHidden: boolean;
 }
 
 /**
- * 7-State Supernatural Enemy FSM for Nishi:
- * DORMANT -> OBSERVING -> STALKING -> INVESTIGATING -> SEARCHING -> CHASING -> RETREATING
+ * 10-State Supernatural Antagonist AI for Nishi:
+ * DORMANT · OBSERVING · STALKING · LISTENING · INVESTIGATING
+ * SEARCHING · LURING · AMBUSH_WARNING · CHASING · RETREATING
  */
 export class EnemyAI {
   public rig: NishiRig;
@@ -21,6 +31,7 @@ export class EnemyAI {
   public active = false;
   public forcedChase = false;
   public caughtPlayer = false;
+  public awareness = 0; // 0 to 100 subtle stealth awareness meter
 
   private lastKnownX = 0;
   private lastKnownZ = 0;
@@ -28,6 +39,7 @@ export class EnemyAI {
   private animTime = 0;
   private patrolMinX = -10;
   private patrolMaxX = 65;
+  private lureCooldown = 0;
 
   constructor(rig: NishiRig) {
     this.rig = rig;
@@ -47,9 +59,10 @@ export class EnemyAI {
     this.state = options.state;
     this.position.set(options.x, 0, options.z);
     this.patrolMinX = options.patrolMinX ?? -10;
-    this.patrolMaxX = options.patrolMaxX ?? 80;
+    this.patrolMaxX = options.patrolMaxX ?? 95;
     this.forcedChase = options.forcedChase ?? false;
     this.caughtPlayer = false;
+    this.awareness = this.state === 'CHASING' ? 100 : 0;
     this.stateTimer = 0;
     this.rig.root.visible = this.active && this.state !== 'DORMANT';
     this.rig.root.position.copy(this.position);
@@ -59,8 +72,12 @@ export class EnemyAI {
     if (!this.active) return;
     this.lastKnownX = x;
     this.lastKnownZ = z;
-    this.stateTimer = 4.5;
-    this.state = escalateToChase ? 'CHASING' : 'INVESTIGATING';
+    this.stateTimer = escalateToChase ? 7.0 : 4.6;
+    this.awareness = escalateToChase ? 100 : Math.max(this.awareness, 65);
+    this.state = escalateToChase ? 'AMBUSH_WARNING' : 'INVESTIGATING';
+    if (escalateToChase) {
+      this.stateTimer = 0.85; // Brief fair warning before lunging into chase
+    }
     this.rig.root.visible = true;
   }
 
@@ -68,6 +85,7 @@ export class EnemyAI {
     this.active = true;
     this.forcedChase = true;
     this.state = 'CHASING';
+    this.awareness = 100;
     this.position.set(spawnBehindX, 0, 0);
     this.rig.root.visible = true;
     this.caughtPlayer = false;
@@ -78,13 +96,21 @@ export class EnemyAI {
     return Math.hypot(this.position.x - pos.x, this.position.z - pos.z);
   }
 
-  public update(dt: number, input: EnemyUpdateInput): void {
+  public update(dt: number, input: EnemyUpdateInput): EnemyUpdateEvents {
     this.animTime += dt;
     this.caughtPlayer = false;
+    this.lureCooldown = Math.max(0, this.lureCooldown - dt);
+
+    const events: EnemyUpdateEvents = {
+      justEnteredAmbushWarning: false,
+      justStartedLure: false,
+      justLostPlayerWhileHidden: false,
+    };
 
     if (!this.active || this.state === 'DORMANT') {
       this.rig.root.visible = false;
-      return;
+      this.awareness = Math.max(0, this.awareness - dt * 30);
+      return events;
     }
 
     this.rig.root.visible = true;
@@ -92,20 +118,31 @@ export class EnemyAI {
     const dz = input.playerPos.z - this.position.z;
     const dist = Math.hypot(dx, dz);
 
-    // Safe zone immediately pushes Nishi into RETREATING
+    // Safe zone immediately repels Nishi
     if (input.inSafeZone) {
       this.forcedChase = false;
       this.state = 'RETREATING';
+      this.awareness = Math.max(0, this.awareness - dt * 45);
     }
 
-    // Detection radius depends on hiding, lantern visibility, and movement noise
-    const detectRange = input.playerHiding
+    const nm = input.nightmareMode ? 1.24 : 1.0;
+
+    // Visibility & acoustic detection radius
+    const detectRange = (input.playerHiding
       ? input.playerLanternOn
-        ? 4.6
-        : 1.5
+        ? 4.8
+        : 1.55
       : input.playerLanternOn
         ? 14.5
-        : 8.0 + input.playerNoise * 6.5;
+        : 7.8 + input.playerNoise * 6.8) * nm;
+
+    // Update smooth stealth awareness meter
+    if (!input.inSafeZone && dist < detectRange && (!input.playerHiding || input.playerLanternOn)) {
+      const rate = (input.playerNoise > 0.7 ? 52 : input.playerLanternOn ? 34 : 22) * nm;
+      this.awareness = Math.min(100, this.awareness + rate * dt);
+    } else if (this.state !== 'CHASING') {
+      this.awareness = Math.max(0, this.awareness - (input.playerHiding ? 28 : 16) * dt);
+    }
 
     let speed = 0;
     let targetX = this.position.x;
@@ -113,23 +150,71 @@ export class EnemyAI {
 
     switch (this.state) {
       case 'OBSERVING': {
-        // Watches silently from deep in the bamboo trees (-Z)
-        targetX = THREE.MathUtils.clamp(input.playerPos.x + 9, this.patrolMinX, this.patrolMaxX);
+        // Watches silently from deep behind foliage / shadows
+        targetX = THREE.MathUtils.clamp(input.playerPos.x + 9.5, this.patrolMinX, this.patrolMaxX);
         targetZ = -6.2;
-        speed = 1.8;
-        if (dist < detectRange && !input.playerHiding) {
+        speed = 1.9;
+        if (input.playerNoise > 0.75 && dist < 17) {
+          this.state = 'LISTENING';
+          this.stateTimer = 2.6;
+        } else if (dist < detectRange && !input.playerHiding) {
           this.state = 'STALKING';
           this.stateTimer = 5.0;
+        } else if (this.lureCooldown <= 0 && dist < 19 && dist > 8.5 && !input.playerHiding) {
+          this.state = 'LURING';
+          this.stateTimer = 3.2;
+          this.lureCooldown = 18;
+          events.justStartedLure = true;
+        }
+        break;
+      }
+
+      case 'LURING': {
+        // Holds position in mist while projecting a false voice
+        targetX = this.position.x;
+        targetZ = -5.4;
+        speed = 0.6;
+        this.stateTimer -= dt;
+        if (dist < detectRange * 0.62 && !input.playerHiding) {
+          this.state = 'STALKING';
+        } else if (this.stateTimer <= 0) {
+          this.state = 'OBSERVING';
+        }
+        break;
+      }
+
+      case 'LISTENING': {
+        // Freezes and tilts head sharply toward footsteps/sprint sound
+        targetX = this.position.x;
+        targetZ = this.position.z;
+        speed = 0.2;
+        this.stateTimer -= dt;
+        if (input.playerNoise > 0.45 && dist < detectRange * 1.1) {
+          this.lastKnownX = input.playerPos.x;
+          this.lastKnownZ = input.playerPos.z;
+          this.state = 'INVESTIGATING';
+          this.stateTimer = 4.6;
+        } else if (this.stateTimer <= 0) {
+          this.state = 'STALKING';
+          this.stateTimer = 4.2;
         }
         break;
       }
 
       case 'STALKING': {
-        // Creeps closer along the tree line toward the road
-        targetX = input.playerPos.x - Math.sign(dx || 1) * 3.5;
-        targetZ = -2.2;
-        speed = 2.4;
-        if (dist < detectRange * 0.72 && !input.playerHiding) {
+        targetX = input.playerPos.x - Math.sign(dx || 1) * 3.8;
+        targetZ = -2.4;
+        speed = 2.4 * nm;
+        if (input.playerNoise > 0.8 && dist < detectRange) {
+          this.lastKnownX = input.playerPos.x;
+          this.lastKnownZ = input.playerPos.z;
+          this.state = 'INVESTIGATING';
+          this.stateTimer = 4.5;
+        } else if (this.awareness >= 72 && !input.playerHiding) {
+          this.state = 'AMBUSH_WARNING';
+          this.stateTimer = 0.95;
+          events.justEnteredAmbushWarning = true;
+        } else if (dist < detectRange * 0.72 && !input.playerHiding) {
           this.lastKnownX = input.playerPos.x;
           this.lastKnownZ = input.playerPos.z;
           this.state = 'INVESTIGATING';
@@ -141,34 +226,51 @@ export class EnemyAI {
       case 'INVESTIGATING': {
         targetX = this.lastKnownX;
         targetZ = this.lastKnownZ;
-        speed = 3.0;
+        speed = 3.05 * nm;
         this.stateTimer -= dt;
-        if (dist < detectRange * 0.65 && !input.playerHiding) {
-          this.state = 'CHASING';
-          this.stateTimer = 6.5;
-        } else if (Math.hypot(targetX - this.position.x, targetZ - this.position.z) < 0.8 || this.stateTimer <= 0) {
+        if (this.awareness >= 82 && !input.playerHiding) {
+          this.state = 'AMBUSH_WARNING';
+          this.stateTimer = 0.85;
+          events.justEnteredAmbushWarning = true;
+        } else if (Math.hypot(targetX - this.position.x, targetZ - this.position.z) < 0.85 || this.stateTimer <= 0) {
           this.state = 'SEARCHING';
-          this.stateTimer = 4.2;
+          this.stateTimer = 4.4;
         }
         break;
       }
 
       case 'SEARCHING': {
-        // Paces slowly near last known spot; player hiding with lantern off can survive!
-        targetX = this.lastKnownX + Math.sin(this.animTime * 1.4) * 3.2;
+        targetX = this.lastKnownX + Math.sin(this.animTime * 1.45) * 3.6;
         targetZ = -0.6;
-        speed = 1.65;
+        speed = 1.7 * nm;
         this.stateTimer -= dt;
-        if (!input.playerHiding && dist < detectRange * 0.78) {
-          this.state = 'CHASING';
-          this.stateTimer = 6.0;
-        } else if (input.playerHiding && input.playerLanternOn && dist < 3.4) {
-          // Lantern gives away hiding spot if left lit very close
-          this.state = 'CHASING';
-          this.stateTimer = 5.0;
+        if (!input.playerHiding && dist < detectRange * 0.75) {
+          this.state = 'AMBUSH_WARNING';
+          this.stateTimer = 0.75;
+          events.justEnteredAmbushWarning = true;
+        } else if (input.playerHiding && input.playerLanternOn && dist < 3.6) {
+          this.state = 'AMBUSH_WARNING';
+          this.stateTimer = 0.75;
+          events.justEnteredAmbushWarning = true;
         } else if (this.stateTimer <= 0) {
+          if (input.playerHiding && !input.playerLanternOn) {
+            events.justLostPlayerWhileHidden = true;
+          }
           this.state = 'RETREATING';
           this.stateTimer = 4.5;
+        }
+        break;
+      }
+
+      case 'AMBUSH_WARNING': {
+        // Fair split-second supernatural telegraph (head jerks, eyes flare, distortion) before sprinting
+        targetX = this.position.x;
+        targetZ = this.position.z;
+        speed = 0.4;
+        this.stateTimer -= dt;
+        if (this.stateTimer <= 0) {
+          this.state = 'CHASING';
+          this.stateTimer = 6.5;
         }
         break;
       }
@@ -176,36 +278,35 @@ export class EnemyAI {
       case 'CHASING': {
         targetX = input.playerPos.x;
         targetZ = input.playerPos.z;
-        // Fair chase speed: slightly slower than Arif's full sprint (5.65) so player can escape by running & jumping!
-        speed = this.forcedChase ? 4.88 : 4.55;
-        // Rubber-band softly if way too far behind during forced cinematic chase so tension stays electric
+        // Fair chase speed: slightly below Arif's full sprint (5.75) so sprinting & jumping escapes cleanly
+        const baseChase = this.forcedChase ? 4.92 : 4.58;
+        speed = Math.min(5.32, baseChase * (input.nightmareMode ? 1.07 : 1.0));
         if (this.forcedChase && dist > 15.5) {
-          speed = 6.8;
+          speed = 6.9;
         }
 
         if (!this.forcedChase) {
-          if (input.playerHiding && !input.playerLanternOn && dist > 4.2) {
+          if (input.playerHiding && !input.playerLanternOn && dist > 4.0) {
             this.lastKnownX = input.playerPos.x;
             this.lastKnownZ = input.playerPos.z;
             this.state = 'SEARCHING';
-            this.stateTimer = 4.0;
+            this.stateTimer = 4.2;
           } else if (dist > 22) {
             this.state = 'RETREATING';
             this.stateTimer = 4.0;
           }
         }
 
-        // Catch check (gives slight grace if player is jumping high)
-        if (dist < 1.15 && input.playerPos.y < 0.85) {
+        if (dist < 1.12 && input.playerPos.y < 0.85) {
           this.caughtPlayer = true;
         }
         break;
       }
 
       case 'RETREATING': {
-        targetX = this.position.x - 6;
+        targetX = THREE.MathUtils.clamp(this.position.x - 6, this.patrolMinX, this.patrolMaxX);
         targetZ = -7.8;
-        speed = 2.9;
+        speed = 3.0;
         this.stateTimer -= dt;
         if (this.stateTimer <= 0 && !input.inSafeZone) {
           this.state = 'OBSERVING';
@@ -214,44 +315,64 @@ export class EnemyAI {
       }
     }
 
-    // Move smoothly toward target
+    // Collision-aware movement
     const tx = targetX - this.position.x;
     const tz = targetZ - this.position.z;
     const tDist = Math.hypot(tx, tz);
     if (tDist > 0.08 && speed > 0) {
       const step = Math.min(tDist, speed * dt);
-      this.position.x += (tx / tDist) * step;
-      this.position.z += (tz / tDist) * step;
+      const nextX = this.position.x + (tx / tDist) * step;
+      const nextZ = this.position.z + (tz / tDist) * step;
+      if (input.collision && this.state !== 'OBSERVING' && this.state !== 'RETREATING' && !this.forcedChase) {
+        const res = input.collision.resolveHorizontal(this.position.x, this.position.z, nextX, nextZ, 0.2, 0.35);
+        this.position.x = res.x;
+        this.position.z = res.z;
+      } else {
+        this.position.x = nextX;
+        this.position.z = nextZ;
+      }
     }
 
     this.rig.root.position.copy(this.position);
 
-    // Face movement or player
     const faceAngle = Math.atan2(dx, dz);
     this.rig.root.rotation.y = faceAngle;
 
     // Unnatural horror procedural animations
-    const gait = this.state === 'CHASING' ? 9.5 : 4.2;
-    const legAmp = speed > 0.5 ? (this.state === 'CHASING' ? 0.6 : 0.3) : 0.05;
+    const isChaseOrWarn = this.state === 'CHASING' || this.state === 'AMBUSH_WARNING';
+    const gait = this.state === 'CHASING' ? 9.8 : 4.0;
+    const legAmp = speed > 0.5 ? (this.state === 'CHASING' ? 0.62 : 0.32) : 0.04;
     this.rig.leftLeg.rotation.x = Math.sin(this.animTime * gait) * legAmp;
     this.rig.rightLeg.rotation.x = -Math.sin(this.animTime * gait) * legAmp;
 
-    // Erratic head twitch & leaning forward during chase
-    const twitch = Math.sin(this.animTime * 11.7) > 0.92 ? 0.38 : 0;
-    this.rig.head.rotation.z = Math.sin(this.animTime * 2.1) * 0.18 + twitch;
-    this.rig.torso.rotation.x = this.state === 'CHASING' ? 0.34 : 0.12;
+    // Erratic unnatural head tilt & silhouette distortion
+    const listeningTilt = this.state === 'LISTENING' ? 0.45 : 0;
+    const twitch = Math.sin(this.animTime * 12.3) > 0.91 ? 0.42 : 0;
+    this.rig.head.rotation.z = Math.sin(this.animTime * 2.1) * 0.16 + twitch + listeningTilt;
+    this.rig.torso.rotation.x = this.state === 'CHASING' ? 0.36 : this.state === 'AMBUSH_WARNING' ? 0.25 : 0.12;
 
-    // Reaching clawed arms when chasing
-    const armReach = this.state === 'CHASING' ? -1.25 : -0.25;
-    this.rig.leftArm.rotation.x = armReach + Math.sin(this.animTime * gait) * 0.25;
-    this.rig.rightArm.rotation.x = armReach - Math.sin(this.animTime * gait) * 0.25;
+    // Subtle supernatural silhouette distortion during warning/luring
+    const distort = isChaseOrWarn ? 1 + Math.sin(this.animTime * 24) * 0.04 : 1;
+    this.rig.root.scale.set(distort, 1 + (distort - 1) * 1.4, distort);
 
-    // Orbiting dark shadow smoke
-    this.rig.smokeGroup.rotation.y = this.animTime * 1.4;
-    this.rig.smokeGroup.position.y = 1.4 + Math.sin(this.animTime * 2.2) * 0.16;
+    // Reaching clawed arms
+    const armReach = this.state === 'CHASING' ? -1.32 : this.state === 'AMBUSH_WARNING' ? -0.95 : -0.24;
+    this.rig.leftArm.rotation.x = armReach + Math.sin(this.animTime * gait) * 0.26;
+    this.rig.rightArm.rotation.x = armReach - Math.sin(this.animTime * gait) * 0.26;
 
-    // Reflective eyes brighten slightly when stalking/chasing
-    const eyeScale = this.state === 'CHASING' ? 1.35 : 0.9;
+    // Wet swaying hair tendrils
+    this.rig.hairStrands.forEach((strand, idx) => {
+      strand.rotation.z = Math.sin(this.animTime * 3.2 + idx * 1.4) * 0.08;
+    });
+
+    // Orbiting dark shadow wisps
+    this.rig.smokeGroup.rotation.y = this.animTime * (isChaseOrWarn ? 2.4 : 1.3);
+    this.rig.smokeGroup.position.y = 1.45 + Math.sin(this.animTime * 2.2) * 0.16;
+
+    // Reflective eyes glint brighter when stalking/warning/chasing
+    const eyeScale = this.state === 'AMBUSH_WARNING' ? 1.65 : this.state === 'CHASING' ? 1.4 : 0.88;
     this.rig.eyes.forEach((e) => e.scale.setScalar(eyeScale));
+
+    return events;
   }
 }

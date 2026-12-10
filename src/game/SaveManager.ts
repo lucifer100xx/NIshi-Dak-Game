@@ -1,23 +1,39 @@
-import { ChapterId, GameSettings, SaveData, StoryFlags } from './types';
+import { ALL_CHAPTERS } from './i18n';
+import {
+  AchievementId,
+  ChapterId,
+  EndingType,
+  GameSettings,
+  ProfileProgress,
+  SaveData,
+  StoryFlags,
+} from './types';
 
 const SAVE_KEY = 'nishi_midnight_call_save_v1';
 const SETTINGS_KEY = 'nishi_midnight_call_settings_v1';
+const PROFILE_KEY = 'nishi_midnight_call_profile_v2';
 
 export function createDefaultSettings(): GameSettings {
   return {
-    graphics: 'medium',
+    graphics: 'auto',
     resolutionScale: 1.0,
     brightness: 1.05,
     masterVolume: 0.8,
-    musicVolume: 0.7,
+    musicVolume: 0.72,
     environmentVolume: 0.85,
-    voiceVolume: 0.9,
+    voiceVolume: 0.92,
+    whisperVolume: 0.88,
     sfxVolume: 0.85,
     language: 'bn',
     subtitles: true,
+    subtitleSize: 'normal',
+    subtitleBgOpacity: 0.88,
+    directionalCues: true,
     cameraShake: true,
     reducedFlashing: false,
     touchSensitivity: 1.0,
+    touchControlSize: 'normal',
+    touchSprintToggle: false,
     forceTouchControls: false,
   };
 }
@@ -37,32 +53,67 @@ export function createDefaultFlags(): StoryFlags {
     examinedFootprints: false,
     answeredNishiCount: 0,
     ignoredNishiCount: 0,
+    trustedGenuineVoices: 0,
     forestPathChosen: 'none',
     foundMayaPhoto: false,
     foundGateKey: false,
     unlockedForestGate: false,
     chaseStarted: false,
     escapedForest: false,
+    foundPondPhoto: false,
+    foundMayaBracelet: false,
+    inspectedPondBoat: false,
+    solvedReflectionPuzzle: false,
+    reflectionHorrorTriggered: false,
+    escapedPond: false,
+    foundMissingRecords: false,
+    foundSchoolDiary: false,
+    solvedPhotoSequence: false,
+    foundSchoolKey: false,
+    foundMansionMap: false,
+    escapedVillage: false,
+    solvedPortraitPuzzle: false,
+    brokeCorridorLoop: false,
+    corridorLoopsCount: 0,
+    solvedMansionSeal: false,
+    foundMayaFinalDiary: false,
+    foundZamindarChronicle: false,
+    escapedMansion: false,
+    passedFinalIllusion: false,
+    completedFinalEscape: false,
+    finalChoice: 'none',
+    usedKeroseneCount: 0,
+    timesHiddenFromNishi: 0,
   };
 }
 
-export function createInitialSave(chapter: ChapterId = 'prologue'): SaveData {
+export function createDefaultProfile(): ProfileProgress {
+  return {
+    unlockedEndings: [],
+    achievements: [],
+    collectedPhotos: [],
+    collectedDiaries: [],
+    nightmareUnlocked: false,
+    chaptersCompleted: [],
+    totalPlaySessions: 0,
+  };
+}
+
+export function createInitialSave(chapter: ChapterId = 'prologue', nightmareMode = false): SaveData {
   const flags = createDefaultFlags();
   let inventory: string[] = ['grandmother_letter'];
   let playerX = -32;
   let playerZ = 0;
   let lanternOn = false;
+  const chapterIndex = ALL_CHAPTERS.indexOf(chapter);
 
-  if (chapter === 'chapter1') {
+  if (chapterIndex >= 1) {
     flags.spokeToBoatman = true;
     flags.spokeToDadi = true;
-    inventory = ['grandmother_letter'];
     playerX = -9.5;
     playerZ = -0.8;
-    lanternOn = false;
-  } else if (chapter === 'chapter2') {
-    flags.spokeToBoatman = true;
-    flags.spokeToDadi = true;
+  }
+  if (chapterIndex >= 2) {
     flags.gotLantern = true;
     flags.gotMatches = true;
     flags.gotKerosene = true;
@@ -77,25 +128,63 @@ export function createInitialSave(chapter: ChapterId = 'prologue'): SaveData {
     playerZ = 0;
     lanternOn = true;
   }
+  if (chapterIndex >= 3) {
+    flags.forestPathChosen = 'footprints';
+    flags.foundMayaPhoto = true;
+    flags.foundGateKey = true;
+    flags.unlockedForestGate = true;
+    flags.escapedForest = true;
+    inventory.push('maya_photo');
+    playerX = -36;
+    playerZ = 0.6;
+  }
+  if (chapterIndex >= 4) {
+    flags.foundPondPhoto = true;
+    flags.foundMayaBracelet = true;
+    flags.inspectedPondBoat = true;
+    flags.solvedReflectionPuzzle = true;
+    flags.escapedPond = true;
+    inventory.push('pond_photo', 'maya_bracelet');
+    playerX = -44;
+    playerZ = 0;
+  }
+  if (chapterIndex >= 5) {
+    flags.foundMissingRecords = true;
+    flags.foundSchoolDiary = true;
+    flags.solvedPhotoSequence = true;
+    flags.foundMansionMap = true;
+    flags.escapedVillage = true;
+    inventory.push('missing_records', 'school_diary', 'mansion_map');
+    playerX = -42;
+    playerZ = 0;
+  }
+  if (chapterIndex >= 6) {
+    flags.solvedPortraitPuzzle = true;
+    flags.brokeCorridorLoop = true;
+    flags.solvedMansionSeal = true;
+    flags.foundMayaFinalDiary = true;
+    flags.foundZamindarChronicle = true;
+    flags.escapedMansion = true;
+    inventory.push('maya_final_diary', 'zamindar_chronicle');
+    playerX = -48;
+    playerZ = 0;
+  }
 
   return {
-    version: 1,
+    version: 2,
     timestamp: Date.now(),
     chapter,
     checkpointId: `${chapter}_start`,
     playerX,
     playerZ,
-    lanternFuel: 100,
+    lanternFuel: nightmareMode ? 72 : 100,
     lanternOn,
     fear: 8,
-    inventory,
-    clues: chapter === 'chapter2' ? ['diary_rule'] : [],
-    unlockedChapters:
-      chapter === 'chapter2'
-        ? ['prologue', 'chapter1', 'chapter2']
-        : chapter === 'chapter1'
-          ? ['prologue', 'chapter1']
-          : ['prologue'],
+    stamina: 100,
+    nightmareMode,
+    inventory: Array.from(new Set(inventory)),
+    clues: [],
+    unlockedChapters: ALL_CHAPTERS.slice(0, Math.max(1, chapterIndex + 1)),
     flags,
   };
 }
@@ -112,17 +201,34 @@ export class SaveManager {
         ...defaults,
         ...parsed,
         graphics:
-          parsed.graphics === 'low' || parsed.graphics === 'medium' || parsed.graphics === 'high'
+          parsed.graphics === 'low' ||
+          parsed.graphics === 'medium' ||
+          parsed.graphics === 'high' ||
+          parsed.graphics === 'auto'
             ? parsed.graphics
             : defaults.graphics,
         language: parsed.language === 'en' ? 'en' : 'bn',
+        touchControlSize:
+          parsed.touchControlSize === 'compact' ||
+          parsed.touchControlSize === 'normal' ||
+          parsed.touchControlSize === 'large'
+            ? parsed.touchControlSize
+            : defaults.touchControlSize,
         resolutionScale: clampNum(parsed.resolutionScale, 0.5, 1.0, defaults.resolutionScale),
         brightness: clampNum(parsed.brightness, 0.7, 1.6, defaults.brightness),
         masterVolume: clampNum(parsed.masterVolume, 0, 1, defaults.masterVolume),
         musicVolume: clampNum(parsed.musicVolume, 0, 1, defaults.musicVolume),
         environmentVolume: clampNum(parsed.environmentVolume, 0, 1, defaults.environmentVolume),
         voiceVolume: clampNum(parsed.voiceVolume, 0, 1, defaults.voiceVolume),
+        whisperVolume: clampNum(parsed.whisperVolume, 0, 1, defaults.whisperVolume),
         sfxVolume: clampNum(parsed.sfxVolume, 0, 1, defaults.sfxVolume),
+        subtitleSize:
+          parsed.subtitleSize === 'small' || parsed.subtitleSize === 'normal' || parsed.subtitleSize === 'large'
+            ? parsed.subtitleSize
+            : defaults.subtitleSize,
+        subtitleBgOpacity: clampNum(parsed.subtitleBgOpacity, 0.35, 0.95, defaults.subtitleBgOpacity),
+        directionalCues:
+          typeof parsed.directionalCues === 'boolean' ? parsed.directionalCues : defaults.directionalCues,
         touchSensitivity: clampNum(parsed.touchSensitivity, 0.5, 1.5, defaults.touchSensitivity),
       };
     } catch {
@@ -138,6 +244,87 @@ export class SaveManager {
     }
   }
 
+  static loadProfile(): ProfileProgress {
+    const defaults = createDefaultProfile();
+    try {
+      const raw = localStorage.getItem(PROFILE_KEY);
+      if (!raw) return defaults;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return defaults;
+      return {
+        unlockedEndings: Array.isArray(parsed.unlockedEndings)
+          ? parsed.unlockedEndings.filter((e: unknown): e is EndingType =>
+              ['good', 'bad', 'secret'].includes(String(e)),
+            )
+          : [],
+        achievements: Array.isArray(parsed.achievements)
+          ? (parsed.achievements.filter((a: unknown) => typeof a === 'string') as AchievementId[])
+          : [],
+        collectedPhotos: Array.isArray(parsed.collectedPhotos)
+          ? parsed.collectedPhotos.filter((p: unknown) => typeof p === 'string')
+          : [],
+        collectedDiaries: Array.isArray(parsed.collectedDiaries)
+          ? parsed.collectedDiaries.filter((d: unknown) => typeof d === 'string')
+          : [],
+        nightmareUnlocked: Boolean(parsed.nightmareUnlocked),
+        chaptersCompleted: Array.isArray(parsed.chaptersCompleted)
+          ? parsed.chaptersCompleted.filter((c: unknown): c is ChapterId =>
+              ALL_CHAPTERS.includes(c as ChapterId),
+            )
+          : [],
+        totalPlaySessions: typeof parsed.totalPlaySessions === 'number' ? parsed.totalPlaySessions : 0,
+      };
+    } catch {
+      return defaults;
+    }
+  }
+
+  static saveProfile(profile: ProfileProgress): void {
+    try {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    } catch {
+      // ignore
+    }
+  }
+
+  static unlockAchievement(id: AchievementId): boolean {
+    const profile = SaveManager.loadProfile();
+    if (profile.achievements.includes(id)) return false;
+    profile.achievements.push(id);
+    SaveManager.saveProfile(profile);
+    return true;
+  }
+
+  static recordEnding(ending: EndingType): ProfileProgress {
+    const profile = SaveManager.loadProfile();
+    if (!profile.unlockedEndings.includes(ending)) {
+      profile.unlockedEndings.push(ending);
+    }
+    profile.nightmareUnlocked = true;
+    SaveManager.saveProfile(profile);
+    return profile;
+  }
+
+  static recordCollectible(itemId: string, kind: 'photo' | 'diary'): void {
+    const profile = SaveManager.loadProfile();
+    const list = kind === 'photo' ? profile.collectedPhotos : profile.collectedDiaries;
+    if (!list.includes(itemId)) {
+      list.push(itemId);
+      SaveManager.saveProfile(profile);
+    }
+  }
+
+  static recordChapterComplete(chapter: ChapterId): void {
+    const profile = SaveManager.loadProfile();
+    if (!profile.chaptersCompleted.includes(chapter)) {
+      profile.chaptersCompleted.push(chapter);
+      SaveManager.saveProfile(profile);
+    }
+  }
+
+  /**
+   * Loads v1 or v2 saved game data safely with full validation & anti-softlock item guarantees.
+   */
   static loadGame(): SaveData | null {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
@@ -146,32 +333,59 @@ export class SaveManager {
       if (
         !parsed ||
         typeof parsed !== 'object' ||
-        parsed.version !== 1 ||
-        !['prologue', 'chapter1', 'chapter2'].includes(parsed.chapter) ||
+        (parsed.version !== 1 && parsed.version !== 2) ||
+        !ALL_CHAPTERS.includes(parsed.chapter as ChapterId) ||
         typeof parsed.playerX !== 'number' ||
-        typeof parsed.playerZ !== 'number'
+        typeof parsed.playerZ !== 'number' ||
+        Number.isNaN(parsed.playerX) ||
+        Number.isNaN(parsed.playerZ)
       ) {
         return null;
       }
-      const fallback = createInitialSave(parsed.chapter as ChapterId);
+
+      const ch = parsed.chapter as ChapterId;
+      const fallback = createInitialSave(ch, Boolean(parsed.nightmareMode));
+      const mergedFlags: StoryFlags = {
+        ...fallback.flags,
+        ...(parsed.flags && typeof parsed.flags === 'object' ? parsed.flags : {}),
+      };
+
+      const inv = Array.isArray(parsed.inventory)
+        ? parsed.inventory.filter((x: unknown): x is string => typeof x === 'string')
+        : [...fallback.inventory];
+
+      // Anti-softlock: chapters 2+ must always have lantern & matches
+      if (ALL_CHAPTERS.indexOf(ch) >= 2) {
+        if (!inv.includes('lantern')) inv.push('lantern');
+        if (!inv.includes('matches')) inv.push('matches');
+        mergedFlags.gotLantern = true;
+        mergedFlags.gotMatches = true;
+        mergedFlags.lanternLit = true;
+      }
+
       return {
         ...fallback,
         ...parsed,
-        inventory: Array.isArray(parsed.inventory)
-          ? parsed.inventory.filter((x: unknown) => typeof x === 'string')
-          : fallback.inventory,
+        version: 2,
+        lanternFuel: clampNum(parsed.lanternFuel, 5, 100, fallback.lanternFuel),
+        fear: clampNum(parsed.fear, 0, 100, fallback.fear),
+        stamina: clampNum(parsed.stamina, 10, 100, 100),
+        nightmareMode: Boolean(parsed.nightmareMode),
+        inventory: Array.from(new Set(inv)),
         clues: Array.isArray(parsed.clues)
-          ? parsed.clues.filter((x: unknown) => typeof x === 'string')
-          : fallback.clues,
+          ? parsed.clues.filter((x: unknown): x is string => typeof x === 'string')
+          : [],
         unlockedChapters: Array.isArray(parsed.unlockedChapters)
-          ? parsed.unlockedChapters.filter((c: unknown) =>
-              ['prologue', 'chapter1', 'chapter2'].includes(String(c)),
+          ? Array.from(
+              new Set([
+                ...parsed.unlockedChapters.filter((c: unknown): c is ChapterId =>
+                  ALL_CHAPTERS.includes(c as ChapterId),
+                ),
+                ch,
+              ]),
             )
           : fallback.unlockedChapters,
-        flags: {
-          ...fallback.flags,
-          ...(parsed.flags && typeof parsed.flags === 'object' ? parsed.flags : {}),
-        },
+        flags: mergedFlags,
       };
     } catch {
       return null;
@@ -184,7 +398,7 @@ export class SaveManager {
         SAVE_KEY,
         JSON.stringify({
           ...data,
-          version: 1,
+          version: 2,
           timestamp: Date.now(),
         }),
       );

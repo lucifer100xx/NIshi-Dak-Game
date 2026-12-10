@@ -15,15 +15,28 @@ export interface LevelInteractable {
   markerMesh?: THREE.Object3D;
 }
 
+export type AmbienceMode =
+  | 'menu'
+  | 'village'
+  | 'house'
+  | 'forest'
+  | 'pond'
+  | 'mansion'
+  | 'storm'
+  | 'dawn'
+  | 'silence';
+
 export interface LevelBuildResult {
   group: THREE.Group;
   spawnPos: THREE.Vector3;
   cameraBounds: CameraBounds;
   weather: WeatherConfig;
-  ambienceMode: 'menu' | 'village' | 'house' | 'forest' | 'silence';
+  ambienceMode: AmbienceMode;
   interactables: LevelInteractable[];
   safeZones: Array<{ minX: number; maxX: number }>;
   woodZones: Array<{ minX: number; maxX: number }>;
+  waterZones?: Array<{ minX: number; maxX: number }>;
+  indoorZones?: Array<{ minX: number; maxX: number }>;
   foliage: AnimatedFoliage | null;
   update?: (dt: number, time: number, playerPos: THREE.Vector3, flags: StoryFlags) => void;
   dynamicObjects?: Record<string, THREE.Object3D>;

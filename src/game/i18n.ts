@@ -1,8 +1,25 @@
-import { ChapterId, InventoryItem, Language, LocalizedText } from './types';
+import {
+  AchievementDef,
+  ChapterId,
+  EvidenceNode,
+  InventoryItem,
+  Language,
+  LocalizedText,
+} from './types';
 
 export function t(text: LocalizedText, lang: Language): string {
   return lang === 'bn' ? text.bn : text.en;
 }
+
+export const ALL_CHAPTERS: ChapterId[] = [
+  'prologue',
+  'chapter1',
+  'chapter2',
+  'chapter3',
+  'chapter4',
+  'chapter5',
+  'chapter6',
+];
 
 export const CHAPTER_META: Record<
   ChapterId,
@@ -17,10 +34,10 @@ export const CHAPTER_META: Record<
     number: '00',
     title: { bn: 'প্রস্তাবনা — ফিরে আসা', en: 'Prologue — Returning Home' },
     subtitle: {
-      bn: 'মেঘলা বিকেল। বহু বছর পর দাদির চিঠির টানে গ্রামে ফেরা।',
-      en: 'Cloudy late afternoon. Returning to the ancestral village after years away.',
+      bn: 'মেঘলা বিকেল। সাত বছর পর দাদির চিঠির টানে গ্রামে ফেরা।',
+      en: 'Cloudy late afternoon. Returning to the ancestral village after seven years away.',
     },
-    weather: { bn: 'হালকা বৃষ্টি ও কুয়াশা', en: 'Light rain & river mist' },
+    weather: { bn: 'হালকা বৃষ্টি ও নদীর কুয়াশা', en: 'Light rain & river mist' },
   },
   chapter1: {
     number: '01',
@@ -29,7 +46,7 @@ export const CHAPTER_META: Record<
       bn: 'মধ্যরাত। দরজার বাইরে থেকে চেনা কণ্ঠের ডাক ভেসে আসছে।',
       en: 'Midnight. A familiar voice calls from outside the locked door.',
     },
-    weather: { bn: 'অন্ধকার ও ঝিরঝিরে বৃষ্টি', en: 'Midnight drizzle & gloom' },
+    weather: { bn: 'অন্ধকার ও টিনের চালে বৃষ্টি', en: 'Midnight rain on tin roof' },
   },
   chapter2: {
     number: '02',
@@ -40,46 +57,43 @@ export const CHAPTER_META: Record<
     },
     weather: { bn: 'ঘন কুয়াশা, ঝড়ো বাতাস ও বজ্রপাত', en: 'Heavy fog, gale wind & lightning' },
   },
-};
-
-export const UPCOMING_CHAPTERS: Array<{
-  number: string;
-  title: LocalizedText;
-  subtitle: LocalizedText;
-}> = [
-  {
+  chapter3: {
     number: '03',
     title: { bn: 'অধ্যায় ৩ — নিঃশব্দ পুকুর', en: 'Chapter 3 — The Silent Pond' },
     subtitle: {
-      bn: 'পানির প্রতিবিম্ব যেখানে বাস্তবের সাথে মেলে না। (আসছে পরবর্তী পর্বে)',
-      en: 'Where water reflections defy reality. (In development)',
+      bn: 'শৈশবের পরিত্যক্ত পুকুরপাড়—যেখানে পানির প্রতিবিম্ব বাস্তবের সাথে মেলে না।',
+      en: 'The abandoned childhood pond—where water reflections defy reality.',
     },
+    weather: { bn: 'স্তব্ধ কুয়াশা ও নিস্তরঙ্গ জল', en: 'Dead stillness & creeping pond fog' },
   },
-  {
+  chapter4: {
     number: '04',
-    title: { bn: 'অধ্যায় ৪ — হারিয়ে যাওয়া গ্রাম', en: 'Chapter 4 — The Vanished Village' },
+    title: { bn: 'অধ্যায় ৪ — হারিয়ে যাওয়া গ্রাম', en: 'Chapter 4 — The Forgotten Village' },
     subtitle: {
-      bn: 'পরিত্যক্ত ঘরবাড়ি আর নিখোঁজ মানুষদের গোপন নথি। (আসছে পরবর্তী পর্বে)',
-      en: 'Abandoned homes and forgotten missing-person records. (In development)',
+      bn: 'বহু বছর ধরে পরিত্যক্ত গ্রাম ও প্রাথমিক বিদ্যালয়ে নিখোঁজ মানুষদের নথি।',
+      en: 'Abandoned village lanes, a derelict school, and records of the vanished.',
     },
+    weather: { bn: 'প্রবল শ্রাবণের বর্ষণ', en: 'Heavy monsoon downpour' },
   },
-  {
+  chapter5: {
     number: '05',
-    title: { bn: 'অধ্যায় ৫ — জমিদারবাড়ির অভিশাপ', en: 'Chapter 5 — Curse of the Zamindar House' },
+    title: { bn: 'অধ্যায় ৫ — জমিদারবাড়ির অভিশাপ', en: 'Chapter 5 — The Cursed Zamindar Mansion' },
     subtitle: {
-      bn: 'ভগ্ন স্তম্ভ, আয়নার ধাঁধা আর মায়ার হারিয়ে যাওয়ার উৎস। (আসছে পরবর্তী পর্বে)',
-      en: 'Ruined pillars, mirror riddles, and the origin of Maya’s vanishing. (In development)',
+      bn: 'ফাটলধরা স্তম্ভ, অন্তহীন বারান্দা আর মায়ার হারিয়ে যাওয়ার অন্ধকার উৎস।',
+      en: 'Cracked pillars, looping corridors, and the hidden tragedy Maya uncovered.',
     },
+    weather: { bn: 'ছাদ চুইয়ে বৃষ্টি ও বিজলি', en: 'Rain through broken roofs & lightning' },
   },
-  {
+  chapter6: {
     number: '06',
     title: { bn: 'অধ্যায় ৬ — শেষ ডাক', en: 'Chapter 6 — The Final Call' },
     subtitle: {
-      bn: 'ভোরের আগে শেষ মুখোমুখি ও চূড়ান্ত সিদ্ধান্ত। (আসছে পরবর্তী পর্বে)',
-      en: 'Before dawn: the final encounter and emotional choice. (In development)',
+      bn: 'ভোরের ঠিক আগে প্রচণ্ড ঝড়। প্রাচীন বটতলায় শেষ মুখোমুখি ও চূড়ান্ত সিদ্ধান্ত।',
+      en: 'Before dawn amid a violent storm. The final confrontation beneath the ancient banyan.',
     },
+    weather: { bn: 'প্রলয়ংকরী কালবৈশাখী ঝড়', en: 'Extreme pre-dawn thunderstorm' },
   },
-];
+};
 
 export const ITEM_CATALOG: Record<string, InventoryItem> = {
   grandmother_letter: {
@@ -89,7 +103,8 @@ export const ITEM_CATALOG: Record<string, InventoryItem> = {
       bn: 'হলুদ হয়ে যাওয়া পুরোনো কাগজ। দাদি জরুরি ভিত্তিতে গ্রামে ফিরে আসতে লিখেছেন।',
       en: 'Yellowed folded paper. Dadi urged Arif to return to the ancestral village at once.',
     },
-    category: 'clue',
+    category: 'personal',
+    chapterFound: 'prologue',
     readableText: {
       bn: '“আরিফ ভাই, সময় হলে একবার বাড়ি ঘুরে যাস। কয়েক রাত ধরে পুকুরপাড়ে আবার মায়ার গলার মতো ডাক শোনা যাচ্ছে। দরজা খোলার আগে দুইবার ভাবিস...” — তোর দাদি',
       en: '"Arif, please come home when you can. For several nights now, a voice like Maya’s has been calling near the pond. Think twice before opening any door..." — Dadi',
@@ -99,19 +114,21 @@ export const ITEM_CATALOG: Record<string, InventoryItem> = {
     id: 'lantern',
     name: { bn: 'হারিকেন লণ্ঠন', en: 'Hurricane Lantern' },
     description: {
-      bn: 'পুরোনো পিতল ও কাঁচের হারিকেন। অন্ধকারে পথ দেখায় এবং নিশির ভয় কমায়। [F] চেপে জ্বালান বা নেভান।',
+      bn: 'পুরোনো পিতল ও কাঁচের হারিকেন। অন্ধকারে পথ দেখায় এবং ভয় কমায়। [F] চেপে জ্বালান বা নেভান।',
       en: 'Weathered brass-and-glass hurricane lantern. Lights the dark and steadies fear. Press [F] to toggle.',
     },
-    category: 'tool',
+    category: 'survival',
+    chapterFound: 'chapter1',
   },
   matches: {
     id: 'matches',
     name: { bn: 'দেশলাইয়ের বাক্স', en: 'Matchbox' },
     description: {
-      bn: 'ভেজা বাতাস থেকে বাঁচিয়ে রাখা শুকনো দেশলাই। হারিকেন জ্বালাতে কাজে লাগবে।',
-      en: 'Dry wooden matches kept safe from the damp monsoon air. Needed to light the lantern.',
+      bn: 'ভেজা বাতাস থেকে বাঁচিয়ে রাখা শুকনো দেশলাই। হারিকেন জ্বালাতে কাজে লাগে।',
+      en: 'Dry wooden matches kept safe from the damp monsoon air. Used to light or relight the lantern.',
     },
-    category: 'tool',
+    category: 'survival',
+    chapterFound: 'chapter1',
   },
   kerosene: {
     id: 'kerosene',
@@ -120,20 +137,22 @@ export const ITEM_CATALOG: Record<string, InventoryItem> = {
       bn: 'নীলচে কেরোসিন তেল। হারিকেনের জ্বালানি ভরতে ব্যবহার করা যায়।',
       en: 'Pale blue kerosene oil. Use to refill the hurricane lantern fuel.',
     },
-    category: 'consumable',
+    category: 'survival',
     usable: true,
+    chapterFound: 'chapter1',
   },
   old_diary: {
     id: 'old_diary',
-    name: { bn: 'পুরোনো ডায়েরি', en: 'Old Diary' },
+    name: { bn: 'দাদির পুরোনো ডায়েরি', en: "Dadi's Old Diary" },
     description: {
       bn: 'দাদির হাতে লেখা বিবর্ণ ডায়েরি। নিশি ও মায়ার নিখোঁজ হওয়ার রাতের কথা লেখা আছে।',
       en: "Dadi's faded handwritten diary detailing the night Maya disappeared and the rules of Nishi.",
     },
-    category: 'clue',
+    category: 'diary',
+    chapterFound: 'chapter1',
     readableText: {
-      bn: '“১২ই শ্রাবণ — নিশি কখনো মানুষের মতো ভেজা কাদায় পায়ের ছাপ ফেলে না, সে শুধু চেনা গলায় ডাকে। মায়া যে রাতে হারিয়ে গেল, তার ভেজা পায়ের ছাপ ছিল বাঁশবনের দিকে। পেছনের দরজার চাবি আমি উঠোনের মাটির কলসের ভেতর লুকিয়ে রেখেছি—তিন ফোঁটা চুন, চাঁদ আর বাঁশপাতা চিহ্নে।”',
-      en: '"12th Shravan — Nishi leaves no wet footprints in the mud; it only imitates familiar voices to lure you off the path. The night Maya vanished, wet footprints led toward the bamboo forest. I hid the backyard key inside the clay pot cabinet—aligned to Moon, Bamboo, and Rain."',
+      bn: '“১২ই শ্রাবণ — নিশি কখনো মানুষের মতো ভেজা কাদায় পায়ের ছাপ ফেলে না, সে শুধু চেনা গলায় ডাকে। মায়া যে রাতে হারিয়ে গেল, তার ভেজা পায়ের ছাপ ছিল বাঁশবনের দিকে। পেছনের দরজার চাবি মাটির কলসের গোপন চিহ্নে—চাঁদ, বাঁশপাতা, বৃষ্টি।”',
+      en: '"12th Shravan — Nishi leaves no wet footprints in mud; it only imitates familiar voices to lure you off the path. The night Maya vanished, wet footprints led toward the bamboo forest. Backyard key seal: Moon, Bamboo, Rain."',
     },
   },
   backyard_key: {
@@ -144,18 +163,20 @@ export const ITEM_CATALOG: Record<string, InventoryItem> = {
       en: 'Rusted iron key. Unlocks the rear wooden door leading behind the house.',
     },
     category: 'key',
+    chapterFound: 'chapter1',
   },
   maya_photo: {
     id: 'maya_photo',
-    name: { bn: 'মায়ার ছেঁড়া ছবি', en: "Maya's Torn Photograph" },
+    name: { bn: 'মায়ার শৈশবের ছবি', en: "Maya's Childhood Photograph" },
     description: {
-      bn: 'ভাঙা লণ্ঠনের পাশে পাওয়া শৈশবের সাদাকালো ছবি। পেছনে লেখা: “পুকুরঘাটে দেখা হবে।”',
-      en: 'A faded childhood photograph found by a shattered lantern. On the back: "Meet me at the pond ghat."',
+      bn: 'ভাঙা লণ্ঠনের পাশে পাওয়া সাদাকালো ছবি। পেছনে মায়ার হাতে লেখা সতর্কতা আছে।',
+      en: 'Faded childhood photograph found by a shattered lantern in the bamboo forest.',
     },
-    category: 'clue',
+    category: 'photograph',
+    chapterFound: 'chapter2',
     readableText: {
-      bn: 'শৈশবে আরিফ আর মায়া গ্রামের পুকুরপাড়ে দাঁড়িয়ে হাসছে। ছবির পেছনে হালকা পেন্সিলে লেখা: “ডাক শুনলে তাকিও না, শুধু কাদার ছাপ দেখো। — মায়া”',
-      en: 'Young Arif and Maya smiling by the village pond. Written faintly on the back: "When the call comes, do not answer—follow only the footprints in the mud. — Maya"',
+      bn: 'আরিফ আর মায়া পুকুরঘাটে দাঁড়িয়ে হাসছে। পেছনে লেখা: “ডাক শুনলে তাকিও না, শুধু কাদার ছাপ দেখো। — মায়া”',
+      en: 'Young Arif and Maya smiling by the village pond. On the back: "When the call comes, do not answer—follow only the footprints in the mud. — Maya"',
     },
   },
   forest_gate_key: {
@@ -163,29 +184,264 @@ export const ITEM_CATALOG: Record<string, InventoryItem> = {
     name: { bn: 'জংধরা ফটকের চাবি', en: 'Rusted Forest Gate Key' },
     description: {
       bn: 'বটতলার পুরোনো চায়ের দোকানের পাশে পাওয়া ভারী লোহার চাবি। বাঁশবনের ফটক খোলে।',
-      en: 'Heavy iron key found by the abandoned tea stall near the banyan tree. Unlocks the bamboo forest gate.',
+      en: 'Heavy iron key found by the abandoned tea stall near the banyan tree.',
     },
     category: 'key',
+    chapterFound: 'chapter2',
+  },
+  pond_photo: {
+    id: 'pond_photo',
+    name: { bn: 'পুকুরঘাটের ছবি (১৯৯৮)', en: 'Pond Ghat Photograph (1998)' },
+    description: {
+      bn: 'অর্ধেক জলে ভেজা ছবি। ভাঙা বাঁশের ঘাটের ওপর মায়া দাঁড়িয়ে, কিন্তু পানিতে আরেকটি লম্বা ছায়া।',
+      en: 'Water-stained photograph of Maya on the bamboo dock—with an extra tall reflection in the still pond.',
+    },
+    category: 'photograph',
+    chapterFound: 'chapter3',
+    readableText: {
+      bn: '“পুকুরের পানি মিথ্যা বলে। যা তীরে নেই কিন্তু জলে ভাসে, সেটাই নিশির চিহ্ন।”',
+      en: '"The pond water lies. What exists only in the reflection and not upon the bank is the mark of Nishi."',
+    },
+  },
+  maya_bracelet: {
+    id: 'maya_bracelet',
+    name: { bn: 'মায়ার কাঁচের চুড়ি', en: "Maya's Glass Bracelet" },
+    description: {
+      bn: 'সবুজ ও সোনালি রঙের ভাঙা কাঁচের চুড়ি। পরিত্যক্ত নৌকার ভেতর পাওয়া গেছে।',
+      en: 'A chipped green-and-gold glass bangle found inside the rotting fishing boat.',
+    },
+    category: 'personal',
+    chapterFound: 'chapter3',
+    readableText: {
+      bn: 'ঈদের মেলায় আরিফ মায়াকে এই চুড়ি কিনে দিয়েছিল। চুড়ির সাথে বাঁধা কাগজে লেখা: “ওরা সবাই পুরোনো গ্রামে হারিয়ে গেছে...”',
+      en: 'Arif bought this bangle for Maya at the village fair. Tied to it is a damp slip: "They all vanished into the old village..."',
+    },
+  },
+  missing_records: {
+    id: 'missing_records',
+    name: { bn: 'নিখোঁজ গ্রামবাসীদের খাতা', en: 'Missing Villagers Ledger' },
+    description: {
+      bn: 'ইউনিয়ন পরিষদের জীর্ণ খাতা। ১৯৮৪ থেকে ২০১৯ পর্যন্ত রাতের ডাকে নিখোঁজ ১৭ জনের নাম।',
+      en: 'A tattered village ledger listing 17 villagers who vanished at night between 1984 and 2019.',
+    },
+    category: 'evidence',
+    chapterFound: 'chapter4',
+    readableText: {
+      bn: '“নং ১৪: করিম মাঝি — স্ত্রীর কণ্ঠ শুনে বেরিয়েছিলেন। নং ১৭: মায়া খাতুন — জমিদারবাড়ির পুরোনো নথি খুঁজতে গিয়ে আর ফেরেনি।”',
+      en: '"#14: Karim Boatman — stepped out hearing his wife call. #17: Maya Khatun — went to search the Zamindar Mansion records and never returned."',
+    },
+  },
+  school_diary: {
+    id: 'school_diary',
+    name: { bn: 'মায়ার স্কুলের ডায়েরি পাতা', en: "Maya's School Diary Page" },
+    description: {
+      bn: 'শিমুলতলী প্রাথমিক বিদ্যালয়ের ক্লাসরুমে পাওয়া ছেঁড়া পাতা।',
+      en: 'Torn diary sheet discovered inside an abandoned classroom at Shimultoli Primary School.',
+    },
+    category: 'diary',
+    chapterFound: 'chapter4',
+    readableText: {
+      bn: '“আরিফ, কেউ আমার কথা বিশ্বাস করেনি। জমিদারবাড়ির ছবিগুলো উল্টো করে সাজালেই সত্য বেরোবে—প্রথমে বন্যার রাত, তারপর বটতলা, তারপর ভাঙা ঘাট, শেষে জমিদারবাড়ি।”',
+      en: '"Arif, no one believed me. The village photographs reveal the timeline: Flood Night → Banyan Tree → Silent Dock → Zamindar Mansion."',
+    },
+  },
+  school_key: {
+    id: 'school_key',
+    name: { bn: 'বিদ্যালয়ের গুদামের চাবি', en: 'School Storeroom Key' },
+    description: {
+      bn: 'প্রধান শিক্ষকের টেবিলের ড্রয়ারে লুকানো পিতলের চাবি।',
+      en: 'Brass key found hidden in the abandoned school office.',
+    },
+    category: 'key',
+    chapterFound: 'chapter4',
+  },
+  mansion_map: {
+    id: 'mansion_map',
+    name: { bn: 'জমিদারবাড়ির নকশা', en: 'Map to the Zamindar Mansion' },
+    description: {
+      bn: 'লাল কালিতে আঁকা পুরোনো গ্রামের মানচিত্র। জমিদারবাড়ির গোপন পথ চিহ্নিত।',
+      en: 'Hand-drawn red-ink map marking the hidden road to the ruined Zamindar Mansion.',
+    },
+    category: 'evidence',
+    chapterFound: 'chapter4',
+    readableText: {
+      bn: 'মায়ার হাতে লেখা নোট: “আমি জমিদারবাড়ির ভূগর্ভস্থ কক্ষে যাচ্ছি। যদি ফিরতে না পারি, বটতলার নিচে যে সত্য চাপা আছে তা খুঁজে বের করিস।”',
+      en: 'Margin note in Maya’s handwriting: "I am going into the mansion’s underground chamber. If I do not return, uncover what they buried beneath the banyan tree."',
+    },
+  },
+  maya_final_diary: {
+    id: 'maya_final_diary',
+    name: { bn: 'মায়ার শেষ ডায়েরি', en: "Maya's Final Diary" },
+    description: {
+      bn: 'জমিদারবাড়ির ভূগর্ভস্থ কক্ষে পাওয়া মায়ার শেষ লেখা।',
+      en: "Maya's final journal recovered from the flooded cellar of the Zamindar Mansion.",
+    },
+    category: 'diary',
+    chapterFound: 'chapter5',
+    readableText: {
+      bn: '“আমি সত্যটা জেনে ফেলেছি আরিফ। একশ বছর আগে জমিদারের মেয়ে নিশিকে মিথ্যা অপবাদে বটতলায় একাকী ত্যাগ করা হয়েছিল—সে সারারাত প্রিয়জনদের নাম ধরে ডেকেছিল, কেউ সাড়া দেয়নি। আজও সে সেই উত্তর খোঁজে। আমাকে নিশি মারেনি—আমি তোকে বাঁচাতে ওর ডাক নিজের ওপর নিয়েছিলাম। ভোরের আগে সত্য প্রকাশ কর, ও মুক্তি পাবে।”',
+      en: '"I found the truth, Arif. A century ago, a betrayed girl named Nishi was abandoned beneath the banyan tree during a monsoon flood—she called her loved ones’ names all night, and no one answered. She still waits for an honest voice. I drew her call onto myself so she would spare you. Speak the buried truth at the banyan before dawn."',
+    },
+  },
+  zamindar_chronicle: {
+    id: 'zamindar_chronicle',
+    name: { bn: 'জমিদারবাড়ির গোপন দলিল (১৩১৮ বঙ্গাব্দ)', en: 'Secret Zamindar Chronicle (1911)' },
+    description: {
+      bn: 'ভগ্ন সিন্দুকে তালাবদ্ধ শতবর্ষী দলিল—গ্রামের সবচেয়ে বড় লুকানো অপরাধের প্রমাণ।',
+      en: 'A century-old sealed deed proving the tragedy the village elders swore to erase.',
+    },
+    category: 'evidence',
+    chapterFound: 'chapter5',
+    readableText: {
+      bn: '“শ্রাবণ ১৩১৮: বটতলার নিচে সেই নাম মুছে ফেলা হলো। গ্রামের কেউ যেন কখনো তার নাম উচ্চারণ না করে। তিন প্রতীকের শপথ—ক্ষমা নয়, নীরবতা।”',
+      en: '"Shravan 1318 BS: Her name was struck from the banyan ledger. No villager shall speak her memory aloud. Sealed under Silence, Shadow, and Storm."',
+    },
   },
 };
+
+export const EVIDENCE_NODES: EvidenceNode[] = [
+  {
+    id: 'ev_diary',
+    title: { bn: 'নিশির নিয়ম', en: 'Rules of Nishi' },
+    summary: {
+      bn: 'নিশি কাদায় পায়ের ছাপ ফেলে না, শুধু পরিচিত কণ্ঠ নকল করে।',
+      en: 'Nishi leaves no wet footprints; it imitates loved voices.',
+    },
+    linksTo: ['ev_photo', 'ev_pond'],
+    requiredFlag: 'readDiary',
+  },
+  {
+    id: 'ev_photo',
+    title: { bn: 'মায়ার সতর্কতা', en: "Maya's Warning" },
+    summary: {
+      bn: 'বাঁশবনের ছবিতে মায়া লিখে গেছে—ডাকে নয়, পায়ের ছাপে বিশ্বাস রাখো।',
+      en: 'Maya left her photo in the forest urging Arif to trust physical tracks.',
+    },
+    linksTo: ['ev_pond', 'ev_records'],
+    requiredFlag: 'foundMayaPhoto',
+  },
+  {
+    id: 'ev_pond',
+    title: { bn: 'পুকুরের প্রতিবিম্ব ও চুড়ি', en: 'Pond Reflection & Bracelet' },
+    summary: {
+      bn: 'মায়ার চুড়ি ও জলের ছায়া ইঙ্গিত দেয়—সে পরিত্যক্ত গ্রামের দিকে গেছে।',
+      en: 'Maya’s glass bangle and the impossible reflection point toward the Forgotten Village.',
+    },
+    linksTo: ['ev_records'],
+    requiredFlag: 'foundMayaBracelet',
+  },
+  {
+    id: 'ev_records',
+    title: { bn: '১৭ জন নিখোঁজের তালিকা', en: 'Ledger of 17 Vanished' },
+    summary: {
+      bn: 'বহু দশক ধরে গ্রামবাসীরা হারিয়েছে—মায়া জমিদারবাড়ির নথি খুঁজছিল।',
+      en: 'Villagers vanished for decades; Maya traced the curse to the Zamindar Mansion.',
+    },
+    linksTo: ['ev_mansion'],
+    requiredFlag: 'foundMissingRecords',
+  },
+  {
+    id: 'ev_mansion',
+    title: { bn: 'শতবর্ষী অভিশাপ ও মায়ার ত্যাগ', en: 'Century-Old Tragedy & Sacrifice' },
+    summary: {
+      bn: 'বটতলায় পরিত্যক্ত নিশির সত্য লুকিয়ে রেখেছিল গ্রাম। মায়া আরিফকে বাঁচাতে সত্য প্রকাশ করতে চেয়েছিল।',
+      en: 'The village buried the truth of Nishi beneath the banyan tree. Maya took the call upon herself to protect Arif.',
+    },
+    linksTo: [],
+    requiredFlag: 'foundMayaFinalDiary',
+  },
+];
+
+export const ACHIEVEMENTS: AchievementDef[] = [
+  {
+    id: 'first_call',
+    title: { bn: 'প্রথম ডাক', en: 'The First Call' },
+    description: {
+      bn: 'অধ্যায় ১-এ মধ্যরাতের প্রথম ডাক পেরিয়ে বাড়ি থেকে বের হয়েছ।',
+      en: 'Survive Chapter 1 and step into the night.',
+    },
+  },
+  {
+    id: 'into_darkness',
+    title: { bn: 'অন্ধকারের ভেতর', en: 'Into the Darkness' },
+    description: {
+      bn: 'বাঁশবনের ধাওয়া থেকে বেঁচে নিঃশব্দ পুকুরে পৌঁছেছ।',
+      en: 'Escape the Bamboo Forest chase and reach the Silent Pond.',
+    },
+  },
+  {
+    id: 'silent_survivor',
+    title: { bn: 'নীরব বেঁচে ফেরা', en: 'Silent Survivor' },
+    description: {
+      bn: 'লুকিয়ে ও হারিকেন নিভিয়ে নিশির চোখ এড়িয়ে বেঁচে গেছ।',
+      en: 'Evade Nishi while hiding in cover with your lantern extinguished.',
+    },
+  },
+  {
+    id: 'never_answer',
+    title: { bn: 'কখনো উত্তর দিয়ো না', en: 'Never Answer' },
+    description: {
+      bn: 'একবারও নিশির ফাঁদের ডাকে সাড়া না দিয়ে অভিযান শেষ করেছ।',
+      en: 'Complete the campaign without answering a single Nishi trap voice.',
+    },
+  },
+  {
+    id: 'keeper_of_flame',
+    title: { bn: 'শিখার রক্ষক', en: 'Keeper of the Flame' },
+    description: {
+      bn: 'অন্ধকারে অন্তত দুবার কেরোসিন ভরে হারিকেন জ্বালিয়ে রেখেছ।',
+      en: 'Refill your hurricane lantern with kerosene at least twice.',
+    },
+  },
+  {
+    id: 'forgotten_memories',
+    title: { bn: 'ভুলে যাওয়া স্মৃতি', en: 'Forgotten Memories' },
+    description: {
+      bn: 'মায়ার শৈশবের ছবি, কাঁচের চুড়ি এবং শেষ ডায়েরি সংগ্রহ করেছ।',
+      en: 'Recover Maya’s photograph, glass bracelet, and final diary.',
+    },
+  },
+  {
+    id: 'new_dawn',
+    title: { bn: 'নতুন ভোর', en: 'A New Dawn' },
+    description: {
+      bn: 'ভালো পরিণতি — “নতুন ভোর” অর্জন করেছ।',
+      en: 'Unlock the Good Ending — A New Dawn.',
+    },
+  },
+  {
+    id: 'complete_truth',
+    title: { bn: 'সম্পূর্ণ সত্য', en: 'The Complete Truth' },
+    description: {
+      bn: 'গোপন পরিণতি — “ভুলে যাওয়া সত্য” উন্মোচন করেছ।',
+      en: 'Unlock the Secret Ending — The Forgotten Truth.',
+    },
+  },
+];
 
 export const UI_STRINGS = {
   objectiveHeader: { bn: 'বর্তমান উদ্দেশ্য', en: 'Current Objective' },
   fearLabel: { bn: 'আতঙ্ক', en: 'Fear' },
-  fuelLabel: { bn: 'জ্বালানি', en: 'Lantern' },
+  staminaLabel: { bn: 'দম', en: 'Stamina' },
+  fuelLabel: { bn: 'হারিকেন', en: 'Lantern' },
   hidingTag: { bn: 'লুকিয়ে আছেন', en: 'Hidden' },
+  safeZoneTag: { bn: 'নিরাপদ আশ্রয়', en: 'Safe Zone' },
+  awarenessTag: { bn: 'সতর্কতা: নিশি শুনছে', en: 'Nishi Sensing You' },
   lanternOff: { bn: 'নেভানো', en: 'Off' },
   lanternOn: { bn: 'জ্বলছে', en: 'Lit' },
+  lanternGlitch: { bn: 'কাঁপছে', en: 'Flickering' },
   pause: { bn: 'বিরতি', en: 'Pause' },
   resume: { bn: 'খেলা চালিয়ে যান', en: 'Resume' },
   newGame: { bn: 'নতুন খেলা', en: 'New Game' },
   continueGame: { bn: 'আগের খেলা চালিয়ে যান', en: 'Continue' },
-  chapters: { bn: 'অধ্যায়সমূহ', en: 'Chapters' },
+  chapters: { bn: 'অধ্যায় নির্বাচন', en: 'Chapter Selection' },
+  extras: { bn: 'সংগ্রহ ও অর্জন', en: 'Extras' },
+  journal: { bn: 'ডায়েরি ও প্রমাণ বোর্ড', en: 'Journal & Board' },
   settings: { bn: 'সেটিংস', en: 'Settings' },
   howToPlay: { bn: 'খেলার নিয়ম', en: 'How to Play' },
   credits: { bn: 'কৃতজ্ঞতা', en: 'Credits' },
-  inventory: { bn: 'জিনিসপত্র ও সূত্র', en: 'Inventory & Clues' },
-  restartCheckpoint: { bn: 'চেকপয়েন্ট থেকে শুরু', en: 'Retry Checkpoint' },
+  inventory: { bn: 'জিনিসপত্র, ডায়েরি ও প্রমাণ', en: 'Inventory & Journal' },
+  restartCheckpoint: { bn: 'চেকপয়েন্ট থেকে শুরু', en: 'Restart Checkpoint' },
   restartChapter: { bn: 'অধ্যায় পুনরায় শুরু', en: 'Restart Chapter' },
   mainMenu: { bn: 'প্রধান মেনু', en: 'Main Menu' },
   skipCutscene: { bn: 'এড়িয়ে যান [Space]', en: 'Skip [Space]' },

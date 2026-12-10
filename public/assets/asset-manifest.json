@@ -1,0 +1,179 @@
+{
+  "version": "2.0.0",
+  "description": "Centralized 3D asset manifest for NISHI: The Midnight Call. Drop real rigged/sculpted GLB files into the corresponding public/assets/models/ path and change status to 'imported' to replace procedural assets without editing gameplay code.",
+  "directories": {
+    "characters": "/assets/models/characters/",
+    "environment": "/assets/models/environment/",
+    "vegetation": "/assets/models/vegetation/",
+    "props": "/assets/models/props/",
+    "textures": "/assets/textures/",
+    "animations": "/assets/animations/"
+  },
+  "assets": [
+    {
+      "id": "char_arif",
+      "category": "characters",
+      "name": "Arif (Protagonist)",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/characters/arif.glb",
+      "requiredAnimations": ["idle", "walk", "run", "crouch", "jump", "interact"],
+      "notes": "Upgraded articulated procedural human rig with dark olive shirt, brown trousers, backpack, and hurricane lantern. Replace with rigged Mixamo/Blender GLB."
+    },
+    {
+      "id": "char_boatman",
+      "category": "characters",
+      "name": "Elderly Boatman (Majhi)",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/characters/boatman.glb",
+      "requiredAnimations": ["idle", "talk"],
+      "notes": "Upgraded procedural rural Bangladeshi boatman in pleated lungi, faded shirt, checkered gamcha, and bamboo punting pole."
+    },
+    {
+      "id": "char_dadi",
+      "category": "characters",
+      "name": "Grandmother (Dadi)",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/characters/dadi.glb",
+      "requiredAnimations": ["idle", "talk"],
+      "notes": "Upgraded procedural elderly Bangladeshi woman in bordered cotton saree with silver hair bun."
+    },
+    {
+      "id": "char_maya",
+      "category": "characters",
+      "name": "Maya",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/characters/maya.glb",
+      "requiredAnimations": ["idle", "walk"],
+      "notes": "Upgraded procedural character in salwar kameez and draped dupatta for flashbacks and endings."
+    },
+    {
+      "id": "char_nishi",
+      "category": "characters",
+      "name": "Nishi (Supernatural Entity)",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/characters/nishi.glb",
+      "requiredAnimations": ["idle", "stalk", "chase", "lure"],
+      "notes": "Upgraded elongated folklore entity with tattered wet shroud, layered dark hair locks, clawed hands, and mist wisps."
+    },
+    {
+      "id": "env_tin_house",
+      "category": "environment",
+      "name": "Corrugated Tin-Roof Village House",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/environment/tin_house.glb",
+      "notes": "Multi-part procedural Bangladeshi tin-roof house with brick plinth, gable pediments, rafters, corrugated normal-mapped tin, slatted shutters, and veranda."
+    },
+    {
+      "id": "env_tea_stall",
+      "category": "environment",
+      "name": "Village Tea Stall (Chayer Dokan)",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/environment/tea_stall.glb",
+      "notes": "Detailed procedural Bangladeshi tea stall with wooden benches, glass tea cups, brass kettle, biscuit jars, hanging tungsten bulb, and Bengali signboard."
+    },
+    {
+      "id": "env_wooden_boat",
+      "category": "environment",
+      "name": "Traditional Country Boat (Nouka)",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/environment/wooden_boat.glb",
+      "notes": "Curved-rib wooden dingi/nouka hull with arched woven bamboo canopy, floor planks, benches, and oar."
+    },
+    {
+      "id": "env_bamboo_bridge",
+      "category": "environment",
+      "name": "Bamboo Footbridge (Sako)",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/environment/bamboo_bridge.glb",
+      "notes": "Lashed bamboo bridge with split-bamboo deck slats, crossed stilts, jute rope bindings, and handrail."
+    },
+    {
+      "id": "env_school_building",
+      "category": "environment",
+      "name": "Abandoned Primary School",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/environment/school_building.glb",
+      "notes": "Weathered rural Bangladeshi primary school with veranda pillars, hanging bell, and Bengali signboard."
+    },
+    {
+      "id": "veg_bamboo_cluster",
+      "category": "vegetation",
+      "name": "Segmented Bamboo Grove",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/vegetation/bamboo_cluster.glb",
+      "notes": "Instanced curved segmented bamboo culms with raised nodes and alpha-tested slender bamboo leaf-cluster boughs + GPU wind shader."
+    },
+    {
+      "id": "veg_grass_tuft",
+      "category": "vegetation",
+      "name": "Organic Village Grass Tufts",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/vegetation/grass_tuft.glb",
+      "notes": "Instanced 3-card crossed curved grass tufts with alpha-tested blades and GPU wind wave animation."
+    },
+    {
+      "id": "veg_banana_tree",
+      "category": "vegetation",
+      "name": "Banana Tree (Kola Gach)",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/vegetation/banana_tree.glb",
+      "notes": "Sheathed pseudostem trunk with wide curved torn-edge veined alpha-tested banana leaves."
+    },
+    {
+      "id": "veg_banyan_tree",
+      "category": "vegetation",
+      "name": "Ancient Banyan Tree (Bot Gach)",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/vegetation/banyan_tree.glb",
+      "notes": "Buttressed gnarled trunk, curved TubeGeometry branches, braided hanging aerial roots, and layered alpha-tested leaf-cluster canopy."
+    },
+    {
+      "id": "veg_village_tree",
+      "category": "vegetation",
+      "name": "Large Rural Village Tree",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/vegetation/village_tree.glb",
+      "notes": "Multi-branched tropical village shade tree with exposed surface roots and layered organic foliage cards."
+    },
+    {
+      "id": "prop_hurricane_lantern",
+      "category": "props",
+      "name": "Hurricane Lantern (Hariken)",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/props/hurricane_lantern.glb",
+      "notes": "Brass & dark iron LatheGeometry hurricane lantern with glass chimney, animated flame, and volumetric halo."
+    },
+    {
+      "id": "prop_tube_well",
+      "category": "props",
+      "name": "Hand-Operated Tube Well",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/props/tube_well.glb",
+      "notes": "Cast-iron rural hand pump on wet concrete drainage platform with lever arm and curved spout."
+    },
+    {
+      "id": "prop_haystack",
+      "category": "props",
+      "name": "Textured Paddy Haystack (Khorer Gada)",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/props/haystack.glb",
+      "notes": "Organic domed straw haystack with normal-mapped thatch texture, bamboo center pole, and loose straw skirts."
+    },
+    {
+      "id": "prop_clay_pots",
+      "category": "props",
+      "name": "Terracotta Water Pots (Kolshi)",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/props/clay_pots.glb",
+      "notes": "Lathe-turned terracotta water vessels with weathered clay glaze."
+    },
+    {
+      "id": "prop_bicycle",
+      "category": "props",
+      "name": "Old Village Bicycle",
+      "status": "procedural_upgraded",
+      "recommendedFilename": "/assets/models/props/bicycle.glb",
+      "notes": "Weathered rusted steel frame bicycle with spoked wheels, mudguards, saddle, and carrier rack."
+    }
+  ]
+}

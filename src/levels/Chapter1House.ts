@@ -1,15 +1,26 @@
 import * as THREE from 'three';
 import { createNishiCharacter } from '../assets/CharacterBuilder';
 import {
+  buildDistantHorizon,
   buildFireflies,
+  buildForegroundParallax,
+  buildGroundDetails,
   buildInstancedBambooGrove,
   buildInstancedGrass,
+  buildLocalizedMist,
+  buildOrganicTerrain,
   createFoliageAnimator,
 } from '../assets/EnvironmentBuilder';
 import {
+  createBambooFence,
   createBananaTree,
+  createBetelNutTree,
   createClayPots,
+  createClayStove,
+  createHangingClothes,
   createHurricaneLantern,
+  createMosquitoNetBed,
+  createPuddle,
   createTubeWell,
 } from '../assets/ProceduralModels';
 import { LevelBuildResult, LevelBuilderDeps, LevelInteractable } from './LevelTypes';
@@ -28,33 +39,29 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
 
   collision.reset({ minX: -11.4, maxX: 34.5, minZ: -2.4, maxZ: 2.2 });
 
-  // Materials
+  // Materials with PBR normal & roughness maps
   const floorWoodMat = new THREE.MeshStandardMaterial({
     map: textures.woodPlank,
+    normalMap: textures.woodNormal,
     color: 0x4b3828,
     roughness: 0.85,
   });
   const wallMat = new THREE.MeshStandardMaterial({
     map: textures.wovenBambooWall,
+    normalMap: textures.wovenBambooNormal,
     color: 0x6f6250,
     roughness: 0.9,
   });
-  const mudMat = new THREE.MeshStandardMaterial({
-    map: textures.mudRoad,
-    bumpMap: textures.mudBump,
-    bumpScale: 0.07,
-    roughness: 0.8,
-    metalness: 0.08,
-  });
   const tinMat = new THREE.MeshStandardMaterial({
     map: textures.corrugatedTin,
-    bumpMap: textures.corrugatedTinBump,
-    bumpScale: 0.07,
-    roughness: 0.5,
-    metalness: 0.55,
+    normalMap: textures.corrugatedTinNormal,
+    roughnessMap: textures.corrugatedTinRoughness,
+    roughness: 0.62,
+    metalness: 0.52,
   });
   const furnMat = new THREE.MeshStandardMaterial({
     map: textures.woodPlank,
+    normalMap: textures.woodNormal,
     color: 0x5c3e26,
     roughness: 0.78,
   });
@@ -138,16 +145,31 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
   });
 
   // ===== INTERIOR PROPS & COLLECTIBLES =====
-  // 1. Arif's wooden cot / bed (x = -9.5)
-  const bedFrame = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.55, 1.45), furnMat);
-  bedFrame.position.set(-9.5, 0.275, -1.75);
-  group.add(bedFrame);
-  const blanket = new THREE.Mesh(
-    new THREE.BoxGeometry(2.15, 0.16, 1.32),
-    new THREE.MeshStandardMaterial({ color: 0x3b4852, roughness: 0.92 }),
+  // 1. Arif's wooden bed with mosquito net (মশারি টানানো খাট) (x = -9.5)
+  const mosquitoBed = createMosquitoNetBed(textures);
+  mosquitoBed.position.set(-9.5, 0, -1.75);
+  group.add(mosquitoBed);
+
+  // Authentic Bengali wall calendar & framed family photo on the woven bamboo wall
+  const calendarMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.68, 0.92),
+    new THREE.MeshStandardMaterial({ map: textures.bengaliCalendar, roughness: 0.85 }),
   );
-  blanket.position.set(-9.5, 0.62, -1.75);
-  group.add(blanket);
+  calendarMesh.position.set(-6.9, 2.25, -2.95);
+  group.add(calendarMesh);
+
+  const familyPhotoFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(0.66, 0.84, 0.05),
+    furnMat,
+  );
+  familyPhotoFrame.position.set(-3.8, 2.2, -2.96);
+  group.add(familyPhotoFrame);
+  const familyPhoto = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.56, 0.72),
+    new THREE.MeshStandardMaterial({ map: textures.familyPhotoTex, roughness: 0.72 }),
+  );
+  familyPhoto.position.set(-3.8, 2.2, -2.92);
+  group.add(familyPhoto);
 
   // 2. Wooden table with Hurricane Lantern (x = -5.8)
   const table = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.82, 0.95), furnMat);
@@ -205,17 +227,26 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
   group.add(faintMoonFill);
 
   // Window shadow figure (glides past outside the window when player inspects it!)
-  const windowShadow = createNishiCharacter();
+  const windowShadow = createNishiCharacter(textures);
   windowShadow.root.position.set(0.2, 0, -4.6);
   windowShadow.root.visible = false;
   group.add(windowShadow.root);
 
   // ===== BACKYARD COURTYARD & BAMBOO FOREST ENTRANCE (x = 11 to 38) =====
-  const yardGround = new THREE.Mesh(new THREE.PlaneGeometry(42, 48), mudMat);
-  yardGround.rotation.x = -Math.PI / 2;
-  yardGround.position.set(31, 0, -4);
-  yardGround.receiveShadow = true;
+  const yardGround = buildOrganicTerrain(textures, {
+    width: 44,
+    depth: 48,
+    centerX: 32,
+    centerZ: -4,
+    wetness: 0.65,
+    segmentsX: isLowGraphics ? 28 : 44,
+    segmentsZ: isLowGraphics ? 16 : 24,
+  });
   group.add(yardGround);
+
+  const yardFence = createBambooFence(textures, 5.5);
+  yardFence.position.set(16.2, 0, -3.9);
+  group.add(yardFence);
 
   // Wet barefoot footprints trail in the muddy backyard (x = 14 to 29)
   const fpMat = new THREE.MeshBasicMaterial({
@@ -233,10 +264,26 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
     group.add(fp);
   }
 
-  // Backyard props: tube well, banana trees, forest warning signboard
+  // Backyard props: tube well, clay stove, clothesline, puddles, betel nut & banana trees
   const yardWell = createTubeWell();
   yardWell.position.set(18.5, 0, -3.1);
   group.add(yardWell);
+
+  const yardStove = createClayStove();
+  yardStove.position.set(13.2, 0, -2.6);
+  group.add(yardStove);
+
+  const yardClothes = createHangingClothes(textures);
+  yardClothes.position.set(22.2, 0, -3.4);
+  group.add(yardClothes);
+
+  const yardPuddle = createPuddle(1.6, 0.9);
+  yardPuddle.position.set(16.2, 0.018, 0.9);
+  group.add(yardPuddle);
+
+  const betel1 = createBetelNutTree(8.6);
+  betel1.position.set(20.5, 0, -5.2);
+  group.add(betel1);
 
   const b1 = createBananaTree(1.05);
   b1.position.set(14.5, 0, -4.5);
@@ -263,6 +310,14 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
     const z = i % 3 === 0 ? 3.2 + (i % 4) : -4.8 - ((i * 1.9) % 10);
     bamSpots.push({ x, z, height: 8 + (i % 5) * 1.2 });
   }
+  buildGroundDetails(scene, textures, 12.5, 36, isLowGraphics ? 20 : 42, isLowGraphics ? 36 : 75);
+  buildDistantHorizon(scene, -16, 48, -25);
+  const mistPlanes = buildLocalizedMist(scene, textures, [
+    { x: 18, y: 1.15, z: -5.5, width: 15, height: 3.3, opacity: 0.34 },
+    { x: 30, y: 1.25, z: -6.5, width: 16, height: 3.6, opacity: 0.36 },
+  ]);
+  const foregroundMeshes = buildForegroundParallax(scene, textures, 14, 36, isLowGraphics ? 4 : 8);
+
   const bamboo = buildInstancedBambooGrove(scene, textures, bamSpots);
   const grass = buildInstancedGrass(scene, 12, 38, isLowGraphics ? 100 : 220, [
     [-5.5, -2.2],
@@ -275,6 +330,7 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
     grass,
     fireflies.points,
     fireflies.basePositions,
+    { foregroundMeshes, mistPlanes },
   );
 
   // Interactables list for Chapter 1
@@ -359,15 +415,16 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
     weather: {
       rainIntensity: 0.48,
       windStrength: 0.65,
-      fogColor: 0x09111a,
-      fogDensity: 0.042,
+      fogColor: 0x091320,
+      fogDensity: 0.032,
       lightningEnabled: true,
-      skyColor: 0x070d14,
+      skyColor: 0x060d17,
     },
     ambienceMode: 'house',
     interactables,
     safeZones: [{ minX: -12, maxX: 10.8 }],
     woodZones: [{ minX: -12, maxX: 11 }],
+    indoorZones: [{ minX: -12, maxX: 11 }],
     foliage,
     dynamicObjects: {
       pickupLantern: pickupLantern.group,

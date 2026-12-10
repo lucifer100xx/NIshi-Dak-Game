@@ -35,18 +35,18 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
-          {/* Display & Graphics */}
+          {/* Display, Graphics & Subtitles */}
           <div className="space-y-4">
             <h3 className={`text-xs text-[#FFB65C] tracking-wider ${lang === 'bn' ? 'font-bengali' : 'uppercase'}`}>
-              {lang === 'bn' ? 'গ্রাফিক্স ও ডিসপ্লে' : 'Display & Graphics'}
+              {lang === 'bn' ? 'গ্রাফিক্স ও সাবটাইটেল' : 'Display, Graphics & Subtitles'}
             </h3>
 
             <div className="space-y-1.5">
               <label className="text-xs text-[#A5B4C0]">
                 {lang === 'bn' ? 'গ্রাফিক্স মান' : 'Graphics Quality'}
               </label>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(['low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (
+              <div className="grid grid-cols-4 gap-1.5">
+                {(['auto', 'low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (
                   <button
                     key={q}
                     onClick={() => setField('graphics', q)}
@@ -56,17 +56,21 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
                         : 'bg-[#101822] text-[#B8C4CE] border-white/10 hover:border-white/30'
                     }`}
                   >
-                    {q === 'low'
+                    {q === 'auto'
                       ? lang === 'bn'
-                        ? 'লো'
-                        : 'Low'
-                      : q === 'medium'
+                        ? 'অটো'
+                        : 'Auto'
+                      : q === 'low'
                         ? lang === 'bn'
-                          ? 'মিডিয়াম'
-                          : 'Medium'
-                        : lang === 'bn'
-                          ? 'হাই'
-                          : 'High'}
+                          ? 'লো'
+                          : 'Low'
+                        : q === 'medium'
+                          ? lang === 'bn'
+                            ? 'মিডিয়াম'
+                            : 'Medium'
+                          : lang === 'bn'
+                            ? 'হাই'
+                            : 'High'}
                   </button>
                 ))}
               </div>
@@ -102,12 +106,64 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
               checked={settings.reducedFlashing}
               onToggle={() => setField('reducedFlashing', !settings.reducedFlashing)}
             />
+
+            <div className="pt-2 border-t border-white/10 space-y-3">
+              <ToggleRow
+                label={lang === 'bn' ? 'সাবটাইটেল' : 'Subtitles'}
+                checked={settings.subtitles}
+                onToggle={() => setField('subtitles', !settings.subtitles)}
+              />
+              <div className="space-y-1.5">
+                <label className="text-xs text-[#A5B4C0]">
+                  {lang === 'bn' ? 'সাবটাইটেল সাইজ' : 'Subtitle Size'}
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(['small', 'normal', 'large'] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      onClick={() => setField('subtitleSize', sz)}
+                      className={`py-1.5 text-xs border cursor-pointer ${
+                        settings.subtitleSize === sz
+                          ? 'bg-[#FFB65C] text-[#080A0C] border-[#FFB65C] font-semibold'
+                          : 'bg-[#101822] text-[#B8C4CE] border-white/10'
+                      }`}
+                    >
+                      {sz === 'small'
+                        ? lang === 'bn'
+                          ? 'ছোট'
+                          : 'Small'
+                        : sz === 'normal'
+                          ? lang === 'bn'
+                            ? 'মাঝারি'
+                            : 'Normal'
+                          : lang === 'bn'
+                            ? 'বড়'
+                            : 'Large'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <SliderRow
+                label={lang === 'bn' ? 'সাবটাইটেল ব্যাকগ্রাউন্ড' : 'Subtitle Opacity'}
+                value={settings.subtitleBgOpacity}
+                min={0.5}
+                max={0.96}
+                step={0.04}
+                display={`${Math.round(settings.subtitleBgOpacity * 100)}%`}
+                onChange={(v) => setField('subtitleBgOpacity', v)}
+              />
+              <ToggleRow
+                label={lang === 'bn' ? 'শব্দের দিক নির্দেশক (←/→)' : 'Directional Audio Cues'}
+                checked={settings.directionalCues}
+                onToggle={() => setField('directionalCues', !settings.directionalCues)}
+              />
+            </div>
           </div>
 
-          {/* Audio & Language */}
+          {/* Audio, Voice Channels & Controls */}
           <div className="space-y-4">
             <h3 className={`text-xs text-[#FFB65C] tracking-wider ${lang === 'bn' ? 'font-bengali' : 'uppercase'}`}>
-              {lang === 'bn' ? 'সাউন্ড, ভাষা ও কন্ট্রোল' : 'Audio, Language & Controls'}
+              {lang === 'bn' ? 'অডিও মিক্স, ভাষা ও কন্ট্রোল' : 'Audio Mix, Language & Controls'}
             </h3>
 
             <SliderRow
@@ -138,13 +194,22 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
               onChange={(v) => setField('environmentVolume', v)}
             />
             <SliderRow
-              label={lang === 'bn' ? 'ভয়েস ও নিশির ডাক' : 'Voice Volume'}
+              label={lang === 'bn' ? 'বাংলা ভয়েস সংলাপ' : 'Bengali Voice Volume'}
               value={settings.voiceVolume}
               min={0}
               max={1}
               step={0.05}
               display={`${Math.round(settings.voiceVolume * 100)}%`}
               onChange={(v) => setField('voiceVolume', v)}
+            />
+            <SliderRow
+              label={lang === 'bn' ? 'নিশির ফিসফিসানি ও ডাক' : 'Nishi Whisper Volume'}
+              value={settings.whisperVolume}
+              min={0}
+              max={1}
+              step={0.05}
+              display={`${Math.round(settings.whisperVolume * 100)}%`}
+              onChange={(v) => setField('whisperVolume', v)}
             />
             <SliderRow
               label={lang === 'bn' ? 'সাউন্ড ইফেক্ট (SFX)' : 'Sound Effects'}
@@ -158,7 +223,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
 
             <div className="space-y-1.5 pt-1">
               <label className="text-xs text-[#A5B4C0]">
-                {lang === 'bn' ? 'ভাষা (Language)' : 'Language'}
+                {lang === 'bn' ? 'সাবটাইটেল ও মেনু ভাষা (ভয়েস সর্বদা বাংলা)' : 'Subtitle & UI Language (Voices Stay Bengali)'}
               </label>
               <div className="grid grid-cols-2 gap-1.5">
                 <button
@@ -184,25 +249,47 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
               </div>
             </div>
 
-            <ToggleRow
-              label={lang === 'bn' ? 'সাবটাইটেল' : 'Subtitles'}
-              checked={settings.subtitles}
-              onToggle={() => setField('subtitles', !settings.subtitles)}
-            />
-            <ToggleRow
-              label={lang === 'bn' ? 'টাচ কন্ট্রোল সবসময় দেখান' : 'Show On-Screen Touch Controls'}
-              checked={settings.forceTouchControls}
-              onToggle={() => setField('forceTouchControls', !settings.forceTouchControls)}
-            />
-            <SliderRow
-              label={lang === 'bn' ? 'টাচ সেন্সিটিভিটি' : 'Touch Sensitivity'}
-              value={settings.touchSensitivity}
-              min={0.5}
-              max={1.5}
-              step={0.1}
-              display={`${settings.touchSensitivity.toFixed(1)}x`}
-              onChange={(v) => setField('touchSensitivity', v)}
-            />
+            <div className="pt-2 border-t border-white/10 space-y-3">
+              <ToggleRow
+                label={lang === 'bn' ? 'টাচ কন্ট্রোল সবসময় দেখান' : 'Show On-Screen Touch Controls'}
+                checked={settings.forceTouchControls}
+                onToggle={() => setField('forceTouchControls', !settings.forceTouchControls)}
+              />
+              <ToggleRow
+                label={lang === 'bn' ? 'টাচ দৌড় টগল মোড' : 'Touch Sprint Toggle Mode'}
+                checked={settings.touchSprintToggle}
+                onToggle={() => setField('touchSprintToggle', !settings.touchSprintToggle)}
+              />
+              <div className="space-y-1.5">
+                <label className="text-xs text-[#A5B4C0]">
+                  {lang === 'bn' ? 'টাচ বাটন সাইজ' : 'Touch Control Size'}
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(['compact', 'normal', 'large'] as const).map((sz) => (
+                    <button
+                      key={sz}
+                      onClick={() => setField('touchControlSize', sz)}
+                      className={`py-1.5 text-xs border cursor-pointer ${
+                        settings.touchControlSize === sz
+                          ? 'bg-[#FFB65C] text-[#080A0C] border-[#FFB65C] font-semibold'
+                          : 'bg-[#101822] text-[#B8C4CE] border-white/10'
+                      }`}
+                    >
+                      {sz}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <SliderRow
+                label={lang === 'bn' ? 'টাচ সেন্সিটিভিটি' : 'Touch Sensitivity'}
+                value={settings.touchSensitivity}
+                min={0.5}
+                max={1.5}
+                step={0.1}
+                display={`${settings.touchSensitivity.toFixed(1)}x`}
+                onChange={(v) => setField('touchSensitivity', v)}
+              />
+            </div>
           </div>
         </div>
       </div>

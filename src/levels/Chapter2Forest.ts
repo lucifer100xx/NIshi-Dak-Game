@@ -1,8 +1,13 @@
 import * as THREE from 'three';
 import {
+  buildDistantHorizon,
   buildFireflies,
+  buildForegroundParallax,
+  buildGroundDetails,
   buildInstancedBambooGrove,
   buildInstancedGrass,
+  buildLocalizedMist,
+  buildOrganicTerrain,
   buildWaterHyacinths,
   createFoliageAnimator,
 } from '../assets/EnvironmentBuilder';
@@ -15,6 +20,7 @@ import {
   createHurricaneLantern,
   createTeaStall,
   createTinHouse,
+  createVillageTree,
 } from '../assets/ProceduralModels';
 import { LevelBuildResult, LevelBuilderDeps, LevelInteractable } from './LevelTypes';
 
@@ -41,35 +47,41 @@ export function buildChapter2Level(deps: LevelBuilderDeps): LevelBuildResult {
     },
   );
 
-  // Ground road + storm creek gap under the escape bridge
-  const mudMat = new THREE.MeshStandardMaterial({
-    map: textures.mudRoad,
-    bumpMap: textures.mudBump,
-    bumpScale: 0.08,
-    roughness: 0.78,
-    metalness: 0.09,
+  // Sculpted organic muddy forest floor + storm creek embankments
+  const mainGround = buildOrganicTerrain(textures, {
+    width: 132,
+    depth: 54,
+    centerX: 16,
+    centerZ: -4,
+    pondSlopeLeftX: 82,
+    wetness: 0.72,
+    segmentsX: isLowGraphics ? 48 : 76,
+    segmentsZ: isLowGraphics ? 18 : 28,
   });
-
-  const mainGround = new THREE.Mesh(new THREE.PlaneGeometry(132, 54), mudMat);
-  mainGround.rotation.x = -Math.PI / 2;
-  mainGround.position.set(16, 0, -4);
-  mainGround.receiveShadow = true;
   group.add(mainGround);
 
-  const sanctuaryGround = new THREE.Mesh(new THREE.PlaneGeometry(40, 54), mudMat);
-  sanctuaryGround.rotation.x = -Math.PI / 2;
-  sanctuaryGround.position.set(114, 0, -4);
-  sanctuaryGround.receiveShadow = true;
+  const sanctuaryGround = buildOrganicTerrain(textures, {
+    width: 40,
+    depth: 54,
+    centerX: 114,
+    centerZ: -4,
+    pondSlopeRightX: 94,
+    wetness: 0.62,
+    segmentsX: isLowGraphics ? 24 : 36,
+    segmentsZ: isLowGraphics ? 16 : 24,
+  });
   group.add(sanctuaryGround);
 
   // Dark storm creek under escape bridge (x = 88)
   const waterMat = new THREE.MeshStandardMaterial({
     map: textures.waterRipple,
-    color: 0x0e1d29,
-    roughness: 0.18,
-    metalness: 0.5,
+    normalMap: textures.waterNormal,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    color: 0x0b1c2a,
+    roughness: 0.14,
+    metalness: 0.6,
   });
-  const creek = new THREE.Mesh(new THREE.PlaneGeometry(16, 54), waterMat);
+  const creek = new THREE.Mesh(new THREE.PlaneGeometry(18, 54), waterMat);
   creek.rotation.x = -Math.PI / 2;
   creek.position.set(88, -0.68, -4);
   group.add(creek);
@@ -267,6 +279,10 @@ export function buildChapter2Level(deps: LevelBuilderDeps): LevelBuildResult {
   sancLantern2.light.distance = 18;
   group.add(sancLantern2.group);
 
+  const sancTree = createVillageTree(1.1, textures);
+  sancTree.position.set(108.5, 0, -7.2);
+  group.add(sancTree);
+
   // Banana trees along forest edges
   for (const [bx, bz] of [
     [-26, -4.6],
@@ -275,7 +291,7 @@ export function buildChapter2Level(deps: LevelBuilderDeps): LevelBuildResult {
     [60, -4.6],
     [97, -4.5],
   ] as [number, number][]) {
-    const b = createBananaTree(1.05);
+    const b = createBananaTree(1.05, textures);
     b.position.set(bx, 0, bz);
     group.add(b);
   }
@@ -309,6 +325,16 @@ export function buildChapter2Level(deps: LevelBuilderDeps): LevelBuildResult {
       });
     }
   }
+  buildGroundDetails(scene, textures, -38, 106, isLowGraphics ? 36 : 80, isLowGraphics ? 60 : 140);
+  buildDistantHorizon(scene, -48, 120, -25);
+  const mistPlanes = buildLocalizedMist(scene, textures, [
+    { x: -18, y: 1.25, z: -5.8, width: 18, height: 3.6, opacity: 0.34 },
+    { x: 16, y: 1.3, z: -6.2, width: 18, height: 3.8, opacity: 0.36 },
+    { x: 48, y: 1.25, z: -5.5, width: 18, height: 3.6, opacity: 0.34 },
+    { x: 88, y: 1.0, z: -4.2, width: 16, height: 3.5, opacity: 0.4 },
+  ]);
+  const foregroundMeshes = buildForegroundParallax(scene, textures, -34, 96, isLowGraphics ? 7 : 15);
+
   const bamboo = buildInstancedBambooGrove(scene, textures, bamSpots);
   const grass = buildInstancedGrass(scene, -40, 108, isLowGraphics ? 160 : 380, [
     [-6.0, -2.5],
@@ -321,6 +347,7 @@ export function buildChapter2Level(deps: LevelBuilderDeps): LevelBuildResult {
     grass,
     fireflies.points,
     fireflies.basePositions,
+    { foregroundMeshes, mistPlanes },
   );
 
   let keroseneTaken = false;
@@ -383,10 +410,10 @@ export function buildChapter2Level(deps: LevelBuilderDeps): LevelBuildResult {
     weather: {
       rainIntensity: 0.85,
       windStrength: 1.45,
-      fogColor: 0x081319,
-      fogDensity: 0.052,
+      fogColor: 0x07131e,
+      fogDensity: 0.038,
       lightningEnabled: true,
-      skyColor: 0x060c12,
+      skyColor: 0x050c14,
     },
     ambienceMode: 'forest',
     interactables,
