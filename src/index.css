@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Cinzel', 'Cormorant Garamond', Georgia, serif;
+    --font-bengali: 'Noto Serif Bengali', 'SolaimanLipi', serif;
+    --font-ui: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #080a0c;
+    color: #e6e8ea;
+    font-family: var(--font-ui);
+    overscroll-behavior: none;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-bengali {
+  font-family: var(--font-bengali);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle film grain overlay (pure CSS, no backdrop-filter) */
+.film-grain {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 0);
+  background-size: 4px 4px;
+  pointer-events: none;
+}
+
+/* Custom range slider for horror settings menu */
+input[type='range'].nishi-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  background: rgba(130, 156, 176, 0.22);
+  border-radius: 2px;
+  outline: none;
+}
+
+input[type='range'].nishi-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: #ffb65c;
+  cursor: pointer;
+  border: 1px solid #080a0c;
+}
+
+input[type='range'].nishi-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: #ffb65c;
+  cursor: pointer;
+  border: 1px solid #080a0c;
+}
+
+/* Portrait guidance on narrow mobile devices */
+@media (max-width: 640px) and (orientation: portrait) {
+  .portrait-hint {
+    display: flex;
+  }
+}
+@media not ((max-width: 640px) and (orientation: portrait)) {
+  .portrait-hint {
+    display: none;
+  }
+}

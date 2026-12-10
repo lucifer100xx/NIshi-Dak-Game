@@ -1,0 +1,1388 @@
+# BUILD A CINEMATIC 3D HORROR WEB GAME
+
+## NISHI: THE MIDNIGHT CALL
+
+**Bengali Title:** নিশি — নিশির ডাক
+
+**Tagline:** Whatever you hear, do not answer.
+
+Act as a senior game developer, Three.js engineer, 3D environment artist, horror game designer, cinematic director, sound designer, and expert frontend developer.
+
+Build a complete, functional, visually impressive horror adventure web game directly inside Google AI Studio Build Mode.
+
+The game must be inspired by Bengali folklore, rural Bangladesh, supernatural mysteries, psychological horror, and emotional storytelling.
+
+The final result should look and feel like an original premium indie horror game, not a typical AI-generated browser game.
+
+---
+
+# 1. PRIMARY DEVELOPMENT INSTRUCTIONS
+
+Start implementing the actual game immediately.
+
+Do not create:
+
+- A promotional website.
+- A game landing page.
+- A game dashboard.
+- A static visual demonstration.
+- A text-based adventure.
+- A collection of non-functional buttons.
+- A game development plan instead of the game.
+
+Create a real playable game that runs directly inside the Google AI Studio live preview.
+
+The player must be able to start the game, control the character, explore the environment, solve puzzles, encounter supernatural threats, and complete the implemented chapters.
+
+Prioritize:
+
+1. Playable gameplay.
+2. Beautiful cinematic graphics.
+3. Authentic Bangladeshi environments.
+4. Atmospheric horror.
+5. Smooth performance.
+6. Emotional storytelling.
+7. Functional controls.
+8. Stable implementation.
+
+---
+
+# 2. TECHNOLOGY STACK
+
+Use:
+
+- React.
+- TypeScript.
+- Three.js.
+- WebGL.
+- CSS.
+- Web Audio API.
+- LocalStorage.
+- Vite-compatible project structure.
+- Three.js post-processing when supported.
+
+Use React for menus, HUD, settings, subtitles, and interface components.
+
+Use Three.js for the actual 3D game world, characters, lighting, particles, environmental animations, camera, and rendering.
+
+Use requestAnimationFrame and delta-time-based movement.
+
+Install necessary npm dependencies within the project.
+
+Keep the game self-contained.
+
+Do not require:
+
+- Gemini API calls during gameplay.
+- API keys.
+- Paid services.
+- Authentication.
+- Firebase.
+- External databases.
+- Backend services.
+- External assets that may fail to load.
+
+If external 3D models or textures are unavailable, generate detailed procedural assets using geometry, custom materials, canvas textures, noise textures, and shaders.
+
+Ensure the game works inside the embedded AI Studio preview without requiring external downloads.
+
+---
+
+# 3. GAME OVERVIEW
+
+Title: NISHI: The Midnight Call
+
+Genre:
+
+- Psychological Horror.
+- Supernatural Horror.
+- Mystery.
+- Survival.
+- Adventure.
+- Puzzle.
+
+Visual perspective:
+
+Cinematic 2.5D gameplay inside a real 3D environment.
+
+The player primarily moves horizontally through the environment, while the camera and scenery create convincing three-dimensional depth.
+
+Allow limited movement along the depth axis where necessary for exploration and hiding.
+
+Visual inspiration:
+
+- INSIDE.
+- Little Nightmares.
+- LIMBO.
+- Alan Wake atmospheric lighting.
+
+Do not copy copyrighted characters, assets, environments, or storylines.
+
+Create an original Bangladeshi horror identity.
+
+Target platforms:
+
+- Desktop browsers.
+- Laptop browsers.
+- Android mobile browsers.
+- Tablet browsers.
+
+---
+
+# 4. ART DIRECTION — EXTREMELY IMPORTANT
+
+The game must look cinematic and visually believable.
+
+Create a stylized realistic 3D environment with detailed lighting, environmental depth, textured surfaces, and atmospheric effects.
+
+Do not make the game look like Minecraft, Roblox, or a basic collection of colored cubes.
+
+Avoid:
+
+- Emoji characters.
+- Stick figures.
+- Floating primitive shapes.
+- Flat rectangular buildings.
+- Empty environments.
+- Bright cartoon graphics.
+- Excessive neon colors.
+- Generic Western horror environments.
+
+Use layered environmental composition:
+
+### Foreground
+
+- Grass silhouettes.
+- Bamboo branches.
+- Hanging leaves.
+- Broken fences.
+- Dark tree trunks.
+- Moving vegetation.
+- Rain particles.
+
+### Middle Ground
+
+- Playable character.
+- Village paths.
+- Houses.
+- Interactive objects.
+- Bamboo forests.
+- Ponds.
+- Bridges.
+- Enemy encounters.
+
+### Background
+
+- Distant village houses.
+- Paddy fields.
+- Large trees.
+- Fog-covered forests.
+- Distant lanterns.
+- Moonlight.
+- Storm clouds.
+- Faraway supernatural silhouettes.
+
+Use parallax and depth-based fog to create cinematic visual depth.
+
+### Color Palette
+
+- Midnight blue: #0B1420
+- Deep forest green: #142820
+- Charcoal black: #080A0C
+- Muddy brown: #483B2D
+- Moonlight blue: #829CB0
+- Lantern amber: #FFB65C
+- Pale fog: #778A8E
+- Muted supernatural red: #6B2020
+
+Keep important paths and interactions visible despite the dark horror atmosphere.
+
+---
+
+# 5. AUTHENTIC BANGLADESH ENVIRONMENT
+
+The game must immediately feel like Bangladesh.
+
+Create recognizable rural environmental assets:
+
+- Traditional corrugated tin-roof houses.
+- Muddy village roads.
+- Bamboo fences.
+- Dense bamboo forests.
+- Rice and paddy fields.
+- Banana trees.
+- Coconut trees.
+- Large banyan trees.
+- Village ponds.
+- Water hyacinths.
+- Bamboo bridges.
+- Wooden fishing boats.
+- Traditional clay pots.
+- Hurricane lanterns.
+- Old wooden doors.
+- Hand-operated tube wells.
+- Haystacks.
+- Village tea stalls.
+- Old Bengali signboards.
+- Abandoned zamindar mansion.
+- Traditional courtyards.
+- Broken wooden furniture.
+- Jute fields.
+- Fireflies.
+
+Add detailed environmental animation:
+
+- Grass moving in the wind.
+- Bamboo swaying.
+- Leaves falling.
+- Water ripples.
+- Rain splashes.
+- Moving fog.
+- Flickering lanterns.
+- Roof water dripping.
+- Lightning flashes.
+- Fabric moving in the wind.
+
+Use procedural texture generation to make tin roofs, wooden surfaces, soil, muddy paths, brick walls, bamboo, and water visually distinct.
+
+---
+
+# 6. MAIN CHARACTER DESIGN
+
+Name: Arif
+
+Age: 24
+
+Arif is a university student returning to his ancestral village after receiving a mysterious letter from his grandmother.
+
+Appearance:
+
+- Ordinary Bangladeshi young man.
+- Natural human proportions.
+- Dark black hair.
+- Slightly tired facial appearance.
+- Dark olive-green shirt.
+- Dark brown trousers.
+- Worn shoes.
+- Small brown backpack.
+- Hurricane lantern held in one hand.
+
+Create a recognizable stylized human 3D character.
+
+Use articulated body parts and a proper hierarchical character rig if a skeletal model is unavailable.
+
+Implement procedural animations:
+
+- Idle breathing.
+- Walking.
+- Running.
+- Turning.
+- Crouching.
+- Jumping.
+- Climbing.
+- Holding a lantern.
+- Interacting.
+- Looking behind.
+- Fear reaction.
+- Falling.
+- Hiding.
+
+The character must face the correct movement direction.
+
+The lantern must follow the character's hand naturally.
+
+Avoid stiff movement and sliding feet wherever possible.
+
+---
+
+# 7. SUPPORTING CHARACTERS
+
+## Dadi — Grandmother
+
+An elderly Bangladeshi woman wearing a traditional saree.
+
+She knows the hidden history of the village and warns Arif about the mysterious voices.
+
+Her dialogue:
+
+"রাতে কেউ নাম ধরে ডাকলে উত্তর দিবি না।"
+
+## Maya — Childhood Friend
+
+Arif's childhood friend who mysteriously disappeared years ago.
+
+Arif had a deep emotional connection with her.
+
+Her disappearance is the central mystery of the game.
+
+The player repeatedly hears her voice throughout the night.
+
+It remains unclear whether Maya is alive, a memory, a spirit, or an illusion created by the Nishi.
+
+## The Boatman
+
+An elderly mysterious boatman who appears near the river.
+
+He provides cryptic warnings about the village.
+
+## Nishi — Main Antagonist
+
+A supernatural entity inspired by Bengali folklore.
+
+Appearance:
+
+- Unnaturally tall humanoid silhouette.
+- Long dark hair.
+- Distorted body proportions.
+- Pale, partially visible face.
+- Unnatural movement.
+- Smoky shadow particles.
+- Subtle reflective eyes.
+
+Keep the creature mysterious.
+
+Do not reveal its complete appearance during the early chapters.
+
+Show it through:
+
+- Distant silhouettes.
+- Water reflections.
+- Shadows.
+- Lightning flashes.
+- Brief background appearances.
+- Movement between trees.
+
+The creature should become more frightening as the story progresses.
+
+---
+
+# 8. STORY AND LEVEL DESIGN
+
+## PROLOGUE — ফিরে আসা
+
+Duration: Approximately 2–3 minutes.
+
+Time: Late afternoon.
+
+Weather: Cloudy sky, light rain.
+
+Opening cinematic:
+
+Show a dark river, rain falling into the water, an old wooden boat, distant village houses, and fog-covered trees.
+
+Display:
+
+"কিছু ডাক কখনো উত্তর দিতে নেই..."
+
+Arif arrives at his ancestral village.
+
+The player walks through a muddy road, crosses a bamboo bridge, passes a pond, and reaches his grandmother's house.
+
+Introduce:
+
+- Movement.
+- Interaction.
+- Exploration.
+- Dialogue.
+
+Dadi gives Arif a hurricane lantern and warns him about the night.
+
+The screen fades to black.
+
+Display the cinematic title:
+
+NISHI
+
+THE MIDNIGHT CALL
+
+---
+
+## CHAPTER 1 — প্রথম ডাক
+
+Time: Midnight.
+
+Weather: Light rain and fog.
+
+Arif wakes up inside his grandmother's house.
+
+A familiar voice calls from outside.
+
+"আরিফ... দরজাটা খোল..."
+
+The voice belongs to Maya.
+
+Gameplay objectives:
+
+1. Get out of bed.
+2. Find and light the hurricane lantern.
+3. Explore the dark house.
+4. Collect matches and kerosene.
+5. Read an old diary.
+6. Investigate the window.
+7. Find the backyard key.
+8. Discover wet footprints outside.
+9. Follow the physical evidence toward the bamboo forest.
+
+Horror events:
+
+- A shadow passes outside the window.
+- A door moves slightly.
+- The lantern flickers.
+- Footsteps appear behind the house.
+- The familiar voice changes direction.
+- A silhouette appears during lightning.
+
+Do not allow the player to exit before completing necessary objectives.
+
+---
+
+## CHAPTER 2 — বাঁশবনের ছায়া
+
+Time: Late night.
+
+Weather: Heavy fog, rain, strong wind.
+
+Create a large atmospheric bamboo forest with winding paths, abandoned structures, mud, broken fences, and dense vegetation.
+
+Gameplay objectives:
+
+- Find the correct forest path.
+- Locate hidden clues.
+- Avoid deceptive voices.
+- Preserve lantern fuel.
+- Hide from the supernatural creature.
+- Unlock a broken forest gate.
+- Escape through an old bamboo bridge.
+
+Include a signature puzzle involving three directions:
+
+One direction contains wet footprints.
+
+Another direction contains a familiar voice.
+
+The final direction contains a broken lantern.
+
+The player must use previously discovered evidence to identify the correct route.
+
+Horror progression:
+
+- Nishi appears far behind the trees.
+- The forest becomes unusually silent.
+- A familiar voice begins calling from behind the player.
+- Footsteps become faster.
+- The lantern starts flickering.
+- The creature begins stalking the player.
+
+End with a fully playable cinematic chase sequence.
+
+The player must run, jump over obstacles, avoid blocked paths, and reach a safe structure.
+
+---
+
+## CHAPTER 3 — নিঃশব্দ পুকুর
+
+Create a mysterious village pond where the reflection does not match reality.
+
+Include:
+
+- Reflection-based puzzles.
+- Abandoned fishing boats.
+- Hidden photographs.
+- Maya's memories.
+- A supernatural encounter near the water.
+
+The player discovers evidence connected to Maya's disappearance.
+
+---
+
+## CHAPTER 4 — হারিয়ে যাওয়া গ্রাম
+
+Create an abandoned village section.
+
+Include:
+
+- Empty houses.
+- Locked rooms.
+- Old newspaper fragments.
+- Missing-person records.
+- Hidden passages.
+- Distorted familiar voices.
+- Environmental storytelling.
+
+Reveal that multiple villagers disappeared under mysterious circumstances.
+
+---
+
+## CHAPTER 5 — জমিদারবাড়ির অভিশাপ
+
+Create a large abandoned Bengali zamindar mansion.
+
+Include:
+
+- Broken pillars.
+- Long corridors.
+- Dusty furniture.
+- Old portraits.
+- Ruined staircases.
+- Mirrors.
+- Hidden rooms.
+- Symbol puzzles.
+- Secret letters.
+
+Reveal the connection between Maya, the village, and the supernatural events.
+
+---
+
+## CHAPTER 6 — শেষ ডাক
+
+Time: Before dawn.
+
+Weather: Extreme thunderstorm.
+
+The Nishi reveals its true form.
+
+Create a cinematic final survival encounter involving:
+
+- Environmental puzzles.
+- Escaping illusions.
+- Avoiding the supernatural creature.
+- Protecting the lantern.
+- Discovering the truth.
+- Making a final emotional decision.
+
+Do not turn the game into a shooting or weapon-based combat game.
+
+The primary gameplay must remain psychological horror, survival, exploration, and escape.
+
+---
+
+# 9. MULTIPLE ENDINGS
+
+## Good Ending — নতুন ভোর
+
+Arif uncovers the truth and breaks the supernatural cycle.
+
+Sunlight returns to the village.
+
+Birds begin singing.
+
+The atmosphere changes from dark horror to peaceful rural Bangladesh.
+
+## Bad Ending — আরেকটি হারানো প্রাণ
+
+Arif trusts the deceptive voice and disappears.
+
+The following night, another villager hears Arif calling from the darkness.
+
+## Secret Ending — ভুলে যাওয়া সত্য
+
+Unlocked by collecting all major evidence and discovering the complete story behind Maya's disappearance.
+
+Create an emotional cinematic ending.
+
+---
+
+# 10. CORE GAMEPLAY SYSTEMS
+
+## Player Controller
+
+Implement:
+
+- Smooth acceleration and deceleration.
+- Walking.
+- Running.
+- Jumping.
+- Crouching.
+- Interaction.
+- Climbing at designated locations.
+- Hiding.
+- Character rotation.
+- Ground detection.
+- Gravity.
+- Reliable collision detection.
+- Obstacle detection.
+
+Prevent:
+
+- Walking through walls.
+- Falling through terrain.
+- Moving outside level boundaries.
+- Jumping infinitely.
+- Getting stuck inside objects.
+
+## Camera System
+
+Use a cinematic perspective camera.
+
+Implement:
+
+- Smooth camera follow.
+- Camera damping.
+- Look-ahead based on movement direction.
+- Dynamic framing.
+- Controlled cinematic zoom.
+- Environmental depth.
+- Automatic camera boundaries.
+- Subtle camera shake.
+- Chase camera effects.
+
+Never allow the camera to clip through buildings or terrain.
+
+The player should remain clearly visible.
+
+---
+
+# 11. LANTERN SYSTEM
+
+The hurricane lantern is the central survival mechanic.
+
+Implement:
+
+- Dynamic point light.
+- Warm amber light.
+- Animated flame.
+- Fuel consumption.
+- Kerosene pickups.
+- Matches.
+- Flickering near supernatural entities.
+- Ability to turn the lantern on or off.
+- Reduced visibility when extinguished.
+- Dynamic illumination of nearby objects.
+
+The light must visibly affect the actual 3D environment.
+
+Add subtle bloom and smoke particles.
+
+Create a balanced fuel system.
+
+Do not make fuel disappear so quickly that exploration becomes frustrating.
+
+Ensure players cannot permanently block progression by running out of fuel.
+
+---
+
+# 12. SIGNATURE NISHI VOICE SYSTEM
+
+This is the game's most important original mechanic.
+
+The Nishi imitates familiar voices to deceive the player.
+
+Create events where the player hears:
+
+"আরিফ... আমার কাছে আয়..."
+
+"আমি মায়া..."
+
+"তুই আমাকে চিনতে পারছিস না?"
+
+"পেছনে তাকাস না..."
+
+"আরিফ, দরজাটা খুলে দে..."
+
+Provide meaningful choices:
+
+- Answer.
+- Ignore.
+- Investigate.
+- Follow the voice.
+- Hide.
+
+Player decisions must affect:
+
+- Fear level.
+- Enemy behavior.
+- Available routes.
+- Story flags.
+- Ending conditions.
+
+Some voices should be genuine clues or memories.
+
+Others should be supernatural traps.
+
+Always provide environmental evidence that allows attentive players to make informed decisions.
+
+Use positional or stereo audio where available.
+
+Provide subtitles and optional visual directional cues for players who cannot hear the audio.
+
+---
+
+# 13. FEAR SYSTEM
+
+Create a dynamic fear meter ranging from 0 to 100.
+
+Fear increases when:
+
+- The player remains in darkness.
+- The Nishi approaches.
+- A supernatural event occurs.
+- The player hears deceptive voices.
+- The lantern runs out of fuel.
+
+Fear decreases when:
+
+- The player reaches a safe location.
+- The player stays near a light source.
+- The player escapes danger.
+- The player completes certain objectives.
+
+At higher fear levels, gradually introduce:
+
+- Heartbeat audio.
+- Vignette.
+- Subtle camera movement.
+- Distorted environmental sounds.
+- Peripheral shadows.
+- Brief supernatural illusions.
+
+Do not make the screen unreadable.
+
+Fear should enhance the experience without making controls unreliable.
+
+---
+
+# 14. ENEMY AI
+
+Implement a proper enemy state machine.
+
+Enemy states:
+
+DORMANT → OBSERVING → STALKING → INVESTIGATING → SEARCHING → CHASING → RETREATING
+
+The Nishi should react to:
+
+- Player distance.
+- Movement noise.
+- Running.
+- Lantern visibility.
+- Hiding.
+- Environmental obstacles.
+- Story triggers.
+
+Use appropriate navigation points and collision-aware movement.
+
+Do not allow enemies to teleport directly onto the player without warning.
+
+Provide fair opportunities to escape.
+
+When caught:
+
+- Play a short cinematic encounter.
+- Fade to black.
+- Display a Bengali horror message.
+- Allow checkpoint restart.
+
+Death screen text:
+
+"তুমি ভুল ডাকের উত্তর দিয়েছ..."
+
+Buttons:
+
+- Retry.
+- Restart Chapter.
+- Main Menu.
+
+---
+
+# 15. PUZZLES AND INTERACTIONS
+
+Implement actual interactive puzzles, not decorative objects.
+
+Puzzle examples:
+
+- Finding a hidden key.
+- Unlocking a wooden door.
+- Reading a diary for a clue.
+- Matching symbols.
+- Arranging old photographs.
+- Finding a correct path.
+- Identifying a false reflection.
+- Combining inventory items.
+- Activating environmental mechanisms.
+
+Every puzzle must have:
+
+- A clear objective.
+- Discoverable clues.
+- A functional solution.
+- Feedback when solved.
+- A progression trigger.
+- An optional hint if the player becomes stuck.
+
+Interactive objects should display a subtle interaction indicator only when the player is nearby.
+
+---
+
+# 16. WEATHER AND ENVIRONMENTAL EFFECTS
+
+Implement:
+
+- Dynamic rain particles.
+- Ground rain splashes.
+- Moving fog.
+- Distance fog.
+- Wind animation.
+- Thunder.
+- Lightning flashes.
+- Puddle reflections or optimized reflection approximations.
+- Water ripples.
+- Fireflies.
+- Moving vegetation.
+- Falling leaves.
+- Flickering lights.
+- Clouds.
+- Environmental shadows.
+
+Weather should change based on story progression.
+
+Prologue: Cloudy, light rain.
+
+Chapter 1: Light rain and darkness.
+
+Chapter 2: Heavy fog and wind.
+
+Chapter 3: Unnatural silence.
+
+Chapter 4: Monsoon rain.
+
+Chapter 5: Thunderstorm.
+
+Chapter 6: Extreme storm followed by sunrise.
+
+Avoid expensive effects that cause severe frame-rate drops.
+
+---
+
+# 17. SOUND AND MUSIC
+
+Sound must be a major part of the horror experience.
+
+Create an immersive soundscape containing:
+
+- Rain on tin roofs.
+- Bamboo creaking.
+- Crickets.
+- Frogs.
+- Distant dogs barking.
+- Footsteps on muddy roads.
+- Water splashes.
+- Wind.
+- Thunder.
+- Wooden doors creaking.
+- Heartbeats.
+- Breathing.
+- Whispering.
+- Lantern ignition.
+- Unnatural silence.
+
+Use Web Audio API for procedural ambient audio when sound assets are unavailable.
+
+If supported, use browser speech synthesis for Bengali dialogue.
+
+If Bengali voices are unavailable, use subtitles and unsettling synthesized sound cues instead.
+
+Do not assume Bengali speech synthesis is available on every device.
+
+Initialize audio after the player presses Start Game.
+
+Include separate audio controls for:
+
+- Master volume.
+- Music.
+- Environment.
+- Voice.
+- Sound effects.
+
+---
+
+# 18. CINEMATIC MAIN MENU
+
+Create a full-screen animated 3D main menu.
+
+Background composition:
+
+A muddy village road passing through a dense bamboo forest at midnight.
+
+Heavy fog.
+
+Slowly falling rain.
+
+A glowing hurricane lantern near an abandoned house.
+
+Fireflies.
+
+A distant humanoid silhouette that occasionally appears during lightning.
+
+The camera should slowly move through the environment.
+
+Display:
+
+NISHI
+
+THE MIDNIGHT CALL
+
+নিশির ডাক
+
+Tagline:
+
+"Whatever you hear, do not answer."
+
+Menu buttons:
+
+- New Game
+- Continue
+- Chapters
+- Settings
+- How to Play
+- Credits
+
+Style:
+
+- Elegant horror typography.
+- Dark transparent interface.
+- Warm amber highlights.
+- Smooth transitions.
+- Subtle hover animations.
+- Atmospheric sound.
+
+Do not use a generic SaaS dashboard design.
+
+The interface should look like a video game menu.
+
+---
+
+# 19. IN-GAME HUD
+
+Create a minimal cinematic HUD.
+
+Top left:
+
+Current objective.
+
+Bottom left:
+
+Fear indicator.
+
+Bottom right:
+
+Lantern fuel and small inventory.
+
+Center:
+
+Contextual interaction prompt.
+
+Bottom center:
+
+Bengali dialogue subtitles.
+
+Top right:
+
+Pause button.
+
+Use subtle animated transitions.
+
+Hide the HUD automatically during cinematics.
+
+Display objectives in Bengali by default, with an English language option.
+
+Example:
+
+বর্তমান উদ্দেশ্য
+
+হারিকেনটি খুঁজে বের করো।
+
+---
+
+# 20. CONTROLS
+
+## Desktop
+
+A / D or Left / Right Arrow:
+
+Move.
+
+W / S:
+
+Limited depth movement where supported.
+
+Space:
+
+Jump or climb.
+
+Shift:
+
+Run.
+
+C or Ctrl:
+
+Crouch.
+
+E:
+
+Interact.
+
+F:
+
+Toggle lantern.
+
+Tab:
+
+Inventory.
+
+Escape:
+
+Pause.
+
+## Mobile
+
+Create a responsive touch interface with:
+
+- Virtual joystick.
+- Run button.
+- Jump button.
+- Crouch button.
+- Interact button.
+- Lantern button.
+- Pause button.
+- Inventory button.
+
+Support simultaneous touch inputs.
+
+Prevent browser scrolling and accidental zooming during gameplay.
+
+Show touch controls automatically on appropriate devices.
+
+Provide landscape orientation guidance on portrait mobile screens.
+
+Pause the game when the browser tab loses focus.
+
+---
+
+# 21. CINEMATIC POST-PROCESSING
+
+Implement optimized visual effects:
+
+- Ambient lighting.
+- Directional moonlight.
+- Dynamic lantern lighting.
+- Soft shadows.
+- Bloom.
+- Vignette.
+- Film grain.
+- Color grading.
+- Atmospheric fog.
+- Optional depth of field.
+- Lightning illumination.
+- Cinematic black bars during story scenes.
+
+Use subtle effects.
+
+Do not make everything excessively dark or blurry.
+
+Low graphics mode must disable expensive post-processing effects.
+
+The character, paths, and interactive objects must remain visible.
+
+---
+
+# 22. GAME SETTINGS
+
+Implement functional settings for:
+
+- Graphics: Low, Medium, High.
+- Resolution scale.
+- Brightness.
+- Master volume.
+- Music volume.
+- Sound effects.
+- Voice volume.
+- Language: Bengali / English.
+- Subtitles.
+- Camera shake.
+- Reduced flashing effects.
+- Touch control sensitivity.
+
+Save preferences using LocalStorage.
+
+All settings must actually change game behavior.
+
+---
+
+# 23. SAVE AND PROGRESSION
+
+Use LocalStorage for:
+
+- Current chapter.
+- Checkpoint.
+- Collected inventory.
+- Important clues.
+- Unlocked chapters.
+- Story choices.
+- Ending flags.
+- Settings.
+
+Implement:
+
+- New Game.
+- Continue.
+- Restart Chapter.
+- Chapter unlocking.
+- Automatic checkpoints.
+- Death and retry.
+- Ending screen.
+
+Disable Continue if no valid save exists.
+
+Prevent corrupted saves from crashing the game.
+
+---
+
+# 24. PERFORMANCE OPTIMIZATION
+
+Target smooth gameplay on mid-range laptops and mobile devices.
+
+Use:
+
+- InstancedMesh for bamboo, grass, and vegetation.
+- Shared geometry.
+- Shared materials.
+- Frustum culling.
+- Limited shadow-casting lights.
+- Efficient particle systems.
+- Adaptive rendering resolution.
+- Object pooling.
+- Level-specific asset loading.
+- Delta-time clamping.
+- Optimized collision bounds.
+- Low-poly assets with detailed textures.
+
+Avoid:
+
+- Creating thousands of independent mesh objects unnecessarily.
+- Excessive real-time reflections.
+- Excessive shadow lights.
+- React state updates on every animation frame.
+- Duplicate game loops.
+- Duplicate event listeners.
+- Memory leaks.
+
+Provide a stable Low graphics mode for slower devices.
+
+Automatically lower graphics quality if performance is consistently poor.
+
+---
+
+# 25. PROJECT ARCHITECTURE
+
+Organize the code into separate modules.
+
+Suggested structure:
+
+src/
+  components/
+    MainMenu.tsx
+    GameHUD.tsx
+    SettingsMenu.tsx
+    MobileControls.tsx
+    Inventory.tsx
+    Dialogue.tsx
+    PauseMenu.tsx
+
+  game/
+    GameEngine.ts
+    SceneManager.ts
+    PlayerController.ts
+    CameraController.ts
+    InputManager.ts
+    CollisionSystem.ts
+    EnemyAI.ts
+    LanternSystem.ts
+    FearSystem.ts
+    WeatherSystem.ts
+    AudioManager.ts
+    PuzzleSystem.ts
+    StoryManager.ts
+    SaveManager.ts
+
+  levels/
+    Prologue.ts
+    Village.ts
+    BambooForest.ts
+    SilentPond.ts
+    AbandonedVillage.ts
+    ZamindarMansion.ts
+    FinalEncounter.ts
+
+  assets/
+    ProceduralModels.ts
+    ProceduralTextures.ts
+    CharacterBuilder.ts
+    EnvironmentBuilder.ts
+
+  App.tsx
+  main.tsx
+  styles.css
+
+Adapt the exact file structure to the existing Google AI Studio project when necessary.
+
+Keep gameplay code separate from UI code.
+
+Use explicit game states:
+
+MENU
+LOADING
+PLAYING
+PAUSED
+CUTSCENE
+DEAD
+CHAPTER_COMPLETE
+ENDING
+
+Ensure state transitions work correctly.
+
+---
+
+# 26. IMPLEMENTATION PRIORITY
+
+Do not attempt to build every chapter at once if doing so reduces the quality of the playable experience.
+
+Build in this order:
+
+## Phase 1 — Foundation
+
+- Working 3D renderer.
+- Cinematic main menu.
+- Player model.
+- Character movement.
+- Camera system.
+- Collision system.
+- Environment generation.
+- Desktop and mobile controls.
+
+## Phase 2 — Playable Village
+
+- Authentic Bangladeshi village.
+- Prologue.
+- Grandmother dialogue.
+- Interior house exploration.
+- Lantern system.
+- Inventory.
+- Chapter 1.
+- Voice-based horror events.
+- Functional puzzles.
+
+## Phase 3 — Bamboo Forest
+
+- Dense forest environment.
+- Dynamic fog.
+- Weather effects.
+- Enemy AI.
+- Fear system.
+- Hiding.
+- Path-selection puzzle.
+- Cinematic chase.
+- Chapter completion.
+
+## Phase 4 — Polish
+
+- Improved textures.
+- Better character animations.
+- Cinematic lighting.
+- Sound design.
+- Checkpoints.
+- Mobile optimization.
+- Bug fixing.
+- Performance improvements.
+
+## Phase 5 — Expansion
+
+Implement Chapters 3–6 and multiple endings after the initial playable build is stable.
+
+Do not display unfinished chapters as completed content.
+
+---
+
+# 27. FIRST BUILD ACCEPTANCE CRITERIA
+
+The first generated version is successful only if the player can:
+
+1. Open the game inside the AI Studio preview.
+2. See a cinematic animated main menu.
+3. Press New Game.
+4. Watch or skip the opening cinematic.
+5. Control a visible animated human character.
+6. Explore a recognizable Bangladeshi village.
+7. Speak with the grandmother.
+8. Enter and explore the house.
+9. Collect and use the hurricane lantern.
+10. Experience the first supernatural voice encounter.
+11. Solve at least two actual puzzles.
+12. Enter the bamboo forest.
+13. Encounter an intelligent supernatural enemy.
+14. Hide or escape from the enemy.
+15. Complete a cinematic chase sequence.
+16. Reach a meaningful chapter ending.
+17. Restart from a checkpoint.
+18. Continue using saved progress.
+
+Target approximately 10–15 minutes of polished initial gameplay rather than a large unfinished game.
+
+---
+
+# 28. AUTOMATIC TESTING AND ERROR FIXING
+
+Before considering the build complete:
+
+- Check TypeScript errors.
+- Check missing dependencies.
+- Check build errors.
+- Check browser console errors when accessible.
+- Verify canvas rendering.
+- Verify camera positioning.
+- Verify player visibility.
+- Verify controls.
+- Verify collisions.
+- Verify audio initialization.
+- Verify enemy behavior.
+- Verify puzzle solutions.
+- Verify chapter transitions.
+- Verify checkpoint loading.
+- Verify mobile responsiveness.
+- Verify menu buttons.
+- Verify restart functionality.
+
+If WebGL initialization fails, display a useful recovery message instead of a blank screen.
+
+If an advanced visual effect causes an error, disable that effect while preserving the working game.
+
+Do not replace functioning gameplay with placeholders.
+
+Do not claim that a feature is complete unless it is actually implemented.
+
+---
+
+# FINAL COMMAND
+
+Start building the actual game immediately inside the current Google AI Studio project.
+
+Create and modify the necessary source files.
+
+Install required dependencies.
+
+Make the preview run successfully.
+
+Prioritize a beautiful and fully playable cinematic horror experience.
+
+The player should feel as though they are walking through a real Bangladeshi village during a mysterious monsoon night.
+
+Use darkness, environmental storytelling, sound, familiar voices, emotional memories, and supernatural uncertainty to create genuine fear.
+
+Make every implemented interaction functional.
+
+Make the first five minutes visually memorable.
+
+The final game should feel mysterious, emotional, atmospheric, and frightening.
+
+NISHI: THE MIDNIGHT CALL
+
+"রাতের অন্ধকারে কেউ যদি তোমার নাম ধরে ডাকে, উত্তর দিয়ো না।"

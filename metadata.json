@@ -1,0 +1,6 @@
+{
+  "name": "NISHI: The Midnight Call",
+  "description": "A cinematic 3D Bengali folklore psychological horror adventure set in rural Bangladesh during a haunted monsoon night. Whatever you hear, do not answer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
