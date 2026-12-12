@@ -6,6 +6,7 @@ import {
   createPuddle,
   createZamindarPillar,
 } from '../assets/ProceduralModels';
+import { createWaterSurface } from '../assets/WaterSurface';
 import { LevelBuildResult, LevelBuilderDeps, LevelInteractable } from './LevelTypes';
 
 /**
@@ -15,7 +16,8 @@ import { LevelBuildResult, LevelBuilderDeps, LevelInteractable } from './LevelTy
  * underground cellar holding Maya's Final Diary and the 1911 Zamindar Chronicle.
  */
 export function buildChapter5Level(deps: LevelBuilderDeps): LevelBuildResult {
-  const { scene, textures, collision } = deps;
+  const { scene, textures, collision, isLowGraphics, quality } = deps;
+  const effQuality = quality ?? (isLowGraphics ? 'low' : 'high');
   const group = new THREE.Group();
   scene.add(group);
 
@@ -71,21 +73,20 @@ export function buildChapter5Level(deps: LevelBuilderDeps): LevelBuildResult {
   cellarFloor.receiveShadow = true;
   group.add(cellarFloor);
 
-  // Shallow dark standing water in the cellar
-  const cellarWaterMat = new THREE.MeshStandardMaterial({
-    map: textures.waterRipple,
-    normalMap: textures.waterNormal,
-    normalScale: new THREE.Vector2(0.6, 0.6),
-    color: 0x091724,
-    roughness: 0.08,
-    metalness: 0.72,
-    transparent: true,
+  // V5.3 Shallow dark standing water in the flooded underground cellar
+  const cellarWater = createWaterSurface(textures, {
+    width: 31,
+    depth: 10,
+    centerX: 80,
+    centerZ: -0.5,
+    waterY: -0.4,
+    style: 'cellar',
+    quality: effQuality,
+    waveAmplitude: 0.012,
+    flowSpeed: 0.16,
     opacity: 0.88,
   });
-  const cellarWater = new THREE.Mesh(new THREE.PlaneGeometry(31, 10), cellarWaterMat);
-  cellarWater.rotation.x = -Math.PI / 2;
-  cellarWater.position.set(80, -0.4, -0.5);
-  group.add(cellarWater);
+  group.add(cellarWater.mesh);
 
   // Wooden stair steps descending from x = 56 to x = 66
   for (let s = 0; s < 10; s++) {
@@ -166,6 +167,37 @@ export function buildChapter5Level(deps: LevelBuilderDeps): LevelBuildResult {
   hallLantern.light.distance = 16;
   group.add(hallLantern.group);
 
+  // V5.2 Colonial Mansion Wardrobe in Portrait Hall (x = 7.2)
+  const mansionWardrobe = new THREE.Group();
+  mansionWardrobe.position.set(7.2, 0, -2.85);
+  const mwBody = new THREE.Mesh(new THREE.BoxGeometry(1.55, 2.55, 0.8), woodMat);
+  mwBody.position.y = 1.275;
+  mwBody.castShadow = true;
+  mansionWardrobe.add(mwBody);
+  const mwCrown = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.16, 0.88), woodMat);
+  mwCrown.position.y = 2.6;
+  mansionWardrobe.add(mwCrown);
+  const mwGap = new THREE.Mesh(
+    new THREE.BoxGeometry(0.05, 2.2, 0.04),
+    new THREE.MeshStandardMaterial({ color: 0x0e0a08, roughness: 0.95 }),
+  );
+  mwGap.position.set(0, 1.25, 0.41);
+  mansionWardrobe.add(mwGap);
+  group.add(mansionWardrobe);
+  collision.addHidingSpot({
+    id: 'ch5_hide_wardrobe',
+    label: { bn: 'পুরোনো কাঠের আলমারির ভেতর লুকাও', en: 'Hide Inside Colonial Wardrobe' },
+    type: 'enclosed',
+    triggerX: 7.2,
+    triggerZ: -1.65,
+    triggerRadius: 2.1,
+    hideX: 7.2,
+    hideZ: -2.35,
+    exitX: 7.2,
+    exitZ: -0.95,
+    peekDir: -1,
+  });
+
   // Heavy wooden inner corridor door at x = 12 (opens after mansion_portraits solved)
   const innerDoorPivot = new THREE.Group();
   innerDoorPivot.position.set(12, 0, -2.5);
@@ -221,9 +253,46 @@ export function buildChapter5Level(deps: LevelBuilderDeps): LevelBuildResult {
   backFpGroup.visible = false;
   group.add(backFpGroup);
 
-  // Hiding alcoves behind heavy marble pillars/curtains inside the looping hall
-  collision.addHidingZone({ id: 'ch5_hide_1', minX: 23.5, maxX: 27.5, minZ: -2.9, maxZ: -1.4 });
-  collision.addHidingZone({ id: 'ch5_hide_2', minX: 41.0, maxX: 45.0, minZ: -2.9, maxZ: -1.4 });
+  // V5.2 Interactive Hiding Alcoves behind heavy marble pillars/curtains inside the looping hall & cellar
+  collision.addHidingSpot({
+    id: 'ch5_hide_pillar_1',
+    label: { bn: 'স্তম্ভের অন্ধকার আড়ালে লুকাও', en: 'Hide Behind Marble Pillar Alcove' },
+    type: 'enclosed',
+    triggerX: 25.5,
+    triggerZ: -1.65,
+    triggerRadius: 2.2,
+    hideX: 25.5,
+    hideZ: -2.42,
+    exitX: 25.5,
+    exitZ: -0.95,
+    peekDir: 1,
+  });
+  collision.addHidingSpot({
+    id: 'ch5_hide_pillar_2',
+    label: { bn: 'বারান্দার স্তম্ভের আড়ালে লুকাও', en: 'Hide Behind Corridor Pillar' },
+    type: 'enclosed',
+    triggerX: 43.0,
+    triggerZ: -1.65,
+    triggerRadius: 2.2,
+    hideX: 43.0,
+    hideZ: -2.42,
+    exitX: 43.0,
+    exitZ: -0.95,
+    peekDir: -1,
+  });
+  collision.addHidingSpot({
+    id: 'ch5_hide_cellar_arch',
+    label: { bn: 'পাতাল কক্ষের খিলানের আড়ালে লুকাও', en: 'Hide in Cellar Archway Shadow' },
+    type: 'cover',
+    triggerX: 71.5,
+    triggerZ: -1.65,
+    triggerRadius: 2.1,
+    hideX: 71.5,
+    hideZ: -2.35,
+    exitX: 71.5,
+    exitZ: -0.95,
+    peekDir: 1,
+  });
 
   // ===== SECTION 3: FLOODED UNDERGROUND CHAMBER (x = 66 to 98) =====
   // Stone Ritual Seal Altar (x = 76)
@@ -386,6 +455,13 @@ export function buildChapter5Level(deps: LevelBuilderDeps): LevelBuildResult {
     woodZones: [{ minX: 56, maxX: 66 }],
     waterZones: [{ minX: 66, maxX: 93 }],
     indoorZones: [{ minX: -34, maxX: 96 }],
+    rainExclusionZones: [
+      { minX: -33, maxX: -12.4, minZ: -5.5, maxZ: 4.5, roofY: 6.1 },
+      { minX: -5.5, maxX: 13.2, minZ: -5.5, maxZ: 4.5, roofY: 6.1 },
+      { minX: 17.0, maxX: 39.2, minZ: -5.5, maxZ: 4.5, roofY: 6.1 },
+      { minX: 44.0, maxX: 60.2, minZ: -5.5, maxZ: 4.5, roofY: 6.1 },
+      { minX: 64.0, maxX: 93.0, minZ: -5.5, maxZ: 4.5, roofY: 6.1 },
+    ],
     foliage,
     dynamicObjects: {
       kerosenePickup,
@@ -419,10 +495,7 @@ export function buildChapter5Level(deps: LevelBuilderDeps): LevelBuildResult {
       hallLantern.light.intensity = 4.4 + Math.sin(time * 7) * 0.35;
       cellarLantern.light.intensity = 4.2 + Math.sin(time * 6.2) * 0.35;
       exitLantern.light.intensity = 6.0 + Math.sin(time * 5.5) * 0.4;
-      if (cellarWaterMat.normalMap) {
-        cellarWaterMat.normalMap.offset.x = time * 0.014;
-        cellarWaterMat.normalMap.offset.y = time * 0.008;
-      }
+      cellarWater.update(time, 0.35, 0.25, scene.background instanceof THREE.Color ? scene.background : undefined);
     },
   };
 }

@@ -18,10 +18,12 @@ import {
   createForestGate,
   createHaystack,
   createHurricaneLantern,
+  createKashfulClump,
   createTeaStall,
   createTinHouse,
   createVillageTree,
 } from '../assets/ProceduralModels';
+import { createWaterSurface } from '../assets/WaterSurface';
 import { LevelBuildResult, LevelBuilderDeps, LevelInteractable } from './LevelTypes';
 
 /**
@@ -31,7 +33,8 @@ import { LevelBuildResult, LevelBuilderDeps, LevelInteractable } from './LevelTy
  * Playable Cinematic Chase (jump over fallen bamboo logs!) -> Creaking Bamboo Bridge -> Safe Watch-Shed Sanctuary!
  */
 export function buildChapter2Level(deps: LevelBuilderDeps): LevelBuildResult {
-  const { scene, textures, collision, isLowGraphics } = deps;
+  const { scene, textures, collision, isLowGraphics, quality } = deps;
+  const effQuality = quality ?? (isLowGraphics ? 'low' : 'high');
   const group = new THREE.Group();
   scene.add(group);
 
@@ -72,20 +75,30 @@ export function buildChapter2Level(deps: LevelBuilderDeps): LevelBuildResult {
   });
   group.add(sanctuaryGround);
 
-  // Dark storm creek under escape bridge (x = 88)
-  const waterMat = new THREE.MeshStandardMaterial({
-    map: textures.waterRipple,
-    normalMap: textures.waterNormal,
-    normalScale: new THREE.Vector2(0.85, 0.85),
-    color: 0x0b1c2a,
-    roughness: 0.14,
-    metalness: 0.6,
+  // V5.3 Rushing dark storm creek under escape bridge (x = 88)
+  const creek = createWaterSurface(textures, {
+    width: 18,
+    depth: 54,
+    centerX: 88,
+    centerZ: -4,
+    waterY: -0.68,
+    style: 'creek',
+    quality: effQuality,
+    waveAmplitude: 0.052,
+    flowSpeed: 1.35,
   });
-  const creek = new THREE.Mesh(new THREE.PlaneGeometry(18, 54), waterMat);
-  creek.rotation.x = -Math.PI / 2;
-  creek.position.set(88, -0.68, -4);
-  group.add(creek);
-  buildWaterHyacinths(scene, 88, -5, 10, 7, -0.68, isLowGraphics ? 10 : 20);
+  group.add(creek.mesh);
+  buildWaterHyacinths(scene, 88, -5, 10, 7, -0.67, isLowGraphics ? 10 : 20);
+  for (const [kx, kz] of [
+    [82.4, -3.6],
+    [82.8, 3.2],
+    [93.6, -3.8],
+    [93.4, 3.1],
+  ] as [number, number][]) {
+    const clump = createKashfulClump(0.86);
+    clump.position.set(kx, -0.18, kz);
+    group.add(clump);
+  }
 
   // Escape Bamboo Bridge (x = 88)
   const escapeBridge = createBambooBridge(textures, 13.0);
@@ -163,24 +176,108 @@ export function buildChapter2Level(deps: LevelBuilderDeps): LevelBuildResult {
     active: true,
   });
 
+  // ===== V5.2 INTERACTIVE HIDING SPOTS ACROSS ENTIRE BAMBOO FOREST (7 functional spots) =====
+  // Hiding Spot 0 (Early Forest — before crossroads, so players have immediate cover!)
+  const hayHideEarly = createHaystack(0.95);
+  hayHideEarly.position.set(-14.5, 0, -2.65);
+  group.add(hayHideEarly);
+  collision.addHidingSpot({
+    id: 'ch2_hide_early_hay',
+    label: { bn: 'খড়ের গাদার আড়ালে লুকাও', en: 'Hide Inside Haystack' },
+    type: 'enclosed',
+    triggerX: -14.5,
+    triggerZ: -1.7,
+    triggerRadius: 2.2,
+    hideX: -14.5,
+    hideZ: -2.55,
+    exitX: -14.5,
+    exitZ: -0.95,
+    peekDir: 1,
+  });
+
+  // Hiding Spot 1 (Post-Crossroads dense bamboo thicket cover at x = 8.5)
+  const bushMat = new THREE.MeshStandardMaterial({ color: 0x16291c, roughness: 0.92 });
+  const thicketPostCross = new THREE.Group();
+  thicketPostCross.position.set(8.5, 0, -2.65);
+  for (let i = 0; i < 6; i++) {
+    const mound = new THREE.Mesh(new THREE.DodecahedronGeometry(0.62 + (i % 2) * 0.16, 1), bushMat);
+    mound.scale.set(1.25, 0.95, 0.9);
+    mound.position.set(-0.95 + i * 0.38, 0.52 + (i % 3) * 0.14, (i % 2 === 0 ? -0.18 : 0.18));
+    mound.castShadow = true;
+    thicketPostCross.add(mound);
+  }
+  group.add(thicketPostCross);
+  collision.addHidingSpot({
+    id: 'ch2_hide_cross_thicket',
+    label: { bn: 'ঘন বাঁশঝোপে লুকাও', en: 'Hide in Dense Bamboo Thicket' },
+    type: 'cover',
+    triggerX: 8.5,
+    triggerZ: -1.75,
+    triggerRadius: 2.2,
+    hideX: 8.5,
+    hideZ: -2.55,
+    exitX: 8.5,
+    exitZ: -0.95,
+    peekDir: 1,
+  });
+
   // ===== SECTION 2: BANYAN STEALTH ZONE & HIDING ALCOVES (x = 12 to 54) =====
-  // Hiding Zone 1: Dense haystack & bamboo alcove at x = 20, z = -2.4
+  // Hiding Spot 2: Dense haystack & bamboo alcove at x = 20, z = -2.4
   const hayHide1 = createHaystack(1.0);
   hayHide1.position.set(20, 0, -2.7);
   group.add(hayHide1);
-  collision.addHidingZone({ id: 'hide_1', minX: 18.2, maxX: 22.0, minZ: -3.4, maxZ: -1.4 });
+  collision.addHidingSpot({
+    id: 'ch2_hide_hay_1',
+    label: { bn: 'খড়ের গাদায় লুকাও', en: 'Hide Inside Haystack' },
+    type: 'enclosed',
+    triggerX: 20.0,
+    triggerZ: -1.75,
+    triggerRadius: 2.3,
+    hideX: 20.0,
+    hideZ: -2.6,
+    exitX: 20.0,
+    exitZ: -0.9,
+    peekDir: 1,
+  });
 
   // Ancient Banyan Tree & Abandoned Forest Tea Stall (x = 34)
   const banyan = createBanyanTree(1.25);
   banyan.position.set(32, 0, -5.8);
   group.add(banyan);
 
+  // Hiding Spot 3: Ancient Banyan Root Hollow (x = 31.8)
+  collision.addHidingSpot({
+    id: 'ch2_hide_banyan_roots',
+    label: { bn: 'বটগাছের শিকড়ের কোটরে লুকাও', en: 'Hide in Banyan Root Hollow' },
+    type: 'enclosed',
+    triggerX: 31.8,
+    triggerZ: -1.9,
+    triggerRadius: 2.3,
+    hideX: 31.8,
+    hideZ: -2.75,
+    exitX: 31.8,
+    exitZ: -1.0,
+    peekDir: 1,
+  });
+
   const oldStall = createTeaStall(textures);
   oldStall.position.set(39.5, 0, -4.4);
   group.add(oldStall);
 
-  // Hiding Zone 2: Behind abandoned tea stall / bamboo thicket at x = 39.5, z = -2.3
-  collision.addHidingZone({ id: 'hide_2', minX: 37.2, maxX: 42.0, minZ: -3.4, maxZ: -1.5 });
+  // Hiding Spot 4: Behind abandoned tea stall / bamboo nook at x = 39.5, z = -2.3
+  collision.addHidingSpot({
+    id: 'ch2_hide_tea_stall',
+    label: { bn: 'পরিত্যক্ত চায়ের দোকানের আড়ালে লুকাও', en: 'Hide Behind Abandoned Tea Stall' },
+    type: 'enclosed',
+    triggerX: 39.5,
+    triggerZ: -1.8,
+    triggerRadius: 2.4,
+    hideX: 39.5,
+    hideZ: -2.65,
+    exitX: 39.5,
+    exitZ: -0.9,
+    peekDir: -1,
+  });
 
   // Kerosene pickup near banyan roots (x = 26)
   const kerosenePickup = new THREE.Mesh(
@@ -207,11 +304,47 @@ export function buildChapter2Level(deps: LevelBuilderDeps): LevelBuildResult {
   gateKeyMesh.position.set(42.5, 0.62, -2.2);
   group.add(gateKeyMesh);
 
-  // Hiding Zone 3: Haystack right before the forest gate (x = 49.5)
+  // Hiding Spot 5: Haystack right before the forest gate (x = 49.5)
   const hayHide3 = createHaystack(0.95);
   hayHide3.position.set(49.5, 0, -2.7);
   group.add(hayHide3);
-  collision.addHidingZone({ id: 'hide_3', minX: 47.6, maxX: 51.4, minZ: -3.4, maxZ: -1.4 });
+  collision.addHidingSpot({
+    id: 'ch2_hide_gate_hay',
+    label: { bn: 'ফটকের পাশের খড়ের গাদায় লুকাও', en: 'Hide Inside Gate Haystack' },
+    type: 'enclosed',
+    triggerX: 49.5,
+    triggerZ: -1.75,
+    triggerRadius: 2.3,
+    hideX: 49.5,
+    hideZ: -2.6,
+    exitX: 49.5,
+    exitZ: -0.9,
+    peekDir: 1,
+  });
+
+  // Hiding Spot 6: Storm-creek bamboo thicket cover along the upper trail (x = 67.5)
+  const creekThicket = new THREE.Group();
+  creekThicket.position.set(67.5, 0, -2.75);
+  for (let i = 0; i < 5; i++) {
+    const mound = new THREE.Mesh(new THREE.DodecahedronGeometry(0.58 + (i % 2) * 0.16, 1), bushMat);
+    mound.scale.set(1.2, 0.9, 0.9);
+    mound.position.set(-0.8 + i * 0.4, 0.48 + (i % 2) * 0.12, 0);
+    creekThicket.add(mound);
+  }
+  group.add(creekThicket);
+  collision.addHidingSpot({
+    id: 'ch2_hide_creek_bush',
+    label: { bn: 'খালের পাশের ঝোপে লুকাও', en: 'Hide in Creekside Thicket' },
+    type: 'cover',
+    triggerX: 67.5,
+    triggerZ: -1.8,
+    triggerRadius: 2.2,
+    hideX: 67.5,
+    hideZ: -2.65,
+    exitX: 67.5,
+    exitZ: -0.95,
+    peekDir: 1,
+  });
 
   // ===== SECTION 3: BROKEN FOREST GATE (x = 55) =====
   const gate = createForestGate(textures);
@@ -441,7 +574,7 @@ export function buildChapter2Level(deps: LevelBuilderDeps): LevelBuildResult {
 
       brokenLantern.light.intensity = 1.5 + Math.sin(time * 13) * 0.4;
       sancLantern1.light.intensity = 7.2 + Math.sin(time * 6.5) * 0.4;
-      waterMat.map!.offset.x = time * 0.035;
+      creek.update(time, 1.45, 0.85, scene.background instanceof THREE.Color ? scene.background : undefined);
     },
   };
 }

@@ -34,8 +34,8 @@ export const CHAPTER_META: Record<
     number: '00',
     title: { bn: 'প্রস্তাবনা — ফিরে আসা', en: 'Prologue — Returning Home' },
     subtitle: {
-      bn: 'মেঘলা বিকেল। সাত বছর পর দাদির চিঠির টানে গ্রামে ফেরা।',
-      en: 'Cloudy late afternoon. Returning to the ancestral village after seven years away.',
+      bn: 'মেঘলা বিকেল ৫টা। তিন বছর পর দাদির চিঠির টানে গ্রামে ফেরা।',
+      en: 'Cloudy 5 PM. Returning to the village after three years upon Dadi’s letter.',
     },
     weather: { bn: 'হালকা বৃষ্টি ও নদীর কুয়াশা', en: 'Light rain & river mist' },
   },
@@ -106,8 +106,8 @@ export const ITEM_CATALOG: Record<string, InventoryItem> = {
     category: 'personal',
     chapterFound: 'prologue',
     readableText: {
-      bn: '“আরিফ ভাই, সময় হলে একবার বাড়ি ঘুরে যাস। কয়েক রাত ধরে পুকুরপাড়ে আবার মায়ার গলার মতো ডাক শোনা যাচ্ছে। দরজা খোলার আগে দুইবার ভাবিস...” — তোর দাদি',
-      en: '"Arif, please come home when you can. For several nights now, a voice like Maya’s has been calling near the pond. Think twice before opening any door..." — Dadi',
+      bn: '“দাদুভাই, অনেক দিন হলো তুই বাড়ি আসিস না। এবার একবার চলে আয়। তোকে কিছু কথা বলা দরকার। মায়ার ব্যাপারে।” — তোর দাদি',
+      en: '"Grandson, it has been so long since you came home. Come back once now. I need to tell you something important. About Maya." — Dadi',
     },
   },
   lantern: {
@@ -227,8 +227,8 @@ export const ITEM_CATALOG: Record<string, InventoryItem> = {
     category: 'evidence',
     chapterFound: 'chapter4',
     readableText: {
-      bn: '“নং ১৪: করিম মাঝি — স্ত্রীর কণ্ঠ শুনে বেরিয়েছিলেন। নং ১৭: মায়া খাতুন — জমিদারবাড়ির পুরোনো নথি খুঁজতে গিয়ে আর ফেরেনি।”',
-      en: '"#14: Karim Boatman — stepped out hearing his wife call. #17: Maya Khatun — went to search the Zamindar Mansion records and never returned."',
+      bn: '“নং ১৪: করিম মণ্ডল — প্রয়াত বাবার কণ্ঠ শুনে বেরিয়েছিলেন। নং ১৭: মায়া রহমান — নিখোঁজ। জমিদারবাড়ির পুরোনো নথি খুঁজতে গিয়ে আর ফেরেনি।”',
+      en: '"#14: Karim Mondol — stepped out hearing his late father’s voice. #17: Maya Rahman — Missing. Went searching the Zamindar Mansion records and never returned."',
     },
   },
   school_diary: {
@@ -279,22 +279,22 @@ export const ITEM_CATALOG: Record<string, InventoryItem> = {
     category: 'diary',
     chapterFound: 'chapter5',
     readableText: {
-      bn: '“আমি সত্যটা জেনে ফেলেছি আরিফ। একশ বছর আগে জমিদারের মেয়ে নিশিকে মিথ্যা অপবাদে বটতলায় একাকী ত্যাগ করা হয়েছিল—সে সারারাত প্রিয়জনদের নাম ধরে ডেকেছিল, কেউ সাড়া দেয়নি। আজও সে সেই উত্তর খোঁজে। আমাকে নিশি মারেনি—আমি তোকে বাঁচাতে ওর ডাক নিজের ওপর নিয়েছিলাম। ভোরের আগে সত্য প্রকাশ কর, ও মুক্তি পাবে।”',
-      en: '"I found the truth, Arif. A century ago, a betrayed girl named Nishi was abandoned beneath the banyan tree during a monsoon flood—she called her loved ones’ names all night, and no one answered. She still waits for an honest voice. I drew her call onto myself so she would spare you. Speak the buried truth at the banyan before dawn."',
+      bn: '“আজ আরিফের গলা শুনলাম। প্রথমে মনে হলো সে সত্যিই এসেছে। কিন্তু এখন বুঝতে পারছি, এটা আরিফ নয়। যদি কোনোদিন আরিফ এই ডায়েরিটা খুঁজে পায়, সে যেন আমাকে খুঁজতে গিয়ে নিজের জীবন হারিয়ে না ফেলে। আরিফ, আমি চাই তুই বেঁচে থাকিস।” — মায়া',
+      en: '"Today I heard Arif’s voice. At first I thought he had truly come. Now I understand it is not Arif. If Arif ever finds this diary, let him not lose his own life searching for me. Arif, I want you to live." — Maya',
     },
   },
   zamindar_chronicle: {
     id: 'zamindar_chronicle',
-    name: { bn: 'জমিদারবাড়ির গোপন দলিল (১৩১৮ বঙ্গাব্দ)', en: 'Secret Zamindar Chronicle (1911)' },
+    name: { bn: 'জমিদারবাড়ির গোপন দলিল (৮০ বছর আগের বন্যা)', en: 'Secret Zamindar Chronicle (Flood Tragedy)' },
     description: {
-      bn: 'ভগ্ন সিন্দুকে তালাবদ্ধ শতবর্ষী দলিল—গ্রামের সবচেয়ে বড় লুকানো অপরাধের প্রমাণ।',
-      en: 'A century-old sealed deed proving the tragedy the village elders swore to erase.',
+      bn: 'ভূগর্ভস্থ গুদামে তালাবদ্ধ পুরোনো দলিল—আশি বছর আগের বন্যার চাপা দেওয়া সত্যের প্রমাণ।',
+      en: 'A concealed ledger proving the flood tragedy the Zamindar erased eighty years ago.',
     },
     category: 'evidence',
     chapterFound: 'chapter5',
     readableText: {
-      bn: '“শ্রাবণ ১৩১৮: বটতলার নিচে সেই নাম মুছে ফেলা হলো। গ্রামের কেউ যেন কখনো তার নাম উচ্চারণ না করে। তিন প্রতীকের শপথ—ক্ষমা নয়, নীরবতা।”',
-      en: '"Shravan 1318 BS: Her name was struck from the banyan ledger. No villager shall speak her memory aloud. Sealed under Silence, Shadow, and Storm."',
+      bn: '“আশি বছর আগের মহাবন্যা: সম্পদ রক্ষার অজুহাতে আশ্রয়প্রার্থী গ্রামবাসীদের নিচের গুদামে তালাবদ্ধ করা হয়। রাতে বন্যার পানি ঢুকে পড়লে তারা প্রিয়জনদের নাম ধরে ডেকেছিল—কেউ বাঁচাতে আসেনি। পরদিন সকালে সব নাম ও নথি পুড়িয়ে নীরবতা চাপিয়ে দেওয়া হয়।”',
+      en: '"The Great Flood, 80 Years Ago: To protect his supplies, the Zamindar locked shelter-seeking villagers into the low storage chamber. Floodwater entered overnight while they cried out for loved ones. Next morning all records were destroyed and silence enforced."',
     },
   },
 };
@@ -342,10 +342,10 @@ export const EVIDENCE_NODES: EvidenceNode[] = [
   },
   {
     id: 'ev_mansion',
-    title: { bn: 'শতবর্ষী অভিশাপ ও মায়ার ত্যাগ', en: 'Century-Old Tragedy & Sacrifice' },
+    title: { bn: 'আশি বছর আগের বন্যা ও মায়ার শেষ সত্য', en: "The 80-Year Flood & Maya's Final Truth" },
     summary: {
-      bn: 'বটতলায় পরিত্যক্ত নিশির সত্য লুকিয়ে রেখেছিল গ্রাম। মায়া আরিফকে বাঁচাতে সত্য প্রকাশ করতে চেয়েছিল।',
-      en: 'The village buried the truth of Nishi beneath the banyan tree. Maya took the call upon herself to protect Arif.',
+      bn: 'বন্যার রাতে তালাবদ্ধ গ্রামবাসীদের চাপা শোক থেকেই নিশির জন্ম। তিন বছর আগে আরিফের গলা নকল করে নিশি মায়াকে গুদামে বন্দী করেছিল—মায়ার শেষ ইচ্ছা আরিফ যেন বেঁচে থাকে।',
+      en: 'Nishi was born from villagers locked in the flooded storage chamber 80 years ago. Imitating Arif’s voice three years ago, Nishi trapped Maya—whose final wish was for Arif to live.',
     },
     linksTo: [],
     requiredFlag: 'foundMayaFinalDiary',

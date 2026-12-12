@@ -3,8 +3,9 @@
 @layer base {
   :root {
     --font-display: 'Cinzel', 'Cormorant Garamond', Georgia, serif;
-    --font-bengali: 'Noto Serif Bengali', 'SolaimanLipi', serif;
-    --font-ui: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-bengali: 'Noto Sans Bengali', 'Noto Serif Bengali', 'SolaimanLipi', sans-serif;
+    --font-bengali-serif: 'Noto Serif Bengali', 'Noto Sans Bengali', serif;
+    --font-ui: 'DM Sans', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   }
 
@@ -32,6 +33,12 @@
 
 .font-bengali {
   font-family: var(--font-bengali);
+  line-height: 1.6;
+}
+
+.font-bengali-serif {
+  font-family: var(--font-bengali-serif);
+  line-height: 1.65;
 }
 
 .font-mono-num {

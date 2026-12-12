@@ -9,6 +9,8 @@ interface MobileControlsProps {
   hasLantern: boolean;
   lanternOn: boolean;
   canInteract: boolean;
+  canHide?: boolean;
+  isHidingActive?: boolean;
 }
 
 export const MobileControls: React.FC<MobileControlsProps> = ({
@@ -17,6 +19,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   hasLantern,
   lanternOn,
   canInteract,
+  canHide = false,
+  isHidingActive = false,
 }) => {
   const language = settings.language;
   const joyBaseRef = useRef<HTMLDivElement | null>(null);
@@ -177,12 +181,24 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               input.triggerTouchAction('interact');
             }}
             className={`${btnSizeClass} rounded-full border font-semibold flex items-center justify-center ${
-              canInteract
-                ? 'bg-[#FFB65C] text-[#080A0C] border-[#FFB65C]'
-                : 'bg-[#0A0F15]/75 text-[#9EB0BE] border-white/15'
+              isHidingActive
+                ? 'bg-[#82B89A] text-[#080A0C] border-[#82B89A]'
+                : canInteract || canHide
+                  ? 'bg-[#FFB65C] text-[#080A0C] border-[#FFB65C]'
+                  : 'bg-[#0A0F15]/75 text-[#9EB0BE] border-white/15'
             }`}
           >
-            {language === 'bn' ? 'দেখো' : 'Use'}
+            {isHidingActive
+              ? language === 'bn'
+                ? 'বের'
+                : 'Exit'
+              : canHide && !canInteract
+                ? language === 'bn'
+                  ? 'লুকাও'
+                  : 'Hide'
+                : language === 'bn'
+                  ? 'দেখো'
+                  : 'Use'}
           </button>
 
           {hasLantern && (

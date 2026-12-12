@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import type { ChapterId } from '../src/game/types.ts';
 import type { VoiceCharacterId } from '../src/voice/voiceTypes.ts';
-import { runVoiceGenerationBatch, scanAndSyncManifest } from './voicePipeline.ts';
+import { auditVoiceAssets, runVoiceGenerationBatch, scanAndSyncManifest } from './voicePipeline.ts';
 
 function parseArgs(argv: string[]) {
   const args: Record<string, string | boolean> = {};
@@ -16,6 +16,27 @@ function parseArgs(argv: string[]) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+
+  if (args.audit) {
+    const report = await auditVoiceAssets();
+    console.log('=== NISHI AUDIO AUDIT REPORT ===');
+    console.log(`Total Discovered Lines: ${report.totalLines}`);
+    console.log(`Valid Generated MP3s:   ${report.validGenerated}/${report.totalLines} (${Math.round(report.totalBytes / 1024)} KB, ${report.totalDurationSec}s)`);
+    console.log(`Missing / Pending:      ${report.missingOrPending.length}`);
+    console.log(`Failed:                 ${report.failedIds.length}`);
+    console.log(`Missing Inner Thoughts: ${report.missingInnerMonologues.length}`);
+    console.log(`Missing NPC Lines:      ${report.missingNpcLines.length}`);
+    console.log(`Duplicate IDs:          ${report.duplicateIds.length}`);
+    console.log(`Invalid Files:          ${report.invalidFiles.length}`);
+    console.log(`Voice ID Mismatches:    ${report.voiceIdentityMismatches.length}`);
+    if (report.missingOrPending.length > 0) {
+      console.log('Missing IDs:', report.missingOrPending.join(', '));
+    }
+    if (report.invalidFiles.length > 0) {
+      console.log('Invalid Files:', report.invalidFiles);
+    }
+    return;
+  }
 
   if (args.scan) {
     const manifest = await scanAndSyncManifest();

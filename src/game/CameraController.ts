@@ -68,6 +68,8 @@ export class CameraController {
       isChased: boolean;
       isIndoor?: boolean;
       isHiding?: boolean;
+      hidingPeekDir?: -1 | 0 | 1;
+      umbrellaOpen?: boolean;
       fear: number;
       cameraShakeEnabled: boolean;
       overridePos?: THREE.Vector3 | null;
@@ -97,29 +99,39 @@ export class CameraController {
       return;
     }
 
-    // Context-aware look-ahead & framing distance
-    const desiredLookAhead = facingDir * (options.isChased ? 3.0 : options.isIndoor ? 1.15 : 1.85);
+    // Context-aware look-ahead & framing distance (with gentle peek when tucked in a hiding spot)
+    const hidingPeek = options.isHiding && options.hidingPeekDir ? options.hidingPeekDir * 2.1 : 0;
+    const desiredLookAhead = options.isHiding
+      ? hidingPeek
+      : facingDir * (options.isChased ? 3.0 : options.isIndoor ? 1.15 : 1.85);
     this.lookAheadX = THREE.MathUtils.damp(this.lookAheadX, desiredLookAhead, 2.9, dt);
 
     // Gradually move camera closer as fear rises, or tighter indoors, wider during calm exploration or chases
     const fearZoom = Math.max(0, (options.fear - 25) / 75) * 1.15;
     const indoorZoom = options.isIndoor ? 1.25 : 0;
-    const hidingZoom = options.isHiding ? 0.75 : 0;
+    const hidingZoom = options.isHiding ? 1.05 : 0;
     const chasePullBack = options.isChased ? 1.3 : 0;
+    const umbrellaHeadroom = options.umbrellaOpen && !options.isIndoor ? 0.18 : 0;
 
     const desiredX = THREE.MathUtils.clamp(
       playerPos.x + this.lookAheadX,
       this.bounds.minX,
       this.bounds.maxX,
     );
-    const desiredY =
+    const rawDesiredY =
       playerPos.y +
       this.bounds.offsetY +
+      umbrellaHeadroom +
       (options.isChased ? 0.28 : 0) -
-      (options.isIndoor ? 0.25 : 0) -
-      (options.isHiding ? 0.3 : 0);
+      (options.isIndoor ? 0.28 : 0) -
+      (options.isHiding ? 0.42 : 0);
+    // Clamp camera height cleanly above ground and below indoor tin roof / hallway ceiling so it never clips!
+    const minCamY = playerPos.y + 1.45;
+    const maxCamY = options.isIndoor ? playerPos.y + 3.45 : playerPos.y + 7.5;
+    const desiredY = THREE.MathUtils.clamp(rawDesiredY, minCamY, maxCamY);
+
     const desiredZ = Math.max(
-      5.4,
+      5.2,
       playerPos.z * 0.42 + this.bounds.offsetZ + chasePullBack - fearZoom - indoorZoom - hidingZoom,
     );
 
@@ -129,14 +141,14 @@ export class CameraController {
     this.currentPos.z = THREE.MathUtils.damp(this.currentPos.z, desiredZ, smooth, dt);
 
     const targetX = THREE.MathUtils.clamp(
-      playerPos.x + this.lookAheadX * 0.65,
+      playerPos.x + this.lookAheadX * (options.isHiding ? 0.85 : 0.65),
       this.bounds.minX - 2,
       this.bounds.maxX + 2,
     );
     this.currentTarget.x = THREE.MathUtils.damp(this.currentTarget.x, targetX, 6.2, dt);
     this.currentTarget.y = THREE.MathUtils.damp(
       this.currentTarget.y,
-      playerPos.y + this.bounds.lookOffsetY - (options.isHiding ? 0.25 : 0),
+      playerPos.y + this.bounds.lookOffsetY + umbrellaHeadroom * 0.45 - (options.isHiding ? 0.25 : 0),
       5.5,
       dt,
     );

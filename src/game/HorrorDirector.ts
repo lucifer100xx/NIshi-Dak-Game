@@ -8,9 +8,12 @@ export type HorrorEventType =
   | 'sudden_silence'
   | 'lantern_malfunction'
   | 'distant_whisper'
+  | 'door_knock'
+  | 'window_rattle'
   | 'school_bell'
   | 'child_laughter'
-  | 'distant_dog';
+  | 'distant_dog'
+  | 'bamboo_sway_gust';
 
 export interface HorrorDirectorEvent {
   type: HorrorEventType;
@@ -39,10 +42,15 @@ const AMBIENT_WHISPERS: LocalizedText[] = [
  */
 export class HorrorDirector {
   private phantomMesh: THREE.Group | null = null;
+  private phantomMat: THREE.MeshBasicMaterial | null = null;
+  private phantomEyeMat: THREE.MeshBasicMaterial | null = null;
   private phantomTimer = 0;
+  private phantomDuration = 2.8;
   private shadowMesh: THREE.Mesh | null = null;
+  private shadowMat: THREE.MeshBasicMaterial | null = null;
   private shadowVelX = 0;
   private shadowTimer = 0;
+  private shadowDuration = 1.15;
 
   private cooldown = 11;
   private quietPhaseTimer = 0;
@@ -64,16 +72,18 @@ export class HorrorDirector {
     const darkMat = new THREE.MeshBasicMaterial({
       color: 0x05070a,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0,
       depthWrite: false,
     });
+    this.phantomMat = darkMat;
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.34, 2.35, 8), darkMat);
     body.position.y = 1.18;
     g.add(body);
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), darkMat);
     head.position.y = 2.48;
     g.add(head);
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xcbe4ff });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xcbe4ff, transparent: true, opacity: 0 });
+    this.phantomEyeMat = eyeMat;
     for (const ex of [-0.045, 0.045]) {
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 5, 5), eyeMat);
       eye.position.set(ex, 2.5, 0.14);
@@ -84,16 +94,15 @@ export class HorrorDirector {
     this.phantomMesh = g;
 
     // Fast crossing shadow strip behind the player
-    const shadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.1, 2.6),
-      new THREE.MeshBasicMaterial({
-        color: 0x030406,
-        transparent: true,
-        opacity: 0.65,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    );
+    const shadowMat = new THREE.MeshBasicMaterial({
+      color: 0x030406,
+      transparent: true,
+      opacity: 0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.shadowMat = shadowMat;
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 2.6), shadowMat);
     shadow.visible = false;
     scene.add(shadow);
     this.shadowMesh = shadow;
@@ -110,9 +119,12 @@ export class HorrorDirector {
       inSafeZone: boolean;
       enemyChasing: boolean;
       nightmareMode: boolean;
+      reducedHorrorIntensity?: boolean;
+      suppressDuringDialogue?: boolean;
+      isHiding?: boolean;
     },
   ): HorrorDirectorEvent | null {
-    // Animate active phantom silhouette (vanishes if player approaches!)
+    // Animate active phantom silhouette with organic fade-in / fade-out (dissolves if player approaches!)
     if (this.phantomMesh && this.phantomTimer > 0) {
       this.phantomTimer -= dt;
       const dist = Math.hypot(
@@ -122,15 +134,27 @@ export class HorrorDirector {
       if (this.phantomTimer <= 0 || dist < 6.5) {
         this.phantomMesh.visible = false;
         this.phantomTimer = 0;
+        if (this.phantomMat) this.phantomMat.opacity = 0;
+        if (this.phantomEyeMat) this.phantomEyeMat.opacity = 0;
+      } else {
+        const life = 1 - this.phantomTimer / this.phantomDuration;
+        const env = Math.sin(THREE.MathUtils.clamp(life, 0, 1) * Math.PI);
+        const distFade = THREE.MathUtils.clamp((dist - 6.5) / 3.5, 0, 1);
+        if (this.phantomMat) this.phantomMat.opacity = 0.72 * env * distFade;
+        if (this.phantomEyeMat) this.phantomEyeMat.opacity = 0.85 * env * distFade;
       }
     }
 
-    // Animate crossing background shadow
+    // Animate crossing background shadow with smooth entrance/exit fade
     if (this.shadowMesh && this.shadowTimer > 0) {
       this.shadowTimer -= dt;
       this.shadowMesh.position.x += this.shadowVelX * dt;
       if (this.shadowTimer <= 0) {
         this.shadowMesh.visible = false;
+        if (this.shadowMat) this.shadowMat.opacity = 0;
+      } else if (this.shadowMat) {
+        const life = 1 - this.shadowTimer / this.shadowDuration;
+        this.shadowMat.opacity = 0.62 * Math.sin(THREE.MathUtils.clamp(life, 0, 1) * Math.PI);
       }
     }
 
@@ -146,6 +170,8 @@ export class HorrorDirector {
           params.chapter !== 'prologue' &&
           !params.inSafeZone &&
           !params.enemyChasing &&
+          !params.isHiding &&
+          !params.suppressDuringDialogue &&
           this.echoStepTimer <= 0 &&
           Math.random() < (params.nightmareMode ? 0.35 : 0.2)
         ) {
@@ -160,8 +186,14 @@ export class HorrorDirector {
     }
     if (this.echoStepTimer > 0) this.echoStepTimer -= dt;
 
-    // Never stack horror director events during Prologue, Safe Zones, or Active Chases
-    if (params.chapter === 'prologue' || params.inSafeZone || params.enemyChasing) {
+    // Never stack horror director events during Prologue, Safe Zones, Active Chases, Hiding, or Blocking Story Dialogue
+    if (
+      params.chapter === 'prologue' ||
+      params.inSafeZone ||
+      params.enemyChasing ||
+      params.suppressDuringDialogue ||
+      params.isHiding
+    ) {
       return null;
     }
 
@@ -173,12 +205,13 @@ export class HorrorDirector {
     this.cooldown -= dt;
     if (this.cooldown > 0) return null;
 
-    // Reset cooldown & occasionally insert a deliberate eerie quiet period
+    // Reset cooldown & insert deliberate eerie quiet periods (longer when reducedHorrorIntensity is enabled)
     this.eventCounter++;
-    const baseCooldown = params.nightmareMode ? 12 : 18;
+    const intensityScale = params.reducedHorrorIntensity ? 1.7 : 1.0;
+    const baseCooldown = (params.nightmareMode ? 12 : 18) * intensityScale;
     this.cooldown = baseCooldown + Math.random() * 11;
     if (this.eventCounter % 3 === 0) {
-      this.quietPhaseTimer = 7.0;
+      this.quietPhaseTimer = params.reducedHorrorIntensity ? 10.0 : 7.0;
     }
 
     // Select chapter-appropriate event with randomized playthrough variation
@@ -270,6 +303,42 @@ export class HorrorDirector {
       };
     }
 
+    if (chosen === 'door_knock') {
+      return {
+        type: 'door_knock',
+        pan,
+        flashNote: {
+          bn: 'বন্ধ কাঠের দরজার ওপাশে কে যেন তিনবার মৃদু টোকা দিল...',
+          en: 'Three slow, deliberate knocks echo from behind a closed wooden door...',
+        },
+        fearDelta: params.reducedHorrorIntensity ? 4 : 8,
+      };
+    }
+
+    if (chosen === 'window_rattle') {
+      return {
+        type: 'window_rattle',
+        pan,
+        flashNote: {
+          bn: 'বাতাস না থাকলেও জানালার পাল্লাটা হঠাৎ কেঁপে উঠল...',
+          en: 'The wooden window shutters rattle sharply despite the still air...',
+        },
+        fearDelta: params.reducedHorrorIntensity ? 4 : 7,
+      };
+    }
+
+    if (chosen === 'bamboo_sway_gust') {
+      return {
+        type: 'bamboo_sway_gust',
+        pan,
+        flashNote: {
+          bn: 'অন্ধকার বাঁশঝাড়টা হঠাৎ বাতাস ছাড়াই কেঁপে উঠল...',
+          en: 'A single clump of bamboo shakes violently in the still night air...',
+        },
+        fearDelta: params.reducedHorrorIntensity ? 3 : 6,
+      };
+    }
+
     return {
       type: 'distant_dog',
       pan,
@@ -280,11 +349,11 @@ export class HorrorDirector {
   private getChapterPool(chapter: ChapterId, lanternOn: boolean): HorrorEventType[] {
     const base: HorrorEventType[] = ['shadow_cross', 'phantom_silhouette', 'distant_whisper', 'sudden_silence'];
     if (lanternOn) base.push('lantern_malfunction');
-    if (chapter === 'chapter1') return ['shadow_cross', 'distant_whisper', 'distant_dog', 'sudden_silence'];
-    if (chapter === 'chapter2') return [...base, 'distant_dog'];
-    if (chapter === 'chapter3') return ['phantom_silhouette', 'sudden_silence', 'distant_whisper', 'lantern_malfunction'];
-    if (chapter === 'chapter4') return [...base, 'school_bell', 'child_laughter', 'distant_dog'];
-    if (chapter === 'chapter5') return [...base, 'child_laughter'];
-    return [...base, 'phantom_silhouette'];
+    if (chapter === 'chapter1') return ['shadow_cross', 'distant_whisper', 'door_knock', 'window_rattle', 'distant_dog', 'sudden_silence'];
+    if (chapter === 'chapter2') return [...base, 'bamboo_sway_gust', 'distant_dog'];
+    if (chapter === 'chapter3') return ['phantom_silhouette', 'sudden_silence', 'distant_whisper', 'lantern_malfunction', 'bamboo_sway_gust'];
+    if (chapter === 'chapter4') return [...base, 'door_knock', 'window_rattle', 'school_bell', 'child_laughter', 'distant_dog'];
+    if (chapter === 'chapter5') return [...base, 'door_knock', 'window_rattle', 'child_laughter'];
+    return [...base, 'phantom_silhouette', 'bamboo_sway_gust'];
   }
 }

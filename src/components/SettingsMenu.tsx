@@ -1,15 +1,17 @@
 import React from 'react';
 import { t, UI_STRINGS } from '../game/i18n';
-import { GameSettings, GraphicsQuality } from '../game/types';
+import { DifficultyMode, GameSettings, GraphicsQuality, VoiceDiagnosticsSnapshot, VoiceFallbackMode } from '../game/types';
 
 interface SettingsMenuProps {
   settings: GameSettings;
+  voiceDiagnostics?: VoiceDiagnosticsSnapshot;
   onChange: (next: GameSettings) => void;
   onClose: () => void;
 }
 
 export const SettingsMenu: React.FC<SettingsMenuProps> = ({
   settings,
+  voiceDiagnostics,
   onChange,
   onClose,
 }) => {
@@ -23,7 +25,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
     <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#06090D]/86 pointer-events-auto">
       <div className="max-w-2xl w-full bg-[#0A0F15]/98 border border-white/15 p-6 sm:p-8 space-y-6 max-h-[88vh] overflow-y-auto">
         <div className="flex items-center justify-between border-b border-white/10 pb-3">
-          <h2 className={`text-xl text-[#F0EAE0] ${lang === 'bn' ? 'font-bengali font-semibold' : 'font-display tracking-wider'}`}>
+          <h2 className={`text-xl text-[#F0EAE0] ${lang === 'bn' ? 'font-bengali-serif font-semibold' : 'font-display tracking-wider'}`}>
             {t(UI_STRINGS.settings, lang)}
           </h2>
           <button
@@ -35,26 +37,57 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
-          {/* Display, Graphics & Subtitles */}
+          {/* Display, Graphics, Difficulty & Accessibility */}
           <div className="space-y-4">
             <h3 className={`text-xs text-[#FFB65C] tracking-wider ${lang === 'bn' ? 'font-bengali' : 'uppercase'}`}>
-              {lang === 'bn' ? 'গ্রাফিক্স ও সাবটাইটেল' : 'Display, Graphics & Subtitles'}
+              {lang === 'bn' ? 'গ্রাফিক্স, কঠিনতা ও সহজলভ্যতা' : 'Display, Difficulty & Accessibility'}
             </h3>
 
             <div className="space-y-1.5">
               <label className="text-xs text-[#A5B4C0]">
-                {lang === 'bn' ? 'গ্রাফিক্স মান' : 'Graphics Quality'}
+                {lang === 'bn' ? 'খেলার কঠিনতা' : 'Difficulty Mode'}
               </label>
-              <div className="grid grid-cols-4 gap-1.5">
-                {(['auto', 'low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['story', 'normal', 'nightmare'] as DifficultyMode[]).map((d) => (
+                  <button
+                    key={d}
+                    onClick={() => setField('difficulty', d)}
+                    className={`py-1.5 text-xs border transition-colors cursor-pointer ${
+                      settings.difficulty === d
+                        ? 'bg-[#FFB65C] text-[#080A0C] border-[#FFB65C] font-semibold'
+                        : 'bg-[#101822] text-[#B8C4CE] border-white/10 hover:border-white/30'
+                    } ${lang === 'bn' ? 'font-bengali' : ''}`}
+                  >
+                    {d === 'story'
+                      ? lang === 'bn'
+                        ? 'গল্প মোড'
+                        : 'Story'
+                      : d === 'normal'
+                        ? lang === 'bn'
+                          ? 'স্বাভাবিক'
+                          : 'Normal'
+                        : lang === 'bn'
+                          ? 'নাইটমেয়ার'
+                          : 'Nightmare'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs text-[#A5B4C0]">
+                {lang === 'bn' ? 'গ্রাফিক্স মান (৪ স্তর)' : 'Graphics Quality (4 Tiers)'}
+              </label>
+              <div className="grid grid-cols-5 gap-1">
+                {(['auto', 'low', 'medium', 'high', 'cinematic'] as GraphicsQuality[]).map((q) => (
                   <button
                     key={q}
                     onClick={() => setField('graphics', q)}
-                    className={`py-1.5 text-xs border transition-colors cursor-pointer ${
+                    className={`py-1.5 px-1 text-[11px] border transition-colors cursor-pointer ${
                       settings.graphics === q
                         ? 'bg-[#FFB65C] text-[#080A0C] border-[#FFB65C] font-semibold'
                         : 'bg-[#101822] text-[#B8C4CE] border-white/10 hover:border-white/30'
-                    }`}
+                    } ${lang === 'bn' ? 'font-bengali' : ''}`}
                   >
                     {q === 'auto'
                       ? lang === 'bn'
@@ -67,10 +100,14 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
                         : q === 'medium'
                           ? lang === 'bn'
                             ? 'মিডিয়াম'
-                            : 'Medium'
-                          : lang === 'bn'
-                            ? 'হাই'
-                            : 'High'}
+                            : 'Med'
+                          : q === 'high'
+                            ? lang === 'bn'
+                              ? 'হাই'
+                              : 'High'
+                            : lang === 'bn'
+                              ? 'সিনেমা'
+                              : 'Cinema'}
                   </button>
                 ))}
               </div>
@@ -105,6 +142,21 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
               label={lang === 'bn' ? 'ফ্ল্যাশিং কমানো (বজ্রপাত)' : 'Reduced Flashing Effects'}
               checked={settings.reducedFlashing}
               onToggle={() => setField('reducedFlashing', !settings.reducedFlashing)}
+            />
+            <ToggleRow
+              label={lang === 'bn' ? 'তীব্র শব্দ কমানো' : 'Reduced Loud Sounds'}
+              checked={settings.reducedLoudSounds}
+              onToggle={() => setField('reducedLoudSounds', !settings.reducedLoudSounds)}
+            />
+            <ToggleRow
+              label={lang === 'bn' ? 'ভৌতিক তীব্রতা কমানো' : 'Reduced Horror Intensity'}
+              checked={settings.reducedHorrorIntensity}
+              onToggle={() => setField('reducedHorrorIntensity', !settings.reducedHorrorIntensity)}
+            />
+            <ToggleRow
+              label={lang === 'bn' ? 'ইঙ্গিত ও সহায়তা বাটন' : 'Guidance & Hints'}
+              checked={settings.guidanceEnabled}
+              onToggle={() => setField('guidanceEnabled', !settings.guidanceEnabled)}
             />
 
             <div className="pt-2 border-t border-white/10 space-y-3">
@@ -247,6 +299,61 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
                   English
                 </button>
               </div>
+            </div>
+
+            <div className="space-y-1.5 pt-1">
+              <label className="text-xs text-[#A5B4C0]">
+                {lang === 'bn' ? 'বাংলা ভয়েস ফলব্যাক মোড' : 'Bengali Voice Playback Mode'}
+              </label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['auto', 'mp3_only', 'subtitles_only'] as VoiceFallbackMode[]).map((mode) => (
+                  <button
+                    key={mode}
+                    onClick={() => setField('voiceFallbackMode', mode)}
+                    className={`py-1.5 px-1 text-[11px] border cursor-pointer transition-colors ${
+                      settings.voiceFallbackMode === mode
+                        ? 'bg-[#FFB65C] text-[#080A0C] border-[#FFB65C] font-semibold'
+                        : 'bg-[#101822] text-[#B8C4CE] border-white/10 hover:border-white/30'
+                    } ${lang === 'bn' ? 'font-bengali' : ''}`}
+                  >
+                    {mode === 'auto'
+                      ? lang === 'bn'
+                        ? 'অটো ফলব্যাক'
+                        : 'Auto Fallback'
+                      : mode === 'mp3_only'
+                        ? lang === 'bn'
+                          ? 'শুধু রেকর্ডকৃত'
+                          : 'Recorded Only'
+                        : lang === 'bn'
+                          ? 'শুধু সাবটাইটেল'
+                          : 'Subtitles Only'}
+                  </button>
+                ))}
+              </div>
+              {voiceDiagnostics && (
+                <div className="mt-1.5 p-2.5 bg-[#0D141D] border border-white/10 text-[11px] space-y-1 text-[#9CB0C0]">
+                  <div className="flex items-center justify-between">
+                    <span className={lang === 'bn' ? 'font-bengali' : ''}>
+                      {lang === 'bn' ? 'রেকর্ডকৃত বাংলা ভয়েস (MP3)' : 'Recorded Bengali MP3s'}
+                    </span>
+                    <span className="font-mono-num text-[#FFB65C]">
+                      {voiceDiagnostics.generatedMp3Count}/{voiceDiagnostics.totalLines}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={lang === 'bn' ? 'font-bengali' : ''}>
+                      {lang === 'bn' ? 'ডিভাইস বাংলা ভয়েস ফলব্যাক' : 'Device Bengali Speech'}
+                    </span>
+                    <span className={voiceDiagnostics.bengaliSpeechVoiceAvailable ? 'text-emerald-400 truncate' : 'text-[#8899A6]'}>
+                      {voiceDiagnostics.bengaliSpeechVoiceAvailable
+                        ? voiceDiagnostics.bengaliSpeechVoiceName
+                        : lang === 'bn'
+                          ? 'পাওয়া যায়নি (সাবটাইটেল সক্রিয়)'
+                          : 'Unavailable (Subtitles active)'}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="pt-2 border-t border-white/10 space-y-3">

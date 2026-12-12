@@ -193,6 +193,7 @@ export function buildGeminiStylePrompt(params: {
   imitating?: 'arif' | 'maya' | 'dadi' | 'boatman' | 'self';
   emotion: VoiceEmotion;
   nishiStyle?: NishiPerformanceStyle;
+  isInnerThought?: boolean;
 }): string {
   const baseProfile =
     params.speaker === 'nishi' && params.imitating && params.imitating !== 'self'
@@ -201,8 +202,11 @@ export function buildGeminiStylePrompt(params: {
 
   const emotionDesc = EMOTION_STYLE_MAP[params.emotion];
   const nishiDesc = params.nishiStyle ? `; supernatural imitation nuance: ${NISHI_STYLE_DESCRIPTIONS[params.nishiStyle]}` : '';
+  const innerThoughtDesc = params.isInnerThought
+    ? '; delivery: quiet, intimate, reflective inner monologue spoken close to the mind in hushed natural Bangladeshi Bengali, subdued breath, deeply personal, never loud or theatrical'
+    : '';
 
-  return `${baseProfile.basePersonaStyle}; emotion: ${emotionDesc}${nishiDesc}. Clean studio voice recording, speak exact Bangladeshi Bengali naturally with no background sound.`;
+  return `${baseProfile.basePersonaStyle}; emotion: ${emotionDesc}${innerThoughtDesc}${nishiDesc}. Clean studio voice recording, speak exact Bangladeshi Bengali naturally with no background sound.`;
 }
 
 /**
@@ -213,8 +217,12 @@ export function inferHorrorPreset(params: {
   chapter: string;
   scene: string;
   isWhisper?: boolean;
+  isInnerThought?: boolean;
 }): HorrorEffectPreset {
-  const { speaker, chapter, scene, isWhisper } = params;
+  const { speaker, chapter, scene, isWhisper, isInnerThought } = params;
+  if (speaker === 'arif' && isInnerThought) {
+    return 'inner_monologue';
+  }
   if (speaker === 'nishi') {
     if (chapter === 'chapter6' || scene.includes('final')) return 'final_encounter';
     if (chapter === 'chapter1' && scene.includes('door')) return 'behind_wall';

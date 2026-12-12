@@ -3,6 +3,28 @@ import { AssetManager } from './AssetManager';
 import { createHurricaneLantern, LanternRig } from './ProceduralModels';
 import { ProceduralTextureSet } from './ProceduralTextures';
 
+import type { ArifOutfitId } from '../game/types';
+
+export interface UmbrellaRig {
+  group: THREE.Group;
+  canopyPivot: THREE.Group;
+  runner: THREE.Mesh;
+  canopyMesh: THREE.Mesh;
+  ribs: THREE.Mesh[];
+  dripLines: THREE.LineSegments;
+  dripPositions: Float32Array;
+  dripPhases: Float32Array;
+  openProgress: number;
+  setOpenAmount: (t: number, rainIntensity: number, dt: number) => void;
+}
+
+export interface ArifWardrobeController {
+  currentOutfit: ArifOutfitId;
+  wetness: number;
+  dirtWear: number;
+  applyAppearance: (outfit: ArifOutfitId, wetness: number, dirtWear: number) => void;
+}
+
 export interface ArifRig {
   root: THREE.Group;
   bodyPivot: THREE.Group;
@@ -16,7 +38,13 @@ export interface ArifRig {
   rightLeg: THREE.Group;
   leftShin: THREE.Group;
   rightShin: THREE.Group;
+  leftHandSocket: THREE.Group;
+  setLeftHandGrip: (gripAmount: number) => void;
   lanternRig: LanternRig;
+  umbrellaRig: UmbrellaRig;
+  backpackGroup: THREE.Group;
+  wardrobe: ArifWardrobeController;
+  setBackpackWorn: (worn: boolean) => void;
   shadowPlane: THREE.Mesh;
   // Optional GLB skeletal animation bindings when an external rigged arif.glb is imported
   mixer?: THREE.AnimationMixer | null;
@@ -141,9 +169,10 @@ function buildSculptedHead(
   nose.rotation.x = 0.18;
   head.add(nose);
 
-  // Subtle brow ridge & sculpted eyes (sclera + dark iris)
+  // Subtle brow ridge, sculpted eyes (sclera + dark iris), and articulated eyelids for blinking
   const scleraMat = new THREE.MeshStandardMaterial({ color: 0xd6d2ca, roughness: 0.25 });
   const irisMat = new THREE.MeshStandardMaterial({ color: options.eyeColor ?? 0x161210, roughness: 0.15 });
+  const eyelids: THREE.Mesh[] = [];
   for (const side of [-1, 1]) {
     const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), scleraMat);
     sclera.scale.set(1.15, 0.72, 0.65);
@@ -153,6 +182,13 @@ function buildSculptedHead(
     const iris = new THREE.Mesh(new THREE.SphereGeometry(0.008, 7, 6), irisMat);
     iris.position.set(side * 0.04, 0.205, 0.111);
     head.add(iris);
+
+    const eyelid = new THREE.Mesh(new THREE.SphereGeometry(0.0155, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), skinMat);
+    eyelid.scale.set(1.18, 0.78, 0.72);
+    eyelid.position.set(side * 0.04, 0.206, 0.104);
+    eyelid.rotation.x = -0.78; // Open by default; rotates toward +0.18 when blinking
+    head.add(eyelid);
+    eyelids.push(eyelid);
 
     const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.0055, 0.026, 4, 6), hairMat);
     brow.rotation.z = Math.PI / 2 + side * -0.09;
@@ -166,12 +202,15 @@ function buildSculptedHead(
     head.add(ear);
   }
 
-  // Subtle mouth shadow crease
-  const lipMat = new THREE.MeshStandardMaterial({ color: 0x744c3c, roughness: 0.75 });
+  // Subtle mouth shadow crease (scales vertically with real-time spoken voice amplitude — stays closed during inner thoughts)
+  const lipMat = new THREE.MeshStandardMaterial({ color: 0x5c362a, roughness: 0.75 });
   const mouth = new THREE.Mesh(new THREE.CapsuleGeometry(0.0045, 0.032, 4, 6), lipMat);
   mouth.rotation.z = Math.PI / 2;
   mouth.position.set(0, 0.132, 0.104);
   head.add(mouth);
+
+  head.userData.eyelids = eyelids;
+  head.userData.mouth = mouth;
 
   if (options.hasBeard) {
     const bMat = options.beardMat ?? hairMat;
@@ -273,13 +312,15 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
   pelvis.receiveShadow = true;
   bodyPivot.add(pelvis);
 
+  const beltGroup = new THREE.Group();
   const belt = new THREE.Mesh(createContouredLathe([[0.174, 0], [0.174, 0.042]], 12, 1.09, 0.78), strapMat);
   belt.position.y = 0.96;
-  bodyPivot.add(belt);
+  beltGroup.add(belt);
 
   const beltBuckle = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.046, 0.022), buckleMat);
   beltBuckle.position.set(0, 0.98, 0.138);
-  bodyPivot.add(beltBuckle);
+  beltGroup.add(beltBuckle);
+  bodyPivot.add(beltGroup);
 
   // Sculpted Torso (natural ribcage, chest depth, shoulder deltoids, open shirt collar)
   const torso = new THREE.Group();
@@ -329,10 +370,13 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
   collar.position.set(0, 0.555, -0.005);
   torso.add(collar);
 
-  // Detailed Canvas Travel Backpack (rounded sculpted hull, top flap, side pouches, brass buckles, contoured straps)
+  // Detailed Canvas Travel Backpack + shoulder straps grouped for realistic detachable worn/placed behaviour
+  const backpackRoot = new THREE.Group();
+  torso.add(backpackRoot);
+
   const packGroup = new THREE.Group();
   packGroup.position.set(0, 0.28, -0.18);
-  torso.add(packGroup);
+  backpackRoot.add(packGroup);
 
   const packBodyGeo = createContouredLathe(
     [
@@ -378,7 +422,7 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
       new THREE.Vector3(sx, 0.08, -0.12),
     ]);
     const strap = new THREE.Mesh(new THREE.TubeGeometry(strapCurve, 14, 0.018, 6, false), strapMat);
-    torso.add(strap);
+    backpackRoot.add(strap);
   }
 
   // Sculpted Head + Layered Tousled Hair Volume
@@ -406,7 +450,15 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
   }
 
   // Articulated Arms (Upper Arm + Rolled Sleeve Cuff + Elbow Joint + Forearm + Sculpted Hand with Fingers)
-  const makeArticulatedArm = (side: -1 | 1): { arm: THREE.Group; forearm: THREE.Group } => {
+  const makeArticulatedArm = (
+    side: -1 | 1,
+  ): {
+    arm: THREE.Group;
+    forearm: THREE.Group;
+    handSocket: THREE.Group;
+    fingerMeshes: THREE.Mesh[];
+    thumb: THREE.Mesh;
+  } => {
     const arm = new THREE.Group();
     arm.position.set(side * 0.235, 0.48, 0);
 
@@ -452,7 +504,7 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
     lower.castShadow = true;
     forearm.add(lower);
 
-    // Sculpted palm + articulated thumb & curled fingers
+    // Sculpted palm + articulated thumb & curlable fingers + exact palm grip socket
     const palm = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), skinMat);
     palm.scale.set(0.75, 1.15, 0.95);
     palm.position.set(0, -0.285, 0.008);
@@ -463,20 +515,34 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
     thumb.rotation.x = -0.6;
     forearm.add(thumb);
 
+    const fingerMeshes: THREE.Mesh[] = [];
     for (let f = -1; f <= 1; f++) {
       const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.0075, 0.04, 4, 5), skinMat);
-      finger.position.set(f * 0.016, -0.33, 0.016);
+      finger.position.set(f * 0.016, -0.326, 0.016);
       finger.rotation.x = 0.25;
       forearm.add(finger);
+      fingerMeshes.push(finger);
     }
 
-    return { arm, forearm };
+    // Exact palm grip socket for hand-held props (umbrella handle in left hand)
+    const handSocket = new THREE.Group();
+    handSocket.position.set(0, -0.285, 0.016);
+    forearm.add(handSocket);
+
+    return { arm, forearm, handSocket, fingerMeshes, thumb };
   };
 
   const leftArmParts = makeArticulatedArm(-1);
   const rightArmParts = makeArticulatedArm(1);
   torso.add(leftArmParts.arm);
   torso.add(rightArmParts.arm);
+
+  // Articulated Bengali Monsoon Umbrella attached cleanly to Arif's exact left-hand palm socket (right hand stays free for lantern)
+  const umbrellaRig = createArticulatedUmbrella(textures);
+  umbrellaRig.group.position.set(0, 0, 0);
+  umbrellaRig.group.visible = false;
+  umbrellaRig.group.userData.keepWithGLB = true;
+  leftArmParts.handSocket.add(umbrellaRig.group);
 
   // Hurricane lantern attached cleanly to Arif's articulated right hand
   const lanternRig = createHurricaneLantern(true, textures);
@@ -563,6 +629,126 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
   bodyPivot.add(leftLegParts.leg);
   bodyPivot.add(rightLegParts.leg);
 
+  // Parametric Context-Aware Wardrobe Controller (keeps Arif's face, hairstyle, skin & proportions 100% consistent)
+  const OUTFIT_PALETTES: Record<
+    ArifOutfitId,
+    {
+      shirt: number;
+      trim: number;
+      trouser: number;
+      shoe: number;
+      shirtRough: number;
+      trouserRough: number;
+      showCollar: boolean;
+      showBelt: boolean;
+      barefoot: boolean;
+    }
+  > = {
+    arrival: {
+      shirt: 0x415666, // muted slate-blue Dhaka travel button-down shirt
+      trim: 0x2d3d4a,
+      trouser: 0x352c24,
+      shoe: 0x1b1512,
+      shirtRough: 0.66,
+      trouserRough: 0.74,
+      showCollar: true,
+      showBelt: true,
+      barefoot: false,
+    },
+    indoor: {
+      shirt: 0x7c7465, // comfortable soft home cotton T-shirt / casual shirt
+      trim: 0x625a4e,
+      trouser: 0x363b42,
+      shoe: 0x2a241f,
+      shirtRough: 0.82,
+      trouserRough: 0.84,
+      showCollar: false,
+      showBelt: false,
+      barefoot: true,
+    },
+    sleeping: {
+      shirt: 0x9aa4ae, // simple soft cotton nightwear kurta/tee
+      trim: 0x7f8a94,
+      trouser: 0x2b3644, // comfortable dark cotton pyjama/lounge trouser
+      shoe: 0xb0805c,
+      shirtRough: 0.88,
+      trouserRough: 0.88,
+      showCollar: false,
+      showBelt: false,
+      barefoot: true,
+    },
+    morning: {
+      shirt: 0x95a18c, // fresh light sage casual morning shirt
+      trim: 0x76836e,
+      trouser: 0x3a322a,
+      shoe: 0x241d18,
+      shirtRough: 0.72,
+      trouserRough: 0.76,
+      showCollar: true,
+      showBelt: true,
+      barefoot: false,
+    },
+    exploration: {
+      shirt: 0x33432c, // practical dark olive-green rural exploration shirt
+      trim: 0x24301f,
+      trouser: 0x32261d,
+      shoe: 0x1a1512,
+      shirtRough: 0.62,
+      trouserRough: 0.72,
+      showCollar: true,
+      showBelt: true,
+      barefoot: false,
+    },
+  };
+
+  const mudTint = new THREE.Color(0x2a2016);
+  const tmpShirt = new THREE.Color();
+  const tmpTrim = new THREE.Color();
+  const tmpTrouser = new THREE.Color();
+  const tmpShoe = new THREE.Color();
+
+  const wardrobe: ArifWardrobeController = {
+    currentOutfit: 'arrival',
+    wetness: 0,
+    dirtWear: 0,
+    applyAppearance(outfit: ArifOutfitId, wetness: number, dirtWear: number) {
+      const w = THREE.MathUtils.clamp(wetness, 0, 1);
+      const d = THREE.MathUtils.clamp(dirtWear, 0, 1);
+      wardrobe.currentOutfit = outfit;
+      wardrobe.wetness = w;
+      wardrobe.dirtWear = d;
+
+      const p = OUTFIT_PALETTES[outfit] ?? OUTFIT_PALETTES.exploration;
+      // Wet cloth becomes visibly darker and slightly more specular; dirt adds earthy mud dulling
+      const wetDarken = 1 - w * 0.34;
+      tmpShirt.setHex(p.shirt).multiplyScalar(wetDarken).lerp(mudTint, d * 0.24);
+      tmpTrim.setHex(p.trim).multiplyScalar(wetDarken).lerp(mudTint, d * 0.22);
+      tmpTrouser.setHex(p.trouser).multiplyScalar(1 - w * 0.3).lerp(mudTint, d * 0.42);
+      tmpShoe.setHex(p.barefoot ? 0xa97a58 : p.shoe).lerp(mudTint, d * (p.barefoot ? 0.12 : 0.45));
+
+      shirtMat.color.copy(tmpShirt);
+      shirtMat.roughness = THREE.MathUtils.clamp(p.shirtRough - w * 0.34 + d * 0.14, 0.24, 0.94);
+      shirtMat.metalness = 0.04 + w * 0.12;
+
+      shirtTrimMat.color.copy(tmpTrim);
+      shirtTrimMat.roughness = THREE.MathUtils.clamp(p.shirtRough + 0.06 - w * 0.28, 0.28, 0.95);
+
+      trouserMat.color.copy(tmpTrouser);
+      trouserMat.roughness = THREE.MathUtils.clamp(p.trouserRough - w * 0.32 + d * 0.18, 0.26, 0.95);
+      trouserMat.metalness = 0.03 + w * 0.1;
+
+      shoeMat.color.copy(tmpShoe);
+      shoeMat.roughness = p.barefoot ? 0.62 : THREE.MathUtils.clamp(0.48 - w * 0.2 + d * 0.25, 0.22, 0.92);
+      soleMat.color.setHex(p.barefoot ? 0x996d4d : 0x2b241d);
+
+      collar.visible = p.showCollar;
+      placket.visible = p.showCollar;
+      pocket.visible = p.showCollar;
+      beltGroup.visible = p.showBelt;
+    },
+  };
+  wardrobe.applyAppearance('arrival', 0.08, 0.04);
+
   const rig: ArifRig = {
     root,
     bodyPivot,
@@ -576,7 +762,25 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
     rightLeg: rightLegParts.leg,
     leftShin: leftLegParts.shin,
     rightShin: rightLegParts.shin,
+    leftHandSocket: leftArmParts.handSocket,
+    setLeftHandGrip(gripAmount: number) {
+      const g = THREE.MathUtils.clamp(gripAmount, 0, 1);
+      for (let i = 0; i < leftArmParts.fingerMeshes.length; i++) {
+        const fm = leftArmParts.fingerMeshes[i];
+        fm.rotation.x = 0.25 + g * 1.18;
+        fm.position.y = -0.326 + g * 0.024;
+        fm.position.z = 0.016 + g * 0.012;
+      }
+      leftArmParts.thumb.rotation.x = -0.6 - g * 0.42;
+      leftArmParts.thumb.rotation.z = g * 0.35;
+    },
     lanternRig,
+    umbrellaRig,
+    backpackGroup: backpackRoot,
+    wardrobe,
+    setBackpackWorn(worn: boolean) {
+      backpackRoot.visible = worn;
+    },
     shadowPlane,
     mixer: null,
     actions: {},
@@ -592,6 +796,284 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
   });
 
   return rig;
+}
+
+/**
+ * Articulated traditional dark Bangladeshi monsoon umbrella:
+ * Curved wooden handle, slender shaft, brass runner, 8-rib folding canopy dome,
+ * and lightweight edge water-runoff drip streaks when open in rain.
+ */
+function createArticulatedUmbrella(textures: ProceduralTextureSet): UmbrellaRig {
+  const group = new THREE.Group();
+
+  const handleMat = new THREE.MeshStandardMaterial({ color: 0x3b2414, roughness: 0.56, metalness: 0.08 });
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.34, metalness: 0.8 });
+  const canopyMat = new THREE.MeshStandardMaterial({
+    color: 0x161d24,
+    normalMap: textures.clothNormal,
+    normalScale: new THREE.Vector2(0.32, 0.32),
+    roughness: 0.32, // wet waterproof cloth canopy sheen
+    metalness: 0.14,
+    side: THREE.DoubleSide,
+  });
+
+  // Curved wooden J-handle whose vertical grip section sits centered at local (0, 0, 0) inside Arif's palm
+  const handleCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.055, 0),
+    new THREE.Vector3(0, -0.055, 0),
+    new THREE.Vector3(0, -0.095, -0.038),
+    new THREE.Vector3(0, -0.068, -0.072),
+  ]);
+  const handle = new THREE.Mesh(new THREE.TubeGeometry(handleCurve, 12, 0.0135, 7, false), handleMat);
+  group.add(handle);
+
+  // Main slender metal shaft extending 0.98m upward from palm so canopy clears Arif's hair by ~35cm
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.009, 0.96, 8), metalMat);
+  shaft.position.y = 0.52;
+  shaft.castShadow = true;
+  group.add(shaft);
+
+  // Sliding brass runner collar
+  const runner = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.017, 0.017, 0.044, 8),
+    new THREE.MeshStandardMaterial({ color: 0xa28852, roughness: 0.34, metalness: 0.84 }),
+  );
+  runner.position.y = 0.62;
+  group.add(runner);
+
+  // Collapsible canopy dome + 8 underside structural ribs (exact sphere geometry math prevents any clipping!)
+  const canopyPivot = new THREE.Group();
+  canopyPivot.position.y = 0.98;
+  group.add(canopyPivot);
+
+  const domeRadius = 0.66;
+  const phiLength = Math.PI * 0.33; // ~59.4° => rim radius ~0.568m, dome drop ~0.325m
+  const canopyGeo = new THREE.SphereGeometry(domeRadius, 18, 9, 0, Math.PI * 2, 0, phiLength);
+  const canopyMesh = new THREE.Mesh(canopyGeo, canopyMat);
+  // Shift down by exact domeRadius so the apex sits right at canopyPivot (y = 0) and rim sits at y = -0.325
+  canopyMesh.position.y = -domeRadius;
+  canopyMesh.castShadow = true;
+  canopyMesh.receiveShadow = true;
+  canopyPivot.add(canopyMesh);
+
+  const ribs: THREE.Mesh[] = [];
+  const rimR = Math.sin(phiLength) * domeRadius * 0.97;
+  const rimDrop = (1 - Math.cos(phiLength)) * domeRadius * 0.97;
+  const ribLen = Math.hypot(rimR, rimDrop);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, ribLen, 5), metalMat);
+    const midX = Math.cos(a) * rimR * 0.5;
+    const midZ = Math.sin(a) * rimR * 0.5;
+    const midY = -rimDrop * 0.5 - 0.012;
+    rib.position.set(midX, midY, midZ);
+    // Align cylinder Y axis cleanly from apex (0, -0.01, 0) to rim point
+    const dir = new THREE.Vector3(Math.cos(a) * rimR, -rimDrop, Math.sin(a) * rimR).normalize();
+    rib.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    canopyPivot.add(rib);
+    ribs.push(rib);
+  }
+
+  // Metal finial tip above canopy apex
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.011, 0.065, 6), metalMat);
+  tip.position.y = 0.032;
+  canopyPivot.add(tip);
+
+  // Lightweight canopy rim water runoff drips + subtle top-of-canopy rain impact ripples
+  const dripCount = 14;
+  const dripPositions = new Float32Array(dripCount * 6);
+  const dripPhases = new Float32Array(dripCount);
+  for (let i = 0; i < dripCount; i++) {
+    dripPhases[i] = Math.random();
+  }
+  const dripGeo = new THREE.BufferGeometry();
+  dripGeo.setAttribute('position', new THREE.BufferAttribute(dripPositions, 3));
+  const dripMat = new THREE.LineBasicMaterial({
+    color: 0xa6c4de,
+    transparent: true,
+    opacity: 0.44,
+    depthWrite: false,
+  });
+  const dripLines = new THREE.LineSegments(dripGeo, dripMat);
+  dripLines.frustumCulled = false;
+  canopyPivot.add(dripLines);
+
+  // Subtle top-of-canopy raindrop impact rings (4 tiny pooled rings on the upper dome)
+  const topImpactGroup = new THREE.Group();
+  const topImpacts: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number; angle: number; rad: number }> = [];
+  const impactGeo = new THREE.RingGeometry(0.025, 0.042, 10);
+  impactGeo.rotateX(-Math.PI / 2);
+  for (let i = 0; i < 4; i++) {
+    const imat = new THREE.MeshBasicMaterial({
+      color: 0xc2d8eb,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const imesh = new THREE.Mesh(impactGeo, imat);
+    topImpactGroup.add(imesh);
+    topImpacts.push({
+      mesh: imesh,
+      mat: imat,
+      phase: i * 0.25,
+      angle: i * 1.6,
+      rad: 0.14 + (i % 3) * 0.12,
+    });
+  }
+  canopyPivot.add(topImpactGroup);
+
+  const rig: UmbrellaRig = {
+    group,
+    canopyPivot,
+    runner,
+    canopyMesh,
+    ribs,
+    dripLines,
+    dripPositions,
+    dripPhases,
+    openProgress: 0,
+    setOpenAmount(t: number, rainIntensity: number, dt: number) {
+      const clamped = THREE.MathUtils.clamp(t, 0, 1);
+      rig.openProgress = clamped;
+      group.visible = clamped > 0.015;
+      const radial = 0.12 + clamped * 0.88;
+      const vertical = 1.42 - clamped * 0.42;
+      canopyPivot.scale.set(radial, vertical, radial);
+      runner.position.y = 0.38 + clamped * 0.4;
+      canopyMat.roughness = 0.44 - Math.min(1, rainIntensity) * 0.2;
+
+      const showDrips = clamped > 0.78 && rainIntensity > 0.08;
+      dripLines.visible = showDrips;
+      topImpactGroup.visible = showDrips;
+      if (showDrips) {
+        const posAttr = dripLines.geometry.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < dripCount; i++) {
+          dripPhases[i] = (dripPhases[i] + dt * (1.25 + rainIntensity * 1.45)) % 1;
+          const p = dripPhases[i];
+          const ang = (i / dripCount) * Math.PI * 2 + 0.18;
+          const r = rimR + p * 0.045;
+          const x = Math.cos(ang) * r;
+          const z = Math.sin(ang) * r;
+          const yTop = -rimDrop - p * 0.72;
+          const idx = i * 6;
+          dripPositions[idx] = x;
+          dripPositions[idx + 1] = yTop;
+          dripPositions[idx + 2] = z;
+          dripPositions[idx + 3] = x;
+          dripPositions[idx + 4] = yTop - 0.11;
+          dripPositions[idx + 5] = z;
+        }
+        posAttr.needsUpdate = true;
+
+        for (let i = 0; i < topImpacts.length; i++) {
+          const imp = topImpacts[i];
+          imp.phase += dt * (2.2 + rainIntensity * 1.8);
+          if (imp.phase >= 1) {
+            imp.phase -= 1;
+            imp.angle = Math.random() * Math.PI * 2;
+            imp.rad = 0.1 + Math.random() * 0.34;
+          }
+          const ySurf = -domeRadius + Math.sqrt(Math.max(0.01, domeRadius * domeRadius - imp.rad * imp.rad)) + 0.015;
+          imp.mesh.position.set(Math.cos(imp.angle) * imp.rad, ySurf, Math.sin(imp.angle) * imp.rad);
+          const sc = 0.45 + imp.phase * 1.45;
+          imp.mesh.scale.set(sc, 1, sc);
+          imp.mat.opacity = (1 - imp.phase) * 0.38 * Math.min(1, rainIntensity * 1.2);
+        }
+      }
+    },
+  };
+
+  return rig;
+}
+
+/**
+ * Standalone world Canvas Travel Backpack prop (visually identical to Arif's worn pack)
+ * for resting beside Arif inside the boat or beside the bed in Dadi's house.
+ */
+export function createStandaloneBackpack(textures: ProceduralTextureSet): THREE.Group {
+  const group = new THREE.Group();
+  const bagMat = new THREE.MeshStandardMaterial({
+    color: 0x4b3422,
+    normalMap: textures.clothNormal,
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    roughness: 0.76,
+  });
+  const strapMat = new THREE.MeshStandardMaterial({ color: 0x221810, roughness: 0.84 });
+  const buckleMat = new THREE.MeshStandardMaterial({ color: 0x8c7344, roughness: 0.35, metalness: 0.8 });
+
+  const bodyGeo = createContouredLathe(
+    [
+      [0.12, 0.0],
+      [0.18, 0.04],
+      [0.185, 0.28],
+      [0.165, 0.4],
+      [0.11, 0.44],
+    ],
+    12,
+    1.05,
+    0.6,
+  );
+  const body = new THREE.Mesh(bodyGeo, bagMat);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
+
+  const flap = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.11, 0.19), strapMat);
+  flap.position.set(0, 0.395, 0.01);
+  flap.rotation.x = -0.12;
+  group.add(flap);
+
+  const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.15, 0.075), bagMat);
+  pouch.position.set(0, 0.16, 0.105);
+  group.add(pouch);
+
+  for (const bx of [-0.075, 0.075]) {
+    const bStrap = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.28, 0.016), strapMat);
+    bStrap.position.set(bx, 0.26, 0.112);
+    group.add(bStrap);
+    const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.032, 0.024), buckleMat);
+    buckle.position.set(bx, 0.31, 0.118);
+    group.add(buckle);
+  }
+  return group;
+}
+
+/**
+ * Closed folded monsoon umbrella resting in a rustic clay corner stand near the house entrance.
+ */
+export function createClosedUmbrellaStand(textures: ProceduralTextureSet): THREE.Group {
+  const group = new THREE.Group();
+  const clayMat = new THREE.MeshStandardMaterial({ color: 0x6f432b, roughness: 0.88 });
+  const pot = new THREE.Mesh(
+    createContouredLathe([[0.12, 0], [0.16, 0.14], [0.15, 0.38], [0.13, 0.48], [0.145, 0.52]], 12),
+    clayMat,
+  );
+  pot.castShadow = true;
+  group.add(pot);
+
+  const closedUmbrella = new THREE.Group();
+  closedUmbrella.position.set(0.02, 0.12, 0);
+  closedUmbrella.rotation.z = -0.12;
+  const wrapMat = new THREE.MeshStandardMaterial({
+    color: 0x181f26,
+    normalMap: textures.clothNormal,
+    roughness: 0.56,
+  });
+  const handleMat = new THREE.MeshStandardMaterial({ color: 0x3b2414, roughness: 0.55 });
+  const wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.044, 0.72, 10), wrapMat);
+  wrap.position.y = 0.36;
+  wrap.castShadow = true;
+  closedUmbrella.add(wrap);
+  const jCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.72, 0),
+    new THREE.Vector3(0, 0.84, 0),
+    new THREE.Vector3(0.04, 0.87, 0),
+    new THREE.Vector3(0.07, 0.83, 0),
+  ]);
+  closedUmbrella.add(new THREE.Mesh(new THREE.TubeGeometry(jCurve, 8, 0.012, 6, false), handleMat));
+  group.add(closedUmbrella);
+  group.userData.umbrellaMesh = closedUmbrella;
+  return group;
 }
 
 /**
@@ -756,10 +1238,14 @@ export function createBoatmanCharacter(textures: ProceduralTextureSet): THREE.Gr
     return arm;
   };
 
-  torso.add(makeBoatmanArm(-1, true));
-  torso.add(makeBoatmanArm(1, false));
+  const leftArmParts = makeBoatmanArm(-1, true);
+  const rightArmParts = makeBoatmanArm(1, false);
+  const leftArm = leftArmParts;
+  const rightArm = rightArmParts;
+  torso.add(leftArm);
+  torso.add(rightArm);
 
-  // Long segmented bamboo punting pole resting beside left hand
+  // Long segmented bamboo punting pole (visible when standing at the ghat)
   const pole = new THREE.Mesh(
     new THREE.CylinderGeometry(0.026, 0.034, 3.65, 8),
     new THREE.MeshStandardMaterial({
@@ -772,6 +1258,73 @@ export function createBoatmanCharacter(textures: ProceduralTextureSet): THREE.Gr
   pole.rotation.z = 0.1;
   pole.castShadow = true;
   group.add(pole);
+
+  // Traditional Bangladeshi wooden oar (বৈঠা) held cleanly in both hands while seated & rowing
+  const oarGroup = new THREE.Group();
+  oarGroup.position.set(0.24, 0.88, 0.28);
+  const oarWoodMat = new THREE.MeshStandardMaterial({
+    map: textures.woodPlank,
+    normalMap: textures.woodNormal,
+    color: 0x5c3e24,
+    roughness: 0.72,
+  });
+  const oarShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.025, 2.45, 8), oarWoodMat);
+  oarShaft.position.y = -0.78;
+  oarShaft.castShadow = true;
+  oarGroup.add(oarShaft);
+  const oarBlade = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.68, 0.028), oarWoodMat);
+  oarBlade.position.set(0, -1.88, 0);
+  oarBlade.castShadow = true;
+  oarGroup.add(oarBlade);
+  const oarBladeTip = new THREE.Object3D();
+  oarBladeTip.position.set(0, -2.18, 0);
+  oarGroup.add(oarBladeTip);
+  oarGroup.visible = false;
+  group.add(oarGroup);
+
+  group.userData.boatmanRig = {
+    torso,
+    head,
+    leftArm,
+    rightArm,
+    lungi,
+    pole,
+    oarGroup,
+    oarBladeTip,
+    shadow,
+    setSeatedRowing(seated: boolean, rowPhase = 0, lookAtArif = 0) {
+      pole.visible = !seated;
+      oarGroup.visible = seated;
+      shadow.visible = !seated;
+      if (seated) {
+        lungi.scale.set(1.12, 0.56, 1.18);
+        lungi.position.y = 0.16;
+        torso.position.y = 0.52;
+        const stroke = Math.sin(rowPhase);
+        const dip = Math.cos(rowPhase); // +1 = blade deep in water pull; -1 = blade lifted on recovery
+        // Torso leans forward into the catch and pulls smoothly back through the water
+        torso.rotation.x = 0.16 + stroke * 0.16;
+        torso.rotation.y = -0.14 + stroke * 0.08;
+        // Both hands grip & sweep the oar shaft cleanly on the starboard gunwale side
+        leftArm.rotation.set(-0.78 + stroke * 0.36, 0.24, -0.34);
+        rightArm.rotation.set(-0.72 + stroke * 0.42, -0.18, 0.18);
+        oarGroup.position.set(0.26, 0.8 + dip * 0.08, 0.34 + stroke * 0.16);
+        oarGroup.rotation.set(-0.34 + stroke * 0.52, 0.14, -0.44 + dip * 0.18);
+        head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, lookAtArif, 0.12);
+        head.rotation.x = 0.05 - stroke * 0.05;
+      } else {
+        lungi.scale.set(1, 1, 1);
+        lungi.position.y = 0;
+        torso.position.y = 0.92;
+        torso.rotation.x = 0.06;
+        torso.rotation.y = 0;
+        leftArm.rotation.set(-0.35, 0, -0.14);
+        rightArm.rotation.set(0.08, 0, 0.14);
+        head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, lookAtArif, 0.12);
+        head.rotation.x = 0;
+      }
+    },
+  };
 
   AssetManager.getInstance().attachImportedReplacement('char_boatman', group, { targetHeight: 1.72 });
   return group;
@@ -1193,3 +1746,156 @@ export function createNishiCharacter(textures?: ProceduralTextureSet): NishiRig 
 
   return rig;
 }
+
+/**
+ * AMBIENT RURAL BANGLADESHI VILLAGER (Prologue lived-in village only):
+ * Lightweight articulated villager in traditional cotton shirt/panjabi & lungi
+ * for subtle everyday village presence (riverside fisherman, tea stall keeper, walker).
+ */
+export function createAmbientVillager(
+  textures: ProceduralTextureSet,
+  variant: 'fisherman' | 'shopkeeper' | 'villager' = 'villager',
+): THREE.Group {
+  const group = new THREE.Group();
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.95, 0.95),
+    new THREE.MeshBasicMaterial({
+      map: textures.contactShadow,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.48,
+    }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.02;
+  group.add(shadow);
+
+  const skinColor = variant === 'fisherman' ? 0x8a5d3e : variant === 'shopkeeper' ? 0x9b6e4e : 0x956847;
+  const shirtColor = variant === 'fisherman' ? 0x56645a : variant === 'shopkeeper' ? 0xc2b59b : 0x6f7f8c;
+  const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.74 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: variant === 'shopkeeper' ? 0x3b3f44 : 0x16181c, roughness: 0.8 });
+  const shirtMat = new THREE.MeshStandardMaterial({
+    color: shirtColor,
+    normalMap: textures.clothNormal,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughness: 0.86,
+  });
+  const lungiMat = new THREE.MeshStandardMaterial({
+    map: textures.lungiCloth,
+    normalMap: textures.clothNormal,
+    color: variant === 'villager' ? 0xbec7d1 : 0xd0c8bc,
+    roughness: 0.88,
+  });
+
+  // Lower draped lungi + bare feet/sandals
+  const lungi = new THREE.Mesh(
+    createContouredLathe(
+      [
+        [0.21, 0.08],
+        [0.2, 0.36],
+        [0.19, 0.74],
+        [0.185, 0.9],
+      ],
+      12,
+      1.02,
+      0.84,
+    ),
+    lungiMat,
+  );
+  lungi.castShadow = true;
+  group.add(lungi);
+
+  const leftLeg = new THREE.Group();
+  leftLeg.position.set(-0.08, 0.14, 0);
+  const rightLeg = new THREE.Group();
+  rightLeg.position.set(0.08, 0.14, 0);
+  for (const leg of [leftLeg, rightLeg]) {
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.05, 0.17), skinMat);
+    foot.position.set(0, -0.11, 0.03);
+    leg.add(foot);
+    group.add(leg);
+  }
+
+  // Torso
+  const torso = new THREE.Group();
+  torso.position.y = 0.88;
+  group.add(torso);
+
+  const chest = new THREE.Mesh(
+    createContouredLathe(
+      [
+        [0.17, 0.0],
+        [0.195, 0.28],
+        [0.2, 0.44],
+        [0.15, 0.52],
+        [0.08, 0.55],
+      ],
+      12,
+      1.04,
+      0.72,
+    ),
+    shirtMat,
+  );
+  chest.castShadow = true;
+  torso.add(chest);
+
+  if (variant !== 'villager') {
+    const gamchaMat = new THREE.MeshStandardMaterial({
+      map: textures.gamchaCloth,
+      roughness: 0.88,
+      side: THREE.DoubleSide,
+    });
+    const gamcha = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.46, 0.25), gamchaMat);
+    gamcha.position.set(variant === 'fisherman' ? -0.13 : 0.13, 0.34, 0);
+    torso.add(gamcha);
+  }
+
+  const head = buildSculptedHead(skinMat, hairMat, {
+    hasBeard: variant === 'shopkeeper',
+    beardMat: hairMat,
+  });
+  head.position.set(0, 0.54, 0.01);
+  torso.add(head);
+
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.115, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    hairMat,
+  );
+  hairCap.position.set(0, 0.226, -0.01);
+  head.add(hairCap);
+
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.21, 0.44, 0);
+  const rightArm = new THREE.Group();
+  rightArm.position.set(0.21, 0.44, 0);
+  for (const [arm, side] of [
+    [leftArm, -1],
+    [rightArm, 1],
+  ] as const) {
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.038, 0.26, 7), shirtMat);
+    upper.position.y = -0.12;
+    arm.add(upper);
+    const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.028, 0.24, 7), skinMat);
+    lower.position.set(0, -0.34, 0.04);
+    lower.rotation.x = -0.35;
+    arm.add(lower);
+    arm.rotation.z = side * 0.12;
+    torso.add(arm);
+  }
+
+  // Optional subtle prop for fisherman (bamboo basket)
+  if (variant === 'fisherman') {
+    const basket = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.12, 0.24, 10),
+      new THREE.MeshStandardMaterial({ map: textures.wovenBambooWall, roughness: 0.9 }),
+    );
+    basket.position.set(0.32, 0.12, 0.16);
+    basket.castShadow = true;
+    group.add(basket);
+  }
+
+  group.userData.villagerRig = { torso, head, leftArm, rightArm, leftLeg, rightLeg };
+  return group;
+}
+

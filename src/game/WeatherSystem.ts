@@ -1,6 +1,21 @@
 import * as THREE from 'three';
 import type { ProceduralTextureSet } from '../assets/ProceduralTextures';
 
+export interface RainExclusionZone {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  roofY: number;
+}
+
+export interface RoofDripZone {
+  minX: number;
+  maxX: number;
+  z: number;
+  roofY: number;
+}
+
 export interface WeatherConfig {
   rainIntensity: number; // 0 to 1
   windStrength: number; // 0 to 2
@@ -66,13 +81,40 @@ export class WeatherSystem {
   private nextLightningTimer = 7.5;
   public lightningFlashIntensity = 0;
   public justStruckLightning = false;
+  private exclusionZones: RainExclusionZone[] = [];
+  private roofDripZones: RoofDripZone[] = [];
+  private roofDripLines: THREE.LineSegments | null = null;
+  private roofDripPositions: Float32Array | null = null;
+  private roofDripPhases: Float32Array | null = null;
+  private roofDripCount = 36;
+
+  public setExclusionZones(zones: RainExclusionZone[]): void {
+    this.exclusionZones = zones ? zones.map((z) => ({ ...z })) : [];
+  }
+
+  public setRoofDripZones(zones: RoofDripZone[]): void {
+    this.roofDripZones = zones ? zones.map((z) => ({ ...z })) : [];
+    if (this.roofDripLines) {
+      this.roofDripLines.visible = this.roofDripZones.length > 0 && this.config.rainIntensity > 0.04;
+    }
+  }
+
+  private isInsideRainExclusion(x: number, y: number, z: number): boolean {
+    for (let i = 0; i < this.exclusionZones.length; i++) {
+      const zone = this.exclusionZones[i];
+      if (x >= zone.minX && x <= zone.maxX && z >= zone.minZ && z <= zone.maxZ && y <= zone.roofY) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   public attachToScene(
     scene: THREE.Scene,
-    quality: 'low' | 'medium' | 'high',
+    quality: 'low' | 'medium' | 'high' | 'cinematic',
     textures?: ProceduralTextureSet | null,
   ): void {
-    this.rainCount = quality === 'low' ? 280 : quality === 'medium' ? 680 : 1150;
+    this.rainCount = quality === 'low' ? 280 : quality === 'medium' ? 680 : quality === 'high' ? 1150 : 1550;
 
     // 1. Wind-slanted rain streaks (2 vertices per drop)
     this.rainPositions = new Float32Array(this.rainCount * 6);
@@ -113,7 +155,7 @@ export class WeatherSystem {
     // 2. Pooled ground rain splash rings
     this.splashes = [];
     this.splashGroup = new THREE.Group();
-    const splashCount = quality === 'low' ? 10 : quality === 'medium' ? 22 : 34;
+    const splashCount = quality === 'low' ? 12 : quality === 'medium' ? 24 : quality === 'high' ? 38 : 54;
     const splashGeo = new THREE.PlaneGeometry(0.42, 0.42);
     splashGeo.rotateX(-Math.PI / 2);
     for (let i = 0; i < splashCount; i++) {
@@ -141,7 +183,7 @@ export class WeatherSystem {
     // 3. Wind-blown monsoon falling leaves
     this.leaves = [];
     this.leafGroup = new THREE.Group();
-    const leafCount = quality === 'low' ? 8 : quality === 'medium' ? 18 : 28;
+    const leafCount = quality === 'low' ? 8 : quality === 'medium' ? 18 : quality === 'high' ? 28 : 38;
     const leafGeo = new THREE.PlaneGeometry(0.18, 0.08);
     const leafMat = new THREE.MeshStandardMaterial({
       map: textures?.fallingLeaf ?? null,
@@ -173,7 +215,7 @@ export class WeatherSystem {
     const mistTex = textures?.mistPuff ?? this.getFallbackMistTexture();
     this.mistGroup = new THREE.Group();
     this.mistMats = [];
-    const mistCount = quality === 'low' ? 6 : quality === 'medium' ? 11 : 16;
+    const mistCount = quality === 'low' ? 6 : quality === 'medium' ? 11 : quality === 'high' ? 16 : 20;
     const mistGeo = new THREE.PlaneGeometry(18, 4.4);
     for (let i = 0; i < mistCount; i++) {
       const mat = new THREE.MeshBasicMaterial({
@@ -197,6 +239,26 @@ export class WeatherSystem {
     this.lightningLight = new THREE.DirectionalLight(0xc8e2ff, 0);
     this.lightningLight.position.set(-14, 28, 10);
     scene.add(this.lightningLight);
+
+    // 6. Lightweight rainwater dripping from tin roof eaves
+    this.roofDripCount = quality === 'low' ? 14 : quality === 'medium' ? 28 : quality === 'high' ? 44 : 60;
+    this.roofDripPositions = new Float32Array(this.roofDripCount * 6);
+    this.roofDripPhases = new Float32Array(this.roofDripCount);
+    for (let i = 0; i < this.roofDripCount; i++) {
+      this.roofDripPhases[i] = Math.random();
+    }
+    const dripGeo = new THREE.BufferGeometry();
+    dripGeo.setAttribute('position', new THREE.BufferAttribute(this.roofDripPositions, 3));
+    const dripMat = new THREE.LineBasicMaterial({
+      color: 0xa9c7e0,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    this.roofDripLines = new THREE.LineSegments(dripGeo, dripMat);
+    this.roofDripLines.frustumCulled = false;
+    this.roofDripLines.visible = false;
+    scene.add(this.roofDripLines);
   }
 
   private getFallbackMistTexture(): THREE.CanvasTexture {
@@ -282,17 +344,27 @@ export class WeatherSystem {
         const len = this.rainLengths[i] * streakScale;
         const dx = len * slantRatio;
         const idx6 = i * 6;
-        this.rainPositions[idx6] = rx;
-        this.rainPositions[idx6 + 1] = ry;
-        this.rainPositions[idx6 + 2] = rz;
-        this.rainPositions[idx6 + 3] = rx + dx;
-        this.rainPositions[idx6 + 4] = ry - len;
-        this.rainPositions[idx6 + 5] = rz;
+        // Strictly block rain streaks from falling inside covered building interiors!
+        if (this.isInsideRainExclusion(rx, ry, rz) || this.isInsideRainExclusion(rx + dx, ry - len, rz)) {
+          this.rainPositions[idx6] = 0;
+          this.rainPositions[idx6 + 1] = -50;
+          this.rainPositions[idx6 + 2] = 0;
+          this.rainPositions[idx6 + 3] = 0;
+          this.rainPositions[idx6 + 4] = -50;
+          this.rainPositions[idx6 + 5] = 0;
+        } else {
+          this.rainPositions[idx6] = rx;
+          this.rainPositions[idx6 + 1] = ry;
+          this.rainPositions[idx6 + 2] = rz;
+          this.rainPositions[idx6 + 3] = rx + dx;
+          this.rainPositions[idx6 + 4] = ry - len;
+          this.rainPositions[idx6 + 5] = rz;
+        }
       }
       posAttr.needsUpdate = true;
     }
 
-    // 2. Update ground rain splash rings
+    // 2. Update ground rain splash rings (skipping indoor exclusion zones)
     if (this.splashGroup && rainOn) {
       const intensityOpacity = 0.16 + this.config.rainIntensity * 0.34;
       for (let i = 0; i < this.splashes.length; i++) {
@@ -302,16 +374,43 @@ export class WeatherSystem {
           s.age = 0;
           s.duration = 0.32 + Math.random() * 0.34;
           s.maxScale = 0.55 + Math.random() * 0.85;
-          s.mesh.position.set(
-            anchorX + (Math.random() - 0.5) * 30,
-            0.032,
-            -4.5 + Math.random() * 7.8,
-          );
+          const sx = anchorX + (Math.random() - 0.5) * 30;
+          const sz = -4.5 + Math.random() * 7.8;
+          s.mesh.position.set(sx, 0.032, sz);
+        }
+        if (this.isInsideRainExclusion(s.mesh.position.x, 0.1, s.mesh.position.z)) {
+          s.mat.opacity = 0;
+          continue;
         }
         const t = s.age / s.duration;
         const sc = 0.18 + t * s.maxScale;
         s.mesh.scale.set(sc, sc, sc);
         s.mat.opacity = Math.sin(t * Math.PI) * intensityOpacity;
+      }
+    }
+
+    // 2b. Update rainwater dripping off corrugated tin roof eaves
+    if (this.roofDripLines && this.roofDripPositions && this.roofDripPhases) {
+      const showDrips = rainOn && this.roofDripZones.length > 0;
+      this.roofDripLines.visible = showDrips;
+      if (showDrips) {
+        const posAttr = this.roofDripLines.geometry.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < this.roofDripCount; i++) {
+          const zDef = this.roofDripZones[i % this.roofDripZones.length];
+          const frac = ((i * 0.37) % 1 + 1) % 1;
+          this.roofDripPhases[i] = (this.roofDripPhases[i] + dt * (0.95 + this.config.rainIntensity * 0.9)) % 1;
+          const p = this.roofDripPhases[i];
+          const dx = zDef.minX + frac * Math.max(0.2, zDef.maxX - zDef.minX);
+          const yTop = zDef.roofY * (1 - p * p);
+          const idx = i * 6;
+          this.roofDripPositions[idx] = dx;
+          this.roofDripPositions[idx + 1] = yTop;
+          this.roofDripPositions[idx + 2] = zDef.z;
+          this.roofDripPositions[idx + 3] = dx;
+          this.roofDripPositions[idx + 4] = Math.max(0.02, yTop - 0.16);
+          this.roofDripPositions[idx + 5] = zDef.z;
+        }
+        posAttr.needsUpdate = true;
       }
     }
 
@@ -326,6 +425,8 @@ export class WeatherSystem {
         m.rotation.x += leaf.spinX * dt;
         m.rotation.y += leaf.spinY * dt;
         m.rotation.z += leaf.spinZ * dt;
+
+        m.visible = !this.isInsideRainExclusion(m.position.x, m.position.y, m.position.z);
 
         if (m.position.y < 0.08 || m.position.x < anchorX - 22) {
           m.position.set(

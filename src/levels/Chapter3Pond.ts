@@ -20,9 +20,16 @@ import {
   createFishingNet,
   createHaystack,
   createHurricaneLantern,
+  createKashfulClump,
   createPuddle,
   createWoodenBoat,
 } from '../assets/ProceduralModels';
+import {
+  BoatWavePose,
+  createWaterAccents,
+  createWaterSurface,
+  sampleBoatWavePose,
+} from '../assets/WaterSurface';
 import { LevelBuildResult, LevelBuilderDeps, LevelInteractable } from './LevelTypes';
 
 /**
@@ -32,7 +39,8 @@ import { LevelBuildResult, LevelBuilderDeps, LevelInteractable } from './LevelTy
  * across the damaged bamboo walkway as Nishi rises from the mist.
  */
 export function buildChapter3Level(deps: LevelBuilderDeps): LevelBuildResult {
-  const { scene, textures, collision, isLowGraphics } = deps;
+  const { scene, textures, collision, isLowGraphics, quality } = deps;
+  const effQuality = quality ?? (isLowGraphics ? 'low' : 'high');
   const group = new THREE.Group();
   scene.add(group);
 
@@ -73,28 +81,59 @@ export function buildChapter3Level(deps: LevelBuilderDeps): LevelBuildResult {
   });
   group.add(farBank);
 
-  // Large Mirror-like Silent Pond stretching behind the embankment (z = -20 to z = -2.2)
-  const pondMat = new THREE.MeshStandardMaterial({
-    map: textures.waterRipple,
-    normalMap: textures.waterNormal,
-    normalScale: new THREE.Vector2(0.55, 0.55),
-    color: 0x081a28,
-    roughness: 0.08,
-    metalness: 0.78,
+  // V5.3 Mirror-like Silent Pond stretching behind the embankment (z = -20 to z = -2.2)
+  const pondWater = createWaterSurface(textures, {
+    width: 118,
+    depth: 28,
+    centerX: 22,
+    centerZ: -14.8,
+    waterY: -0.32,
+    style: 'pond',
+    quality: effQuality,
+    waveAmplitude: 0.018,
+    flowSpeed: 0.16,
+    nearBankZ: -2.6,
+    farBankZ: -17.5,
   });
-  const pondWater = new THREE.Mesh(new THREE.PlaneGeometry(118, 28), pondMat);
-  pondWater.rotation.x = -Math.PI / 2;
-  pondWater.position.set(22, -0.32, -14.8);
-  pondWater.receiveShadow = true;
-  group.add(pondWater);
+  group.add(pondWater.mesh);
 
   // Flooded marsh water under the damaged bamboo escape walkway (x = 47 to 67)
-  const marshWater = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), pondMat);
-  marshWater.rotation.x = -Math.PI / 2;
-  marshWater.position.set(57, -0.45, 0);
-  group.add(marshWater);
+  const marshWater = createWaterSurface(textures, {
+    width: 24,
+    depth: 24,
+    centerX: 57,
+    centerZ: 0,
+    waterY: -0.45,
+    style: 'pond',
+    quality: effQuality,
+    waveAmplitude: 0.022,
+    flowSpeed: 0.22,
+  });
+  group.add(marshWater.mesh);
 
-  buildWaterHyacinths(scene, 14, -6.5, 58, 7.5, -0.32, isLowGraphics ? 18 : 42);
+  const pondAccents = createWaterAccents(textures, {
+    xMin: -22,
+    xMax: 44,
+    zMin: -11.5,
+    zMax: -4.2,
+    waterY: -0.32,
+    rippleCount: isLowGraphics ? 3 : 6,
+    debrisCount: isLowGraphics ? 4 : 10,
+  });
+  group.add(pondAccents.group);
+
+  buildWaterHyacinths(scene, 14, -6.5, 58, 7.5, -0.31, isLowGraphics ? 18 : 42);
+  for (const [kx, kz] of [
+    [-20, -3.2],
+    [-1, -3.0],
+    [11, -3.1],
+    [29, -3.0],
+    [45.5, -3.2],
+  ] as [number, number][]) {
+    const clump = createKashfulClump(0.88);
+    clump.position.set(kx, -0.14, kz);
+    group.add(clump);
+  }
 
   // Rain puddles along the muddy embankment
   for (const [px, pz, rx, rz] of [
@@ -234,16 +273,90 @@ export function buildChapter3Level(deps: LevelBuilderDeps): LevelBuildResult {
   kerosenePickup.position.set(26.4, 0.2, -1.65);
   group.add(kerosenePickup);
 
-  // Hiding zones (Haystacks & thick reeds)
+  // V5.2 Interactive Hiding Spots (Chapter 3 — Banyan Cover, Upturned Bank Boat, 2 Haystacks, Shrine Alcove)
+  collision.addHidingSpot({
+    id: 'ch3_hide_banyan',
+    label: { bn: 'বটগাছের আড়ালে লুকাও', en: 'Hide Behind Ancient Banyan' },
+    type: 'cover',
+    triggerX: -8.5,
+    triggerZ: -1.4,
+    triggerRadius: 2.2,
+    hideX: -8.5,
+    hideZ: -2.25,
+    exitX: -8.5,
+    exitZ: -0.65,
+    peekDir: 1,
+  });
+
+  // Upturned weathered fishing boat on the muddy bank (x = 13.5)
+  const bankBoat = createWoodenBoat(textures, false);
+  bankBoat.scale.setScalar(0.72);
+  bankBoat.rotation.z = Math.PI - 0.16;
+  bankBoat.rotation.y = 0.08;
+  bankBoat.position.set(13.5, 0.42, -2.2);
+  group.add(bankBoat);
+  collision.addHidingSpot({
+    id: 'ch3_hide_boat',
+    label: { bn: 'উল্টানো নৌকার নিচে লুকাও', en: 'Hide Under Upturned Boat' },
+    type: 'enclosed',
+    triggerX: 13.5,
+    triggerZ: -1.3,
+    triggerRadius: 2.2,
+    hideX: 13.5,
+    hideZ: -2.1,
+    exitX: 13.5,
+    exitZ: -0.55,
+    peekDir: 1,
+  });
+
+  // Interactive Haystacks & Shrine Alcove
   const hay1 = createHaystack(0.95);
   hay1.position.set(22.5, 0, -2.1);
   group.add(hay1);
-  collision.addHidingZone({ id: 'ch3_hide_1', minX: 20.8, maxX: 24.4, minZ: -2.8, maxZ: -0.9 });
+  collision.addHidingSpot({
+    id: 'ch3_hide_hay_1',
+    label: { bn: 'পুকুরপাড়ের খড়ের গাদায় লুকাও', en: 'Hide Inside Pondside Haystack' },
+    type: 'enclosed',
+    triggerX: 22.5,
+    triggerZ: -1.35,
+    triggerRadius: 2.2,
+    hideX: 22.5,
+    hideZ: -2.15,
+    exitX: 22.5,
+    exitZ: -0.55,
+    peekDir: 1,
+  });
+
+  collision.addHidingSpot({
+    id: 'ch3_hide_shrine',
+    label: { bn: 'পাথরের বেদির আড়ালে লুকাও', en: 'Hide Behind Stone Plinth' },
+    type: 'cover',
+    triggerX: 35.9,
+    triggerZ: -1.4,
+    triggerRadius: 2.0,
+    hideX: 35.9,
+    hideZ: -2.15,
+    exitX: 35.9,
+    exitZ: -0.6,
+    peekDir: -1,
+  });
 
   const hay2 = createHaystack(0.95);
   hay2.position.set(42.5, 0, -2.1);
   group.add(hay2);
-  collision.addHidingZone({ id: 'ch3_hide_2', minX: 40.8, maxX: 44.4, minZ: -2.8, maxZ: -0.9 });
+  collision.addHidingSpot({
+    id: 'ch3_hide_hay_2',
+    label: { bn: 'খড়ের গাদায় লুকাও', en: 'Hide Inside Marsh Haystack' },
+    type: 'enclosed',
+    triggerX: 42.5,
+    triggerZ: -1.35,
+    triggerRadius: 2.2,
+    hideX: 42.5,
+    hideZ: -2.15,
+    exitX: 42.5,
+    exitZ: -0.55,
+    peekDir: 1,
+  });
 
   // ===== PONDSIDE REFLECTION PUZZLE SHRINE (x = 34.5) =====
   // Empty plinth on the bank, while a ghostly lantern symbol floats ONLY in the pond water!
@@ -407,6 +520,7 @@ export function buildChapter3Level(deps: LevelBuilderDeps): LevelBuildResult {
 
   let keroseneTaken = false;
   let frozenReflectionX = 14;
+  const pondBoatPose: BoatWavePose = { y: -0.34, pitch: 0, roll: 0 };
 
   const interactables: LevelInteractable[] = [
     {
@@ -497,10 +611,12 @@ export function buildChapter3Level(deps: LevelBuilderDeps): LevelBuildResult {
 
       barrierFence.visible = !flags.solvedReflectionPuzzle;
 
-      // Eerie pendulum sway on childhood swing even in dead stillness
+      // Eerie pendulum sway on childhood swing & physical buoyancy on abandoned fishing boat
       swingPivot.rotation.z = Math.sin(time * 1.45) * 0.14;
-      boat.position.y = -0.34 + Math.sin(time * 1.1) * 0.045;
-      boat.rotation.z = Math.sin(time * 0.85) * 0.035;
+      sampleBoatWavePose(18.5, -4.4, time, -0.34, 0.028, 0.2, 2.0, 0.78, pondBoatPose);
+      boat.position.y = pondBoatPose.y;
+      boat.rotation.z = pondBoatPose.pitch;
+      boat.rotation.x = pondBoatPose.roll;
 
       // Water reflection horror behavior:
       if (!flags.reflectionHorrorTriggered) {
@@ -525,8 +641,10 @@ export function buildChapter3Level(deps: LevelBuilderDeps): LevelBuildResult {
       spectralGlow.intensity = 1.8 + Math.sin(time * 3.5) * 0.6;
       exitLantern.light.intensity = 6.0 + Math.sin(time * 5.8) * 0.4;
 
-      if (pondMat.map) pondMat.map.offset.x = time * 0.012;
-      if (pondMat.normalMap) pondMat.normalMap.offset.y = time * 0.01;
+      const skyBg = scene.background instanceof THREE.Color ? scene.background : undefined;
+      pondWater.update(time, 0.55, 0.22, skyBg);
+      marshWater.update(time, 0.55, 0.22, skyBg);
+      pondAccents.update(dt, time, 0.018, 0.16);
     },
   };
 }

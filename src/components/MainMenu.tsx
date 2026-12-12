@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ACHIEVEMENTS, ALL_CHAPTERS, CHAPTER_META, ITEM_CATALOG, t, UI_STRINGS } from '../game/i18n';
-import { ChapterId, GameSettings, ProfileProgress, SaveData } from '../game/types';
+import { ChapterId, DifficultyMode, GameSettings, ProfileProgress, SaveData } from '../game/types';
 
 interface MainMenuProps {
   settings: GameSettings;
@@ -9,6 +9,7 @@ interface MainMenuProps {
   onNewGame: (nightmareMode: boolean) => void;
   onContinue: () => void;
   onSelectChapter: (chapter: ChapterId, nightmareMode: boolean) => void;
+  onSelectDifficulty: (difficulty: DifficultyMode) => void;
   onOpenSettings: () => void;
   onToggleLanguage: () => void;
 }
@@ -22,12 +23,13 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   onNewGame,
   onContinue,
   onSelectChapter,
+  onSelectDifficulty,
   onOpenSettings,
   onToggleLanguage,
 }) => {
   const [subPanel, setSubPanel] = useState<SubPanel>('none');
-  const [nightmareSelected, setNightmareSelected] = useState(false);
   const lang = settings.language;
+  const nightmareSelected = settings.difficulty === 'nightmare';
 
   return (
     <div className="fixed inset-0 z-20 flex flex-col justify-between pointer-events-auto">
@@ -43,7 +45,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       {/* Main Content Area */}
       <div className="relative z-10 flex-1 flex items-center px-6 sm:px-14 md:px-20">
         {subPanel === 'none' ? (
-          <div className="max-w-md w-full space-y-7">
+          <div className="max-w-md w-full space-y-6">
             {/* Bespoke SVG Title Lockup */}
             <div className="space-y-3">
               <svg
@@ -84,34 +86,48 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               </svg>
 
               <div className="pl-1 space-y-1.5">
-                <p className="font-bengali text-xl sm:text-2xl text-[#D8D3C8] tracking-wide">
+                <p className="font-bengali-serif text-xl sm:text-2xl text-[#D8D3C8] tracking-wide">
                   নিশি — নিশির ডাক
                 </p>
-                <p className="text-sm text-[#8FA2B2] italic">
+                <p className={`text-sm text-[#8FA2B2] ${lang === 'bn' ? 'font-bengali' : 'italic'}`}>
                   {lang === 'bn'
-                    ? '“রাতের অন্ধকারে কেউ নাম ধরে ডাকলে উত্তর দিয়ো না।”'
-                    : '“Whatever you hear, do not answer.”'}
+                    ? '“সব ডাকের উত্তর দিতে নেই।”'
+                    : '“Not every call should be answered.”'}
                 </p>
               </div>
             </div>
 
-            {/* Nightmare Mode Toggle (unlocked after completing the campaign) */}
-            {profile.nightmareUnlocked && (
-              <div className="flex items-center gap-3 pl-1">
-                <button
-                  onClick={() => setNightmareSelected((v) => !v)}
-                  className={`px-3 py-1 text-xs border transition-colors cursor-pointer ${
-                    nightmareSelected
-                      ? 'bg-[#3A1416] border-[#B64444] text-[#F4D0D0]'
-                      : 'bg-[#0A0F15]/80 border-white/15 text-[#9EB0BE] hover:border-white/30'
-                  } ${lang === 'bn' ? 'font-bengali' : ''}`}
-                >
-                  {lang === 'bn'
-                    ? `নাইটমেয়ার মোড: ${nightmareSelected ? 'চালু' : 'বন্ধ'}`
-                    : `Nightmare Mode: ${nightmareSelected ? 'ON' : 'OFF'}`}
-                </button>
-              </div>
-            )}
+            {/* 3-Tier Difficulty Selector (Story / Normal / Nightmare) */}
+            <div className="flex items-center gap-1.5 pl-1">
+              {(['story', 'normal', 'nightmare'] as DifficultyMode[]).map((d) => {
+                const active = settings.difficulty === d;
+                return (
+                  <button
+                    key={d}
+                    onClick={() => onSelectDifficulty(d)}
+                    className={`px-3 py-1 text-xs border transition-colors cursor-pointer ${
+                      active
+                        ? d === 'nightmare'
+                          ? 'bg-[#3A1416] border-[#B64444] text-[#F4D0D0]'
+                          : 'bg-[#1D2834] border-[#FFB65C]/70 text-[#FFB65C]'
+                        : 'bg-[#0A0F15]/80 border-white/12 text-[#8FA2B2] hover:border-white/30'
+                    } ${lang === 'bn' ? 'font-bengali' : ''}`}
+                  >
+                    {d === 'story'
+                      ? lang === 'bn'
+                        ? 'গল্প মোড'
+                        : 'Story'
+                      : d === 'normal'
+                        ? lang === 'bn'
+                          ? 'স্বাভাবিক'
+                          : 'Normal'
+                        : lang === 'bn'
+                          ? 'নাইটমেয়ার'
+                          : 'Nightmare'}
+                  </button>
+                );
+              })}
+            </div>
 
             {/* Primary Menu Navigation */}
             <nav className="flex flex-col items-start space-y-1.5 pt-1" aria-label="Main Menu">
@@ -390,9 +406,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 <span className="text-[#FFB65C] font-mono-num">Space</span>
                 <span>{lang === 'bn' ? 'লাফ দেওয়া (বাধা টপকানো)' : 'Jump over obstacles'}</span>
                 <span className="text-[#FFB65C] font-mono-num">C / Ctrl</span>
-                <span>{lang === 'bn' ? 'নুয়ে হাঁটা / খড়ের গাদায় লুকানো' : 'Crouch & hide in cover'}</span>
+                <span>{lang === 'bn' ? 'নুয়ে হাঁটা (সাবধানে চলা)' : 'Crouch & move quietly'}</span>
                 <span className="text-[#FFB65C] font-mono-num">E</span>
-                <span>{lang === 'bn' ? 'কথা বলা ও বস্তু পরীক্ষা' : 'Interact / Inspect'}</span>
+                <span>{lang === 'bn' ? 'কথা বলা, পরীক্ষা ও লুকানোর স্থানে প্রবেশ' : 'Interact, inspect & enter hiding spots'}</span>
                 <span className="text-[#FFB65C] font-mono-num">F</span>
                 <span>{lang === 'bn' ? 'হারিকেন জ্বালানো / নেভানো' : 'Toggle Hurricane Lantern'}</span>
                 <span className="text-[#FFB65C] font-mono-num">Tab</span>
@@ -400,8 +416,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
               </div>
               <p className="text-xs text-[#FFB65C]/90 pt-2 border-t border-white/10">
                 {lang === 'bn'
-                  ? 'সতর্কতা: নিশি পরিচিত কণ্ঠ নকল করে ডাকে। উত্তর দিলে আতঙ্ক বাড়ে এবং সে তোমার অবস্থান টের পায়। লুকানোর সময় হারিকেন [F] নেভালে নিরাপদ থাকবে।'
-                  : 'Warning: Nishi mimics loved voices. Answering raises fear and alerts it. Extinguish your lantern [F] while crouching in cover to stay hidden.'}
+                  ? 'সতর্কতা: নিশি পরিচিত কণ্ঠ নকল করে ডাকে। উত্তর দিলে আতঙ্ক বাড়ে এবং সে তোমার অবস্থান টের পায়। খড়ের গাদা, আলমারি, খাটের নিচ বা ঝোপের কাছে [E] চেপে লুকাও এবং হারিকেন [F] নেভালে নিরাপদ থাকবে।'
+                  : 'Warning: Nishi mimics loved voices. Answering raises fear and alerts it. Press [E] near haystacks, wardrobes, beds, or thickets to hide, and extinguish your lantern [F] to stay unseen.'}
               </p>
             </div>
           </div>
@@ -420,12 +436,15 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             </div>
             <div className={`space-y-3 text-sm text-[#C7D0D8] ${lang === 'bn' ? 'font-bengali' : ''}`}>
               <p className="font-display text-base text-[#FFB65C] tracking-wider">
-                NISHI: THE MIDNIGHT CALL
+                NISHI: THE MIDNIGHT CALL — V5.3
+              </p>
+              <p className="text-xs text-[#9EB0BE] tracking-wide uppercase">
+                {lang === 'bn' ? 'বাস্তবসম্মত দৃশ্যপট ও জীবন্ত বাংলার আপডেট' : 'Visual Realism & Living World Update'}
               </p>
               <p>
                 {lang === 'bn'
-                  ? 'বাংলার লোককথা ও গ্রামীণ বর্ষার রাতের আবহে নির্মিত সম্পূর্ণ ৬ অধ্যায়ের থ্রিডি মনস্তাত্ত্বিক ভৌতিক অ্যাডভেঞ্চার—বাংলা ভয়েস অ্যাক্টিং ও থ্রিডি স্পেশাল অডিও সহ।'
-                  : 'A complete 6-chapter 3D Bengali folklore psychological horror adventure inspired by rural Bangladesh monsoon nights, featuring Bangladeshi Bengali voice acting and 3D spatial Web Audio.'}
+                  ? 'বাংলার লোককথা ও গ্রামীণ বর্ষার রাতের আবহে নির্মিত সম্পূর্ণ ৭ অধ্যায়ের থ্রিডি মনস্তাত্ত্বিক ভৌতিক অ্যাডভেঞ্চার—বাস্তবসম্মত নদী-জলপ্রবাহ, সিনেমাটিক নৌকাযাত্রা, বাংলা ভয়েস অ্যাক্টিং ও থ্রিডি স্পেশাল অডিও সহ।'
+                  : 'A complete 7-chapter 3D Bengali folklore psychological horror adventure inspired by rural Bangladesh monsoon nights, featuring shader-driven river water, cinematic boat arrival, Bangladeshi Bengali voice acting, and 3D spatial Web Audio.'}
               </p>
             </div>
           </div>

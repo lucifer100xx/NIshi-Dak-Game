@@ -17,9 +17,11 @@ import { buildChapter6Level } from '../levels/Chapter6FinalCall';
 import { LevelBuildResult } from '../levels/LevelTypes';
 import { buildMenuScene } from '../levels/MenuScene';
 import { buildPrologueLevel } from '../levels/Prologue';
-import { AudioManager } from './AudioManager';
+import { AudioManager, MusicState } from './AudioManager';
 import { CameraController } from './CameraController';
-import { CollisionSystem } from './CollisionSystem';
+import { CinematicDirector } from './CinematicDirector';
+import { CollisionSystem, HidingSpot } from './CollisionSystem';
+import { DialogueController, DialogueMode } from './DialogueController';
 import { EnemyAI } from './EnemyAI';
 import { FearSystem } from './FearSystem';
 import { HorrorDirector } from './HorrorDirector';
@@ -29,13 +31,30 @@ import { LanternSystem } from './LanternSystem';
 import { PlayerController } from './PlayerController';
 import { createDefaultFlags, createInitialSave, SaveManager } from './SaveManager';
 import {
+  AREA_LOCATIONS,
+  BOATMAN_FINAL_WARNING,
+  CHAPTER_FAILURE_HINTS,
+  CHAPTER_SKIP_RECAPS,
+  CONTEXTUAL_INNER_MONOLOGUES,
+  MEMORY_FLASHBACKS,
+  OPENING_BOAT_DIALOGUE,
+  RESIDENCE_INTERACTION_LINES,
+} from './StoryContent';
+import {
   AchievementId,
+  ActiveFlashbackHUD,
   ActivePuzzle,
   ActiveVoiceEncounter,
+  ArifOutfitId,
+  BackpackVisualState,
   ChapterId,
+  CharacterEmotionState,
   CutsceneData,
   DialogueLine,
+  DifficultyMode,
+  EffectiveGraphicsQuality,
   EndingInfo,
+  FootstepSurface,
   GameSettings,
   GameState,
   HUDSnapshot,
@@ -45,6 +64,7 @@ import {
   SaveData,
   StoryFlags,
   SubtitleHistoryEntry,
+  UmbrellaVisualState,
 } from './types';
 import { WeatherSystem } from './WeatherSystem';
 import { VoiceAudioEngine } from '../voice/VoiceAudioEngine';
@@ -87,13 +107,20 @@ export class GameEngine {
     uMoonDir: { value: THREE.Vector3 };
     uLightning: { value: number };
     uTime: { value: number };
+    uSunWarmth: { value: number };
+    uCloudCover: { value: number };
   } | null = null;
   private adaptiveLowQuality = false;
+  private readonly _skyTmpA = new THREE.Color();
+  private readonly _skyTmpB = new THREE.Color();
+  private readonly _skyTmpC = new THREE.Color();
 
   // Core systems
   public input: InputManager;
   public audio: AudioManager;
   public voiceEngine: VoiceAudioEngine;
+  private dialogueController: DialogueController;
+  private cinematicDirector: CinematicDirector;
   private collision: CollisionSystem;
   private lantern: LanternSystem;
   private fear: FearSystem;
@@ -110,31 +137,42 @@ export class GameEngine {
   public settings: GameSettings;
   private gameState: GameState = 'MENU';
   private chapter: ChapterId = 'prologue';
+  private difficulty: DifficultyMode = 'normal';
   private nightmareMode = false;
   private checkpointId = 'prologue_start';
   private flags: StoryFlags = createDefaultFlags();
   private inventoryIds: string[] = ['grandmother_letter'];
   private unlockedChapters: ChapterId[] = ['prologue'];
+  private failureCounts: Record<string, number> = {};
+  private assistedCompletions: ChapterId[] = [];
+  private unlockedMemories: string[] = [];
+  private assistActive = false;
   private clues: LocalizedText[] = [];
   private journal: JournalEntry[] = [];
 
   // Active overlays / events
-  private dialogueQueue: DialogueLine[] = [];
-  private activeDialogue: DialogueLine | null = null;
-  private dialogueTimer = 0;
-  private dialogueAudioDriven = false;
-  private dialogueToken = 0;
-  private subtitleHistory: SubtitleHistoryEntry[] = [];
   private voiceEncounter: ActiveVoiceEncounter | null = null;
   private activePuzzle: ActivePuzzle | null = null;
   private activeCutscene: CutsceneData | null = null;
   private onCutsceneEnd: (() => void) | null = null;
+  private activeFlashback: ActiveFlashbackHUD | null = null;
+  private flashbackBaseHemiIntensity = 0.6;
+  private flashbackBaseMoonColor = 0x82a7cf;
+  private locationBanner: LocalizedText | null = null;
+  private locationBannerTimer = 0;
+  private visitedLocations = new Set<string>();
+  private activeChapterHint: LocalizedText | null = null;
+  private chapterHintTimer = 0;
+  private photoMode = false;
+  private photoOrbitOffset = new THREE.Vector3(0, 0, 0);
+  private autoSaveNoticeTimer = 0;
   private notification: LocalizedText | null = null;
   private notificationTimer = 0;
   private horrorFlashText: LocalizedText | null = null;
   private horrorFlashTimer = 0;
   private nearbyInteractable: InteractableHint | null = null;
   private nearbyInteractableX: number | null = null;
+  private nearbyHidingSpot: HidingSpot | null = null;
   private chapterSummary: HUDSnapshot['chapterSummary'] = null;
   private endingInfo: EndingInfo | null = null;
   private webglError: string | null = null;
@@ -144,6 +182,31 @@ export class GameEngine {
   private storyTimeouts = new Set<number>();
   private readonly _zeroVec = new THREE.Vector3();
 
+  // V5.1 Appearance, Umbrella, Backpack, Opening Boat & Smooth Fade Transition State
+  private currentOutfit: ArifOutfitId = 'arrival';
+  private wetness = 0;
+  private dirtWear = 0;
+  private umbrellaAvailable = true;
+  private umbrellaState: UmbrellaVisualState = 'stowed';
+  private umbrellaWasOpen = false;
+  private backpackState: BackpackVisualState = 'worn';
+  private openingBoatActive = false;
+  private lastOarSplashCycle = -1;
+  private screenFade: { opacity: number; caption?: LocalizedText } | null = null;
+  private fadeTransition: {
+    phase: 'in' | 'hold' | 'out';
+    timer: number;
+    durationIn: number;
+    durationHold: number;
+    durationOut: number;
+    caption?: LocalizedText;
+    onMidpoint?: () => void;
+    midpointFired: boolean;
+  } | null = null;
+  private readonly _boatCamTarget = new THREE.Vector3();
+  private readonly _boatLookTarget = new THREE.Vector3();
+  private readonly _seatAnchor = new THREE.Vector3();
+
   // Loop management
   private frameId = 0;
   private disposed = false;
@@ -151,6 +214,7 @@ export class GameEngine {
   private elapsed = 0;
   private hudSyncTimer = 0;
   private lowFpsTimer = 0;
+  private smoothedFps = 60;
   private fpsLowWarning = false;
 
   private onResizeBound: () => void;
@@ -164,6 +228,8 @@ export class GameEngine {
   ) {
     this.container = container;
     this.settings = { ...settings };
+    this.difficulty = settings.difficulty ?? 'normal';
+    this.nightmareMode = this.difficulty === 'nightmare';
     this.onHUDUpdate = onHUDUpdate;
     this.onOpenInventory = onOpenInventory;
 
@@ -179,7 +245,14 @@ export class GameEngine {
     this.input.touchSensitivity = settings.touchSensitivity;
     this.audio = new AudioManager();
     this.voiceEngine = new VoiceAudioEngine(this.audio);
+    this.voiceEngine.setFallbackMode(this.settings.voiceFallbackMode);
     void this.voiceEngine.loadManifest();
+    this.dialogueController = new DialogueController(
+      this.voiceEngine,
+      () => this.settings.voiceVolume,
+      () => this.emitHUD(),
+    );
+    this.cinematicDirector = new CinematicDirector(this.dialogueController);
     this.collision = new CollisionSystem();
     this.lantern = new LanternSystem();
     this.fear = new FearSystem();
@@ -284,28 +357,30 @@ export class GameEngine {
     }
   }
 
-  private resolveEffectiveQuality(): 'low' | 'medium' | 'high' {
+  private resolveEffectiveQuality(): EffectiveGraphicsQuality {
     if (this.isSoftwareGl || this.adaptiveLowQuality) return 'low';
     if (this.settings.graphics !== 'auto') return this.settings.graphics;
     const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
     const cores = navigator.hardwareConcurrency || 4;
     if (isTouch && cores <= 4) return 'medium';
-    if (cores >= 6 && !isTouch) return 'high';
+    // Capable desktop GPUs target High by default on Auto for balanced shaders, shadows & smooth FPS
+    if (!isTouch && cores >= 4) return 'high';
     return 'medium';
   }
 
   private setupPostProcessing(w: number, h: number): void {
     if (!this.renderer || this.isSoftwareGl) return;
     try {
+      const effQuality = this.resolveEffectiveQuality();
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.cameraCtrl.camera));
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2))),
-        0.28,
-        0.42,
-        0.86,
+        effQuality === 'cinematic' ? 0.34 : effQuality === 'high' ? 0.28 : 0.2,
+        0.44,
+        0.84,
       );
-      this.bloomPass.enabled = this.resolveEffectiveQuality() !== 'low';
+      this.bloomPass.enabled = effQuality !== 'low';
       this.composer.addPass(this.bloomPass);
     } catch {
       this.composer = null;
@@ -317,20 +392,26 @@ export class GameEngine {
     if (!this.renderer) return;
     const effQuality = this.resolveEffectiveQuality();
     const baseDpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
-    const qualityMult = effQuality === 'low' ? 0.78 : effQuality === 'medium' ? 0.92 : 1.0;
-    const pr = Math.max(0.5, baseDpr * this.settings.resolutionScale * qualityMult);
+    const qualityMult =
+      effQuality === 'low' ? 0.78 : effQuality === 'medium' ? 0.92 : effQuality === 'high' ? 1.0 : 1.05;
+    const pr = Math.min(2, Math.max(0.5, baseDpr * this.settings.resolutionScale * qualityMult));
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : pr);
   }
 
   public updateSettings(next: GameSettings): void {
     const prevGraphics = this.settings.graphics;
     this.settings = { ...next };
+    if (next.difficulty) {
+      this.difficulty = next.difficulty;
+      this.nightmareMode = next.difficulty === 'nightmare';
+    }
     if (next.graphics !== 'low') {
       this.adaptiveLowQuality = false;
     }
     SaveManager.saveSettings(this.settings);
     this.input.touchSensitivity = next.touchSensitivity;
     this.audio.applySettings(next);
+    this.voiceEngine.setFallbackMode(next.voiceFallbackMode);
 
     const effQuality = this.resolveEffectiveQuality();
     if (this.renderer) {
@@ -340,6 +421,7 @@ export class GameEngine {
     }
     if (this.bloomPass) {
       this.bloomPass.enabled = !this.isSoftwareGl && effQuality !== 'low';
+      this.bloomPass.strength = effQuality === 'cinematic' ? 0.34 : effQuality === 'high' ? 0.28 : 0.2;
     }
     if (prevGraphics !== next.graphics && this.gameState === 'MENU') {
       this.loadMenuScene();
@@ -347,11 +429,21 @@ export class GameEngine {
     this.emitHUD();
   }
 
+  public setDifficulty(diff: DifficultyMode): void {
+    this.difficulty = diff;
+    this.nightmareMode = diff === 'nightmare';
+    this.settings = { ...this.settings, difficulty: diff };
+    SaveManager.saveSettings(this.settings);
+    this.emitHUD();
+  }
+
   private clearScene(): void {
     this.clearStoryTimeouts();
+    this.cinematicDirector.cancel(this.cameraCtrl.camera);
+    this.dialogueController.reset(false);
     this.voiceEngine.stopAll();
-    this.dialogueToken++;
-    this.dialogueAudioDriven = false;
+    this.activeFlashback = null;
+    this.photoMode = false;
     while (this.scene.children.length > 0) {
       const child = this.scene.children[0];
       this.scene.remove(child);
@@ -390,6 +482,8 @@ export class GameEngine {
       uMoonDir: { value: new THREE.Vector3(-0.36, 0.34, -0.87).normalize() },
       uLightning: { value: 0.0 },
       uTime: { value: 0.0 },
+      uSunWarmth: { value: 0.0 },
+      uCloudCover: { value: 0.55 },
     };
     this.skyUniforms = uniforms;
 
@@ -411,6 +505,8 @@ export class GameEngine {
         uniform vec3 uMoonDir;
         uniform float uLightning;
         uniform float uTime;
+        uniform float uSunWarmth;
+        uniform float uCloudCover;
         varying vec3 vLocalDir;
 
         float hash(vec2 p) {
@@ -426,30 +522,55 @@ export class GameEngine {
           float d = hash(i + vec2(1.0, 1.0));
           return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
         }
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.52;
+          for (int i = 0; i < 4; i++) {
+            v += a * noise(p);
+            p = p * 2.04 + vec2(17.1, 31.7);
+            a *= 0.48;
+          }
+          return v;
+        }
 
         void main() {
           vec3 dir = normalize(vLocalDir);
           float h = clamp(dir.y * 1.45, 0.0, 1.0);
           vec3 col = mix(uHorizonColor, uZenithColor, pow(h, 0.65));
 
-          // Soft monsoon cloud bands drifting slowly overhead
-          if (dir.y > 0.02) {
-            vec2 uv = dir.xz / (dir.y + 0.35) * 1.8 + vec2(uTime * 0.014, uTime * 0.005);
-            float c1 = noise(uv);
-            float c2 = noise(uv * 2.3 - vec2(uTime * 0.022, 0.0));
-            float cloud = smoothstep(0.42, 0.85, c1 * 0.65 + c2 * 0.35) * smoothstep(0.02, 0.25, dir.y);
-            col = mix(col, uHorizonColor * 1.45 + vec3(0.05, 0.08, 0.12), cloud * 0.34);
+          // Warm late-afternoon golden-peach horizon haze (Prologue opening -> fades into dusk)
+          if (uSunWarmth > 0.01) {
+            vec3 sunDir = normalize(vec3(0.45, 0.16, -0.88));
+            float sunCos = max(dot(dir, sunDir), 0.0);
+            float hazeBand = exp(-abs(dir.y) * 5.2);
+            vec3 warmGlow = vec3(0.92, 0.64, 0.36) * (pow(sunCos, 6.0) * 0.55 + hazeBand * 0.35);
+            float sunDisc = smoothstep(0.996, 0.9992, sunCos);
+            col += (warmGlow + vec3(1.0, 0.88, 0.66) * sunDisc * 0.75) * uSunWarmth;
           }
 
-          // Moon disc & atmospheric pale silver-blue halo
+          // Multi-layered monsoon clouds drifting overhead with lit rims
+          if (dir.y > 0.01) {
+            vec2 uv = dir.xz / (dir.y + 0.32) * 1.65 + vec2(uTime * 0.016, uTime * 0.006);
+            float c1 = fbm(uv);
+            float c2 = fbm(uv * 1.85 - vec2(uTime * 0.024, -uTime * 0.008));
+            float density = c1 * 0.62 + c2 * 0.38;
+            float cloudMask = smoothstep(0.38 - uCloudCover * 0.12, 0.82, density) * smoothstep(0.01, 0.24, dir.y);
+            vec3 cloudDark = mix(uZenithColor * 0.75, vec3(0.18, 0.23, 0.30), 0.38);
+            vec3 cloudLit = mix(uHorizonColor * 1.42 + vec3(0.06, 0.09, 0.14), vec3(0.86, 0.68, 0.52), uSunWarmth * 0.72);
+            vec3 cloudCol = mix(cloudDark, cloudLit, smoothstep(0.35, 0.75, c2));
+            col = mix(col, cloudCol, cloudMask * (0.42 + uCloudCover * 0.32));
+          }
+
+          // Moon disc & atmospheric pale silver-blue halo (fades down during warm afternoon)
+          float moonVis = clamp(1.0 - uSunWarmth * 0.85, 0.0, 1.0);
           float moonCos = max(dot(dir, uMoonDir), 0.0);
           float halo = pow(moonCos, 16.0) * 0.32 + pow(moonCos, 160.0) * 0.55;
           float disc = smoothstep(0.9984, 0.9993, moonCos);
-          col += vec3(0.46, 0.62, 0.82) * halo;
-          col += vec3(0.88, 0.93, 1.0) * disc * 0.95;
+          col += vec3(0.46, 0.62, 0.82) * halo * moonVis;
+          col += vec3(0.88, 0.93, 1.0) * disc * 0.95 * moonVis;
 
           // Subtle storm lightning sky sheet flash
-          col += vec3(0.45, 0.60, 0.80) * uLightning * 0.32;
+          col += vec3(0.45, 0.60, 0.80) * uLightning * 0.34;
 
           gl_FragColor = vec4(col, 1.0);
         }
@@ -463,13 +584,15 @@ export class GameEngine {
     this.scene.add(this.skyDome);
   }
 
-  private syncSkyToWeather(): void {
+  private syncSkyToWeather(sunWarmth = 0, cloudCover = 0.58): void {
     if (!this.skyUniforms) return;
-    const baseSky = new THREE.Color(this.weather.config.skyColor);
-    const baseFog = new THREE.Color(this.weather.config.fogColor);
-    // Deepen zenith and keep horizon rich moonlit indigo-slate
-    this.skyUniforms.uZenithColor.value.copy(baseSky).multiplyScalar(0.55);
-    this.skyUniforms.uHorizonColor.value.copy(baseFog).lerp(new THREE.Color(0x1f3652), 0.22);
+    this._skyTmpA.setHex(this.weather.config.skyColor);
+    this._skyTmpB.setHex(this.weather.config.fogColor);
+    this._skyTmpC.setHex(sunWarmth > 0.12 ? 0xa89278 : 0x1f3652);
+    this.skyUniforms.uZenithColor.value.copy(this._skyTmpA).multiplyScalar(sunWarmth > 0.12 ? 0.78 : 0.55);
+    this.skyUniforms.uHorizonColor.value.copy(this._skyTmpB).lerp(this._skyTmpC, 0.26);
+    this.skyUniforms.uSunWarmth.value = sunWarmth;
+    this.skyUniforms.uCloudCover.value = cloudCover;
   }
 
   private addSceneBaseRig(): void {
@@ -480,10 +603,11 @@ export class GameEngine {
     this.scene.add(this.hemiLight);
     this.moonLight.castShadow = !this.isSoftwareGl && !isLow;
     if (this.moonLight.castShadow) {
-      this.moonLight.shadow.mapSize.set(quality === 'high' ? 2048 : 1024, quality === 'high' ? 2048 : 1024);
+      const shadowSize = quality === 'high' || quality === 'cinematic' ? 2048 : 1024;
+      this.moonLight.shadow.mapSize.set(shadowSize, shadowSize);
       this.moonLight.shadow.camera.near = 2;
       this.moonLight.shadow.camera.far = 70;
-      const d = 22;
+      const d = quality === 'cinematic' ? 26 : 22;
       this.moonLight.shadow.camera.left = -d;
       this.moonLight.shadow.camera.right = d;
       this.moonLight.shadow.camera.top = d;
@@ -515,15 +639,19 @@ export class GameEngine {
     this.cameraCtrl.camera.lookAt(menuObj.menuCameraLook);
 
     this.gameState = 'MENU';
-    this.activeDialogue = null;
-    this.dialogueQueue = [];
+    this.dialogueController.reset(false);
     this.voiceEncounter = null;
     this.activePuzzle = null;
     this.activeCutscene = null;
+    this.activeFlashback = null;
+    this.photoMode = false;
     this.chapterSummary = null;
     this.endingInfo = null;
     this.horrorFlashText = null;
     this.audio.setAmbienceMode('menu');
+    this.audio.setMusicState('menu');
+    this.audio.setIndoorAcoustics(false);
+    this.weather.setExclusionZones([]);
 
     if (this.renderer && !this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.cameraCtrl.camera);
@@ -533,7 +661,9 @@ export class GameEngine {
 
   public startNewGame(nightmareMode = false): void {
     this.audio.init(this.settings);
-    const initial = createInitialSave('prologue', nightmareMode);
+    const effDiff: DifficultyMode = nightmareMode ? 'nightmare' : this.settings.difficulty ?? 'normal';
+    const initial = createInitialSave('prologue', effDiff === 'nightmare');
+    initial.difficulty = effDiff;
     const old = SaveManager.loadGame();
     if (old) {
       initial.unlockedChapters = Array.from(new Set([...old.unlockedChapters, 'prologue']));
@@ -557,18 +687,25 @@ export class GameEngine {
 
   public startChapter(chapterId: ChapterId, nightmareMode = false): void {
     this.audio.init(this.settings);
-    const fresh = createInitialSave(chapterId, nightmareMode);
+    const effDiff: DifficultyMode = nightmareMode ? 'nightmare' : this.settings.difficulty ?? 'normal';
+    const fresh = createInitialSave(chapterId, effDiff === 'nightmare');
+    fresh.difficulty = effDiff;
     const existing = SaveManager.loadGame();
     if (existing) {
       fresh.unlockedChapters = Array.from(new Set([...existing.unlockedChapters, chapterId]));
+      fresh.assistedCompletions = existing.assistedCompletions ?? [];
+      fresh.unlockedMemories = existing.unlockedMemories ?? [];
     }
     SaveManager.saveGame(fresh);
     this.loadFromSave(fresh, chapterId === 'prologue');
   }
 
   public retryCheckpoint(): void {
+    this.audio.init(this.settings);
+    this.audio.setHidingTension(false);
     const saved = SaveManager.loadGame();
     if (saved && saved.chapter === this.chapter) {
+      saved.failureCounts = { ...this.failureCounts };
       this.loadFromSave(saved, false);
     } else {
       this.startChapter(this.chapter, this.nightmareMode);
@@ -582,8 +719,9 @@ export class GameEngine {
   public pauseGame(): void {
     if (this.gameState === 'PLAYING') {
       this.gameState = 'PAUSED';
+      this.photoMode = false;
       this.input.clearAll();
-      this.voiceEngine.pause();
+      this.dialogueController.pause();
       this.emitHUD();
     }
   }
@@ -591,17 +729,250 @@ export class GameEngine {
   public resumeGame(): void {
     if (this.gameState === 'PAUSED') {
       this.gameState = 'PLAYING';
-      this.voiceEngine.resume();
+      this.dialogueController.resume();
       this.emitHUD();
     }
   }
 
   public skipDialogue(): void {
-    if (!this.activeDialogue) return;
-    this.dialogueToken++;
-    this.dialogueAudioDriven = false;
-    this.voiceEngine.stopMain();
-    this.advanceDialogue();
+    if (this.activeFlashback) {
+      this.closeFlashback();
+      return;
+    }
+    if (this.cinematicDirector.isActive()) {
+      this.cinematicDirector.skip(this.cameraCtrl.camera);
+      this.emitHUD();
+      return;
+    }
+    if (this.dialogueController.isActive()) {
+      this.dialogueController.skipLine();
+      this.emitHUD();
+    }
+  }
+
+  public toggleDialoguePause(): void {
+    if (!this.dialogueController.isActive()) return;
+    this.dialogueController.togglePause();
+    if (this.activeFlashback) {
+      this.activeFlashback = {
+        ...this.activeFlashback,
+        paused: this.dialogueController.getPlaybackHUD().paused,
+      };
+    }
+    this.emitHUD();
+  }
+
+  public replayDialogueEntry(entry: SubtitleHistoryEntry): void {
+    this.audio.init(this.settings);
+    this.dialogueController.replayHistoryEntry(entry);
+    this.emitHUD();
+  }
+
+  public replayMemoryFlashback(memoryId: string): void {
+    const mem = MEMORY_FLASHBACKS.find((m) => m.id === memoryId);
+    if (!mem) return;
+    this.audio.init(this.settings);
+    this.triggerFlashbackOverlay(mem, true);
+  }
+
+  public closeFlashback(): void {
+    if (!this.activeFlashback) return;
+    this.activeFlashback = null;
+    this.dialogueController.skipSequence();
+    this.hemiLight.intensity = this.flashbackBaseHemiIntensity;
+    this.moonLight.color.setHex(this.flashbackBaseMoonColor);
+    this.setChapterMusicState();
+    this.emitHUD();
+  }
+
+  public toggleAssistMode(): void {
+    this.assistActive = !this.assistActive;
+    this.showNotification(
+      this.assistActive
+        ? {
+            bn: 'সাহায্য মোড চালু হয়েছে — নিশির গতি কিছুটা ধীর ও লুকানো সহজ।',
+            en: 'Assist Mode enabled — Nishi is slightly slower and stealth is more forgiving.',
+          }
+        : {
+            bn: 'সাহায্য মোড বন্ধ করা হয়েছে।',
+            en: 'Assist Mode disabled.',
+          },
+    );
+    this.emitHUD();
+  }
+
+  public showCurrentHint(): void {
+    const hint = CHAPTER_FAILURE_HINTS[this.chapter];
+    if (!hint) return;
+    this.activeChapterHint = hint;
+    this.chapterHintTimer = 9.0;
+    this.emitHUD();
+  }
+
+  public togglePhotoMode(): void {
+    if (this.gameState !== 'PLAYING' && this.gameState !== 'PAUSED') return;
+    if (this.photoMode) {
+      this.photoMode = false;
+      this.photoOrbitOffset.set(0, 0, 0);
+      this.emitHUD();
+      return;
+    }
+    // Safe-zone Photo Mode: strictly disabled during active chase, ambush, modals, or cutscenes
+    const inDanger = Boolean(
+      this.enemy &&
+        this.enemy.active &&
+        (this.enemy.state === 'CHASING' || this.enemy.state === 'AMBUSH_WARNING'),
+    );
+    if (inDanger || this.activePuzzle || this.voiceEncounter || this.activeFlashback) {
+      this.showNotification({
+        bn: 'বিপদের মুহূর্তে ফটো মোড চালু করা যাবে না—আগে নিরাপদ স্থানে যাও।',
+        en: 'Photo Mode is unavailable during active danger—reach safety first.',
+      });
+      return;
+    }
+    if (this.gameState === 'PAUSED') {
+      this.gameState = 'PLAYING';
+    }
+    this.photoMode = true;
+    this.photoOrbitOffset.set(0, 0, 0);
+    this.input.clearAll();
+    this.emitHUD();
+  }
+
+  public nudgePhotoCamera(dx: number, dy: number, dz: number): void {
+    if (!this.photoMode) return;
+    this.photoOrbitOffset.x = Math.max(-5, Math.min(5, this.photoOrbitOffset.x + dx));
+    this.photoOrbitOffset.y = Math.max(-1.2, Math.min(3.2, this.photoOrbitOffset.y + dy));
+    this.photoOrbitOffset.z = Math.max(-4.5, Math.min(4.5, this.photoOrbitOffset.z + dz));
+  }
+
+  public capturePhotoDataUrl(): string | null {
+    if (!this.renderer) return null;
+    this.renderFrame();
+    try {
+      return this.renderer.domElement.toDataURL('image/png');
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Optional 3-failure chapter skip with Bengali voice-narrated recap.
+   * Never auto-skips; preserves collected items/clues, grants ONLY mandatory flags/items
+   * (no optional collectibles, achievements, or Secret Ending unlock), and marks assisted completion.
+   */
+  public skipCurrentLevel(): void {
+    const fails = this.failureCounts[this.chapter] ?? 0;
+    if (fails < 3) return;
+    const recap = CHAPTER_SKIP_RECAPS[this.chapter];
+    if (!recap) return;
+
+    this.dialogueController.reset(false);
+    this.voiceEncounter = null;
+    this.activePuzzle = null;
+    this.activeFlashback = null;
+    this.failureCounts[this.chapter] = 0;
+
+    if (!this.assistedCompletions.includes(this.chapter)) {
+      this.assistedCompletions.push(this.chapter);
+    }
+    SaveManager.recordChapterComplete(this.chapter, true);
+
+    // Chapter 6 special case: advance cleanly to the Ancient Banyan Shrine so the player still plays the Final Decision!
+    if (this.chapter === 'chapter6') {
+      this.flags.passedFinalIllusion = true;
+      this.startCutscene(
+        {
+          id: 'skip_recap_chapter6',
+          lines: recap.lines,
+          duration: 6.5,
+          elapsed: 0,
+        },
+        () => {
+          const saved = SaveManager.loadGame() ?? createInitialSave('chapter6', this.nightmareMode);
+          saved.chapter = 'chapter6';
+          saved.checkpointId = 'chapter6_banyan_assisted';
+          saved.playerX = 84;
+          saved.playerZ = 0;
+          saved.lanternOn = true;
+          saved.lanternFuel = Math.max(saved.lanternFuel, 65);
+          saved.fear = 18;
+          saved.flags = { ...this.flags, passedFinalIllusion: true };
+          saved.inventory = Array.from(new Set([...this.inventoryIds, 'lantern', 'matches']));
+          saved.failureCounts = { ...this.failureCounts };
+          saved.assistedCompletions = [...this.assistedCompletions];
+          saved.unlockedMemories = [...this.unlockedMemories];
+          SaveManager.saveGame(saved);
+          this.loadFromSave(saved, false);
+        },
+      );
+      return;
+    }
+
+    const nextChapter = recap.nextChapter!;
+    const mergedFlags: StoryFlags = { ...this.flags };
+    const mergedInv = new Set<string>(this.inventoryIds);
+
+    // Grant ONLY mandatory progression requirements for the skipped chapter (never optional secrets!)
+    if (this.chapter === 'prologue') {
+      mergedFlags.spokeToBoatman = true;
+      mergedFlags.spokeToDadi = true;
+    } else if (this.chapter === 'chapter1') {
+      mergedFlags.gotLantern = true;
+      mergedFlags.gotMatches = true;
+      mergedFlags.lanternLit = true;
+      mergedFlags.readDiary = true;
+      mergedFlags.foundBackyardKey = true;
+      mergedFlags.unlockedBackDoor = true;
+      mergedFlags.examinedFootprints = true;
+      mergedInv.add('lantern');
+      mergedInv.add('matches');
+      mergedInv.add('old_diary');
+    } else if (this.chapter === 'chapter2') {
+      mergedFlags.forestPathChosen = 'footprints';
+      mergedFlags.foundGateKey = true;
+      mergedFlags.unlockedForestGate = true;
+      mergedFlags.escapedForest = true;
+      mergedInv.add('lantern');
+      mergedInv.add('matches');
+    } else if (this.chapter === 'chapter3') {
+      mergedFlags.solvedReflectionPuzzle = true;
+      mergedFlags.escapedPond = true;
+    } else if (this.chapter === 'chapter4') {
+      mergedFlags.solvedPhotoSequence = true;
+      mergedFlags.foundMansionMap = true;
+      mergedFlags.escapedVillage = true;
+      mergedInv.add('mansion_map');
+    } else if (this.chapter === 'chapter5') {
+      mergedFlags.solvedPortraitPuzzle = true;
+      mergedFlags.brokeCorridorLoop = true;
+      mergedFlags.solvedMansionSeal = true;
+      mergedFlags.escapedMansion = true;
+    }
+
+    const unlocked = Array.from(new Set([...this.unlockedChapters, this.chapter, nextChapter]));
+
+    this.startCutscene(
+      {
+        id: `skip_recap_${this.chapter}`,
+        lines: recap.lines,
+        duration: 6.5,
+        elapsed: 0,
+      },
+      () => {
+        const nextSave = createInitialSave(nextChapter, this.nightmareMode);
+        nextSave.difficulty = this.difficulty;
+        nextSave.flags = { ...mergedFlags };
+        nextSave.inventory = Array.from(mergedInv);
+        nextSave.unlockedChapters = unlocked;
+        nextSave.failureCounts = { ...this.failureCounts };
+        nextSave.assistedCompletions = [...this.assistedCompletions];
+        nextSave.unlockedMemories = [...this.unlockedMemories];
+        nextSave.completedDialogueIds = this.dialogueController.getCompletedSequences();
+        SaveManager.saveGame(nextSave);
+        this.loadFromSave(nextSave, false);
+      },
+    );
   }
 
   public skipCutscene(): void {
@@ -670,27 +1041,43 @@ export class GameEngine {
     this.addSceneBaseRig();
 
     this.chapter = save.chapter;
-    this.nightmareMode = save.nightmareMode;
+    this.difficulty = save.difficulty ?? (save.nightmareMode ? 'nightmare' : this.settings.difficulty ?? 'normal');
+    this.nightmareMode = this.difficulty === 'nightmare';
     this.checkpointId = save.checkpointId;
     this.flags = { ...save.flags };
     this.inventoryIds = [...save.inventory];
     this.unlockedChapters = Array.from(new Set([...save.unlockedChapters, save.chapter]));
+    this.failureCounts = { ...(save.failureCounts ?? {}) };
+    this.assistedCompletions = [...(save.assistedCompletions ?? [])];
+    this.unlockedMemories = Array.from(
+      new Set([...(save.unlockedMemories ?? []), ...(SaveManager.loadProfile().unlockedMemories ?? [])]),
+    );
+    this.dialogueController.setCompletedSequences(save.completedDialogueIds ?? []);
     this.triggeredEvents.clear();
-    this.dialogueQueue = [];
-    this.activeDialogue = null;
+    this.visitedLocations.clear();
+    this.locationBanner = null;
+    this.locationBannerTimer = 0;
+    this.activeChapterHint = null;
+    this.chapterHintTimer = 0;
+    this.activeFlashback = null;
+    this.photoMode = false;
     this.voiceEncounter = null;
     this.activePuzzle = null;
     this.chapterSummary = null;
     this.endingInfo = null;
     this.horrorFlashText = null;
+    this.nearbyHidingSpot = null;
+    this.audio.setHidingTension(false);
     this.rebuildCluesAndJournal();
     this.voiceEngine.preloadChapter(this.chapter);
 
+    const effQuality = this.resolveEffectiveQuality();
     const deps = {
       scene: this.scene,
       textures: this.textures,
       collision: this.collision,
       isLowGraphics: isLow,
+      quality: effQuality,
     };
 
     switch (this.chapter) {
@@ -701,7 +1088,7 @@ export class GameEngine {
         break;
       case 'chapter1':
         this.currentLevel = buildChapter1Level(deps);
-        this.hemiLight.intensity = 0.52;
+        this.hemiLight.intensity = 0.56;
         this.moonLight.intensity = 0.85;
         if (this.flags.unlockedBackDoor) this.collision.setColliderActive('house_back_door', false);
         break;
@@ -741,10 +1128,15 @@ export class GameEngine {
         break;
     }
 
+    this.flashbackBaseHemiIntensity = this.hemiLight.intensity;
+    this.flashbackBaseMoonColor = this.moonLight.color.getHex();
     this.weather.setConfig(this.scene, this.currentLevel.weather);
+    this.weather.setExclusionZones(this.currentLevel.rainExclusionZones ?? []);
+    this.weather.setRoofDripZones(this.currentLevel.roofDripZones ?? []);
     this.syncSkyToWeather();
     this.cameraCtrl.setBounds(this.currentLevel.cameraBounds);
     this.audio.setAmbienceMode(this.currentLevel.ambienceMode);
+    this.setChapterMusicState();
     this.horrorDirector.resetForChapter(this.scene, this.chapter, this.nightmareMode);
 
     // Spawn Arif
@@ -757,6 +1149,40 @@ export class GameEngine {
     this.player.teleport(spawnX, groundY, spawnZ, 1);
     this.player.stamina = save.stamina ?? 100;
     this.cameraCtrl.snapTo(spawnX, groundY, spawnZ);
+
+    // Restore V5.1 persistent outfit, wetness, dirtWear, umbrella & backpack state (backward-compatible with V5.0 saves)
+    this.openingBoatActive = false;
+    this.fadeTransition = null;
+    this.screenFade = null;
+    if (save.appearance) {
+      this.currentOutfit = save.appearance.outfit;
+      this.wetness = save.appearance.wetness;
+      this.dirtWear = save.appearance.dirtWear;
+      this.umbrellaAvailable = save.appearance.umbrellaAvailable;
+      this.umbrellaState = save.appearance.umbrellaState;
+      this.backpackState = save.appearance.backpackState;
+    } else {
+      this.currentOutfit =
+        this.chapter === 'prologue'
+          ? 'arrival'
+          : this.chapter === 'chapter1' && !this.flags.unlockedBackDoor
+            ? 'indoor'
+            : 'exploration';
+      this.wetness = this.chapter === 'chapter1' && !this.flags.unlockedBackDoor ? 0.08 : 0.25;
+      this.dirtWear =
+        this.chapter === 'chapter2' || this.chapter === 'chapter3'
+          ? 0.25
+          : this.chapter === 'chapter4' || this.chapter === 'chapter5' || this.chapter === 'chapter6'
+            ? 0.45
+            : 0.05;
+      this.umbrellaAvailable = true;
+      this.umbrellaState =
+        this.chapter === 'chapter1' && !this.flags.unlockedBackDoor ? 'parked_home' : 'stowed';
+      this.backpackState =
+        this.chapter === 'chapter1' && !this.flags.unlockedBackDoor ? 'placed_home' : 'worn';
+    }
+    this.umbrellaWasOpen = false;
+    this.applyAppearanceToWorld();
 
     // Configure lantern & fear
     this.lantern.configure(
@@ -771,12 +1197,77 @@ export class GameEngine {
     this.scene.add(nishiRig.root);
     this.enemy = new EnemyAI(nishiRig);
     this.configureEnemyForChapter(spawnX);
+    this.enemy.grantGracePeriod(3.2);
 
     if (this.renderer && !this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.cameraCtrl.camera);
     }
 
     this.playChapterIntro(save, playOpeningCutscene);
+  }
+
+  private runFadeTransition(
+    caption: LocalizedText | undefined,
+    onMidpoint: () => void,
+    holdSec = 0.65,
+  ): void {
+    this.fadeTransition = {
+      phase: 'in',
+      timer: 0,
+      durationIn: 0.55,
+      durationHold: holdSec,
+      durationOut: 0.65,
+      caption,
+      onMidpoint,
+      midpointFired: false,
+    };
+    this.screenFade = { opacity: 0.01, caption };
+    this.input.clearAll();
+    this.emitHUD();
+  }
+
+  private applyAppearanceToWorld(): void {
+    if (!this.player) return;
+    this.player.rig.wardrobe.applyAppearance(this.currentOutfit, this.wetness, this.dirtWear);
+    this.player.rig.setBackpackWorn(this.backpackState === 'worn');
+
+    // Single-instance backpack & umbrella prop consistency in Chapter 1 house
+    const homeBackpack = this.currentLevel?.dynamicObjects?.homeBackpack;
+    if (homeBackpack) {
+      homeBackpack.visible = this.backpackState === 'placed_home';
+    }
+    const umbrellaStand = this.currentLevel?.dynamicObjects?.umbrellaStand;
+    if (umbrellaStand) {
+      const rackUmbrella = umbrellaStand.userData.umbrellaMesh as THREE.Object3D | undefined;
+      if (rackUmbrella) {
+        rackUmbrella.visible = this.umbrellaState === 'parked_home';
+      }
+    }
+  }
+
+  private getChapterMusicState(): MusicState {
+    switch (this.chapter) {
+      case 'prologue':
+        return 'returning_home';
+      case 'chapter1':
+        return 'dadi_warning';
+      case 'chapter2':
+        return 'bamboo_forest';
+      case 'chapter3':
+        return 'silent_pond';
+      case 'chapter4':
+        return 'forgotten_village';
+      case 'chapter5':
+        return 'zamindar_mansion';
+      case 'chapter6':
+        return 'final_call';
+      default:
+        return 'nishi_presence';
+    }
+  }
+
+  private setChapterMusicState(): void {
+    this.audio.setMusicState(this.getChapterMusicState());
   }
 
   private configureEnemyForChapter(spawnX: number): void {
@@ -837,59 +1328,39 @@ export class GameEngine {
   }
 
   private playChapterIntro(save: SaveData, playOpeningCutscene: boolean): void {
-    if (playOpeningCutscene && this.chapter === 'prologue') {
-      this.startCutscene(
-        {
-          id: 'prologue_intro',
-          lines: [
-            { bn: '“কিছু ডাক কখনো উত্তর দিতে নেই...”', en: '"Some calls must never be answered..."' },
-            {
-              bn: 'সাত বছর পর দাদির চিঠি পেয়ে আরিফ ফিরে এসেছে তার পৈতৃক গ্রামে।',
-              en: 'Seven years later, a desperate letter from his grandmother draws Arif back to his ancestral village.',
-            },
-          ],
-          duration: 6.0,
-          elapsed: 0,
-        },
-        () => {
-          this.gameState = 'PLAYING';
-          this.queueDialogue([
-            {
-              speaker: { bn: 'আরিফ', en: 'Arif' },
-              text: {
-                bn: 'সন্ধ্যা হয়ে আসছে... বৃষ্টিটাও বাড়ছে। আগে মাঝির কাছ থেকে খোঁজ নিয়ে দাদির বাড়ি যাই।',
-                en: 'Dusk is falling... and the rain is picking up. Let me speak with the boatman and head to Dadi’s house.',
-              },
-              duration: 4.5,
-            },
-          ]);
-          this.emitHUD();
-        },
-      );
+    if ((playOpeningCutscene || !this.flags.boatArrivalCompleted) && this.chapter === 'prologue') {
+      this.startOpeningBoatSequence();
       return;
     }
 
     this.gameState = 'PLAYING';
 
     if (this.chapter === 'chapter1' && !this.flags.gotLantern) {
-      this.queueDialogue([
-        {
-          speaker: { bn: 'অজানা কণ্ঠ (বাইরে থেকে)', en: 'Familiar Voice (Outside)' },
-          text: { bn: '“আরিফ... দরজাটা খোল...”', en: '"Arif... open the door..."' },
-          duration: 4.2,
-          isWhisper: true,
-          category: 'nishi_imitation',
-          pan: 0.75,
-        },
-        {
-          speaker: { bn: 'আরিফ', en: 'Arif' },
-          text: {
-            bn: 'ওটা কি মায়ার গলা?! না... দাদি বলেছিলেন রাতে উত্তর না দিতে। আগে টেবিল থেকে হারিকেনটা জ্বালাই।',
-            en: 'Was that Maya’s voice?! No... Dadi warned me never to answer at night. First, let me light the hurricane lantern.',
-          },
-          duration: 4.8,
-        },
-      ]);
+      if (!this.flags.guidedSleepCompleted) {
+        // V5.1 Optional daily-life evening phase + guided sleep transition before midnight storm
+        this.flags.houseLampOn = true;
+        this.currentOutfit = 'indoor';
+        this.backpackState = 'placed_home';
+        this.umbrellaState = 'parked_home';
+        this.applyAppearanceToWorld();
+        this.hemiLight.intensity = 0.84;
+        this.moonLight.intensity = 0.92;
+        this.weather.setConfig(this.scene, {
+          rainIntensity: 0.34,
+          windStrength: 0.4,
+          fogColor: 0x0d1722,
+          fogDensity: 0.022,
+          lightningEnabled: false,
+          skyColor: 0x0a131f,
+        });
+        this.syncSkyToWeather();
+        this.showNotification({
+          bn: 'সন্ধ্যা গড়িয়ে রাত হচ্ছে—ঘরে একটু হাত-মুখ ধুয়ে, পানি খেয়ে বা বিছানায় [E] চেপে বিশ্রাম নিতে পারো।',
+          en: 'Evening settles inside the house—freshen up, drink water, explore, or press [E] at the bed to sleep.',
+        });
+      } else {
+        this.triggerChapter1MidnightCall();
+      }
     } else if (this.chapter === 'chapter2' && save.checkpointId === 'chapter2_start') {
       this.queueDialogue([
         {
@@ -986,11 +1457,337 @@ export class GameEngine {
     playLineAt(0);
   }
 
+  /**
+   * V5.1 Expanded 3-Scene River Boat Opening Cinematic (Fully Directed Camera):
+   * Scene 1: Atmospheric wide monsoon river glide, distant huts/trees/birds, gradual title reveal.
+   * Scene 2: 10-line grounded Bengali dialogue between Old Boatman & Arif (with Maya pause,
+   *          subtle distant thunder, and Arif's quiet zero-lip-movement inner thought).
+   * Scene 3: Slow docking at the village ghat, Arif stands & collects backpack from boat deck,
+   *          steps onto the pier, light drizzle begins (umbrella opens automatically),
+   *          Boatman delivers final warning, and camera smoothly hands off to gameplay.
+   */
+  private startOpeningBoatSequence(): void {
+    if (!this.player || !this.currentLevel) return;
+    const riverBoat = this.currentLevel.dynamicObjects?.riverBoat;
+    const journeyState = riverBoat?.userData.journeyState as
+      | {
+          active: boolean;
+          boatX: number;
+          boatZ: number;
+          speed: number;
+          rowPhase: number;
+          boatmanLookAtArif: number;
+          showBoatBackpack: boolean;
+          splashPulse?: number;
+        }
+      | undefined;
+    const seatAnchorNode = riverBoat?.userData.seatAnchorNode as THREE.Object3D | undefined;
+
+    this.gameState = 'PLAYING';
+    this.openingBoatActive = true;
+    this.lastOarSplashCycle = -1;
+    this.currentOutfit = 'arrival';
+    this.wetness = 0.04;
+    this.dirtWear = 0.04;
+    this.umbrellaAvailable = true;
+    this.umbrellaState = 'stowed';
+    this.backpackState = 'boat_beside';
+    this.applyAppearanceToWorld();
+
+    // V5.3 Warm hazy late-afternoon golden sun before monsoon dusk settles at the village ghat
+    this.hemiLight.intensity = 1.32;
+    this.moonLight.intensity = 1.62;
+    this.moonLight.color.setHex(0xebc18b);
+    this.weather.setConfig(this.scene, {
+      rainIntensity: 0.0,
+      windStrength: 0.24,
+      fogColor: 0x565047,
+      fogDensity: 0.0095,
+      lightningEnabled: false,
+      skyColor: 0x3b4d5d,
+    });
+    this.syncSkyToWeather(0.92, 0.42);
+    this.audio.setAmbienceMode('river');
+    this.audio.setMusicState('returning_home');
+
+    if (journeyState) {
+      journeyState.active = true;
+      journeyState.boatX = -88;
+      journeyState.boatZ = -0.7;
+      journeyState.speed = 1.15;
+      journeyState.rowPhase = 0;
+      journeyState.boatmanLookAtArif = 0.08;
+      journeyState.showBoatBackpack = true;
+      journeyState.splashPulse = 0;
+    }
+
+    if (riverBoat) {
+      riverBoat.position.set(-88, -0.46, -0.7);
+      riverBoat.updateMatrixWorld(true);
+    }
+    if (seatAnchorNode) {
+      seatAnchorNode.getWorldPosition(this._seatAnchor);
+    } else {
+      this._seatAnchor.set(-87.0, 0.04, -0.7);
+    }
+    this.player.setForcedPosture('boat_seated', this._seatAnchor, -Math.PI / 2);
+    this.cameraCtrl.camera.position.set(-79, 4.2, 13.8);
+    this.cameraCtrl.camera.lookAt(-87.5, 0.9, -0.7);
+
+    let boatX = -88;
+    let rowPhase = 0;
+    let targetBoatmanLook = 0.08;
+    let dockingStarted = false;
+    let steppedOntoPier = false;
+
+    const finishBoatArrival = () => {
+      this.openingBoatActive = false;
+      this.flags.boatArrivalCompleted = true;
+      this.flags.spokeToBoatman = true;
+      if (journeyState) {
+        journeyState.active = false;
+        journeyState.boatX = -39.8;
+        journeyState.speed = 0;
+        journeyState.showBoatBackpack = false;
+      }
+      this.backpackState = 'worn';
+      this.umbrellaState = 'stowed';
+      this.applyAppearanceToWorld();
+
+      // Transition cleanly to moody late-dusk monsoon drizzle at the ghat (umbrella opens automatically!)
+      this.hemiLight.intensity = 1.02;
+      this.moonLight.intensity = 1.24;
+      this.moonLight.color.setHex(0x8aa7c7);
+      this.weather.setConfig(this.scene, this.currentLevel!.weather);
+      this.syncSkyToWeather(0.0, 0.68);
+      this.audio.setAmbienceMode('village');
+
+      const pierGroundY = this.collision.getGroundHeight(-35.2, 0.25, 0.5);
+      this.player?.setForcedPosture('none');
+      this.player?.teleport(-35.2, pierGroundY, 0.25, 1);
+      this.cameraCtrl.snapTo(-35.2, pierGroundY, 0.25);
+
+      this.saveCheckpoint('prologue_ghat_arrival');
+
+      // Boatman's final warning as Arif begins walking into the village
+      this.queueDialogue(
+        [
+          {
+            id: BOATMAN_FINAL_WARNING.id,
+            speaker: BOATMAN_FINAL_WARNING.displaySpeaker,
+            text: BOATMAN_FINAL_WARNING.text,
+            duration: BOATMAN_FINAL_WARNING.duration,
+            pan: -0.25,
+          },
+        ],
+        { mode: 'ambient' },
+      );
+      this.emitHUD();
+    };
+
+    const lines: DialogueLine[] = OPENING_BOAT_DIALOGUE.map((line) => ({
+      id: line.id,
+      speaker: line.displaySpeaker,
+      text: line.text,
+      isInnerThought: line.isInnerThought,
+      blocking: true,
+      duration: line.duration + (line.postPauseSec ?? 0),
+      pan: line.speaker === 'boatman' ? -0.18 : 0,
+    }));
+
+    this.cinematicDirector.play(
+      {
+        id: 'opening_river_boat_v51',
+        chapter: 'prologue',
+        lines,
+        preDialogueDelaySec: 6.4,
+        postDialogueTailSec: 4.2,
+        titleReveal: {
+          startSec: 1.0,
+          endSec: 5.8,
+          main: 'NISHI',
+          sub: 'THE MIDNIGHT CALL',
+          bengali: 'নিশি — নিশির ডাক',
+        },
+        onLineChange: (idx) => {
+          const meta = OPENING_BOAT_DIALOGUE[idx];
+          if (!meta) return;
+          targetBoatmanLook = meta.boatmanTurnsToArif ? 0.52 : meta.speaker === 'boatman' ? 0.34 : 0.14;
+          if (meta.triggerThunderBefore) {
+            this.audio.playThunder();
+            this.weather.triggerLightning(this.settings.reducedFlashing);
+            this.player?.triggerThunderFlinch();
+          }
+        },
+        updateCamera: (dt, elapsed, lineIdx, camera) => {
+          const isPostTail = lineIdx >= lines.length - 1 && !this.dialogueController.isActive();
+
+          // Smoothly glide boat from mid-river (-88) to village ghat (-39.8)
+          const targetDockX = -39.8;
+          const remaining = Math.max(0, targetDockX - boatX);
+          const cruiseSpeed = isPostTail
+            ? Math.min(2.6, remaining * 1.4)
+            : elapsed < 6.4
+              ? 1.18
+              : Math.max(0.45, Math.min(1.25, remaining / 18));
+          boatX = Math.min(targetDockX, boatX + cruiseSpeed * dt);
+
+          // Advance rowing cycle & trigger synchronized audio + physical water oar splashes
+          if (cruiseSpeed > 0.22) {
+            rowPhase += dt * (1.55 + cruiseSpeed * 0.45);
+            const cycle = Math.floor((rowPhase + 0.5) / (Math.PI * 2));
+            if (cycle !== this.lastOarSplashCycle) {
+              this.lastOarSplashCycle = cycle;
+              this.audio.playOarSplash(-0.2);
+              if (journeyState) {
+                journeyState.splashPulse = (journeyState.splashPulse ?? 0) + 1;
+              }
+            }
+          }
+
+          // Smooth cinematic progression: warm hazy late afternoon -> cool monsoon dusk as ghat nears
+          const journeyProgress = THREE.MathUtils.clamp((boatX - -88) / (targetDockX - -88), 0, 1);
+          const duskCurve = journeyProgress * journeyProgress * (3 - 2 * journeyProgress);
+          this.hemiLight.intensity = THREE.MathUtils.lerp(1.32, 1.02, duskCurve);
+          this.moonLight.intensity = THREE.MathUtils.lerp(1.62, 1.24, duskCurve);
+          this._skyTmpA.setHex(0xebc18b);
+          this._skyTmpB.setHex(0x8aa7c7);
+          this.moonLight.color.copy(this._skyTmpA).lerp(this._skyTmpB, duskCurve);
+
+          // Gradually cool scene fog & sky dome sun warmth without recreating objects
+          this._skyTmpA.setHex(0x565047);
+          this._skyTmpB.setHex(0x102033);
+          this._skyTmpA.lerp(this._skyTmpB, duskCurve);
+          if (this.scene.fog instanceof THREE.FogExp2) {
+            this.scene.fog.color.copy(this._skyTmpA);
+            this.scene.fog.density = THREE.MathUtils.lerp(0.0095, 0.0195, duskCurve);
+          }
+          this._skyTmpC.setHex(0x3b4d5d).lerp(this._skyTmpB.setHex(0x0b1626), duskCurve);
+          if (this.scene.background instanceof THREE.Color) {
+            this.scene.background.copy(this._skyTmpC);
+          }
+          if (this.skyUniforms) {
+            this.skyUniforms.uSunWarmth.value = THREE.MathUtils.lerp(0.92, 0.06, duskCurve);
+            this.skyUniforms.uCloudCover.value = THREE.MathUtils.lerp(0.42, 0.68, duskCurve);
+            this.skyUniforms.uZenithColor.value.copy(this._skyTmpC).multiplyScalar(0.68);
+            this.skyUniforms.uHorizonColor.value.copy(this._skyTmpA).lerp(this._skyTmpC, 0.25);
+          }
+
+          if (journeyState) {
+            journeyState.boatX = boatX;
+            journeyState.speed = cruiseSpeed;
+            journeyState.rowPhase = rowPhase;
+            journeyState.boatmanLookAtArif = THREE.MathUtils.damp(
+              journeyState.boatmanLookAtArif,
+              targetBoatmanLook,
+              3.5,
+              dt,
+            );
+          }
+
+          // Shot 6: Docking, picking up backpack, stepping onto village ghat
+          if (isPostTail && remaining < 2.5 && !dockingStarted) {
+            dockingStarted = true;
+            if (journeyState) journeyState.showBoatBackpack = false;
+            this.backpackState = 'worn';
+            this.applyAppearanceToWorld();
+            this.player?.triggerBackpackAnim();
+            this.audio.playClothRustle();
+          }
+
+          if (isPostTail && remaining < 0.45 && !steppedOntoPier) {
+            steppedOntoPier = true;
+            const pierGroundY = this.collision.getGroundHeight(-35.2, 0.25, 0.5);
+            this.player?.setForcedPosture('none');
+            this.player?.teleport(-35.2, pierGroundY, 0.25, 1);
+            // Light rain begins gently as Arif steps onto the ghat
+            this.weather.setConfig(this.scene, {
+              ...this.currentLevel!.weather,
+              rainIntensity: 0.34,
+            });
+            this.syncSkyToWeather(0.0, 0.68);
+          } else if (!steppedOntoPier && this.player) {
+            // Exact 1:1 attachment to boat's bow bench anchor node so Arif never floats or drifts on waves
+            if (seatAnchorNode) {
+              riverBoat?.updateMatrixWorld(true);
+              seatAnchorNode.getWorldPosition(this._seatAnchor);
+            } else {
+              this._seatAnchor.set(boatX + 1.02, 0.04, -0.7);
+            }
+            this.player.setForcedPosture('boat_seated', this._seatAnchor, -Math.PI / 2);
+          }
+
+          // V5.3 6-Shot Directed Cinematic Camera Storyboard
+          if (elapsed < 3.6) {
+            // Shot 1: Wide river establishing shot across hazy golden water, Kashful banks & drifting birds
+            const t1 = elapsed / 3.6;
+            this._boatCamTarget.set(boatX + 9.0 - t1 * 2.8, 4.25 - t1 * 0.55, 13.8 - t1 * 2.4);
+            this._boatLookTarget.set(boatX - 0.2, 0.9, -1.6);
+          } else if (elapsed < 6.4) {
+            // Shot 2: Boat reveal sweeping closer to sculpted wooden hull, trailing wake & rhythmic oar splashes
+            const t2 = (elapsed - 3.6) / 2.8;
+            this._boatCamTarget.set(boatX + 5.4 - t2 * 2.6, 2.95 - t2 * 0.75, 9.8 - t2 * 3.8);
+            this._boatLookTarget.set(boatX + 0.1, 0.75, -0.6);
+          } else if (isPostTail) {
+            // Shot 6: Ghat docking arrival & smooth pull toward third-person gameplay camera
+            this._boatCamTarget.set(steppedOntoPier ? -35.2 : boatX + 4.2, 2.65, steppedOntoPier ? 10.6 : 7.6);
+            this._boatLookTarget.set(steppedOntoPier ? -34.2 : boatX + 1.6, 1.35, -0.3);
+          } else if (lineIdx <= 1) {
+            // Shot 3: Arif close-up seated in bow gazing across the hazy village river
+            this._boatCamTarget.set(boatX + 3.05, 1.82, 3.25);
+            this._boatLookTarget.set(boatX + 0.92, 1.08, -0.68);
+          } else if (lineIdx === 3 || lineIdx === 4) {
+            // Shot 4a: Intimate over-the-shoulder angle capturing Boatman's uneasy reaction to Maya's name
+            this._boatCamTarget.set(boatX + 2.45, 1.92, 3.15);
+            this._boatLookTarget.set(boatX - 0.85, 1.05, -0.7);
+          } else if (lineIdx >= 7) {
+            // Shot 5: Mystery foreshadowing moody low/wide profile as monsoon dusk & distant thunder gather
+            const sideShift = lineIdx === 9 ? 3.25 : 4.2;
+            this._boatCamTarget.set(boatX + sideShift, lineIdx === 9 ? 1.8 : 2.15, lineIdx === 9 ? 3.45 : 5.9);
+            this._boatLookTarget.set(boatX + 0.65, 1.12, -0.85);
+          } else {
+            // Shot 4b: Conversational medium two-shot across the wooden country boat
+            const sideBias = lineIdx % 2 === 0 ? -0.45 : 0.65;
+            this._boatCamTarget.set(boatX + 1.85 + sideBias, 2.02, 5.05);
+            this._boatLookTarget.set(boatX + sideBias * 0.45, 1.05, -0.7);
+          }
+
+          camera.position.lerp(this._boatCamTarget, Math.min(1, dt * 2.45));
+          camera.lookAt(this._boatLookTarget);
+        },
+        onComplete: finishBoatArrival,
+      },
+      this.cameraCtrl.camera,
+    );
+    this.emitHUD();
+  }
+
+  private triggerChapter1MidnightCall(): void {
+    this.queueDialogue([
+      {
+        speaker: { bn: 'অজানা কণ্ঠ (বাইরে থেকে)', en: 'Familiar Voice (Outside)' },
+        text: { bn: '“আরিফ... দরজাটা খোল...”', en: '"Arif... open the door..."' },
+        duration: 4.2,
+        isWhisper: true,
+        category: 'nishi_imitation',
+        pan: 0.75,
+      },
+      {
+        speaker: { bn: 'আরিফ', en: 'Arif' },
+        text: {
+          bn: 'ওটা কি মায়ার গলা?! না... দাদি বলেছিলেন রাতে উত্তর না দিতে। আগে টেবিল থেকে হারিকেনটা জ্বালাই।',
+          en: 'Was that Maya’s voice?! No... Dadi warned me never to answer at night. First, let me light the hurricane lantern.',
+        },
+        duration: 4.8,
+      },
+    ]);
+  }
+
   private saveCheckpoint(checkpointId: string): void {
     if (!this.player) return;
     this.checkpointId = checkpointId;
     const data: SaveData = {
-      version: 2,
+      version: 3,
       timestamp: Date.now(),
       chapter: this.chapter,
       checkpointId,
@@ -1001,12 +1798,26 @@ export class GameEngine {
       fear: this.fear.value,
       stamina: this.player.stamina,
       nightmareMode: this.nightmareMode,
+      difficulty: this.difficulty,
       inventory: [...this.inventoryIds],
       clues: this.clues.map((c) => c.en),
       unlockedChapters: [...this.unlockedChapters],
+      failureCounts: { ...this.failureCounts },
+      assistedCompletions: [...this.assistedCompletions],
+      completedDialogueIds: this.dialogueController.getCompletedSequences(),
+      unlockedMemories: [...this.unlockedMemories],
       flags: { ...this.flags },
+      appearance: {
+        outfit: this.currentOutfit,
+        wetness: Math.round(this.wetness * 100) / 100,
+        dirtWear: Math.round(this.dirtWear * 100) / 100,
+        umbrellaAvailable: this.umbrellaAvailable,
+        umbrellaState: this.umbrellaState,
+        backpackState: this.backpackState,
+      },
     };
     SaveManager.saveGame(data);
+    this.autoSaveNoticeTimer = 2.6;
     this.showNotification({ bn: 'চেকপয়েন্ট সংরক্ষিত হয়েছে', en: 'Checkpoint Saved' });
   }
 
@@ -1027,21 +1838,83 @@ export class GameEngine {
     this.checkCollectibleAchievements();
   }
 
+  private checkMemoryFlashbacks(): void {
+    for (const mem of MEMORY_FLASHBACKS) {
+      if (this.unlockedMemories.includes(mem.id)) continue;
+      if (Boolean(this.flags[mem.requiredFlag])) {
+        this.unlockedMemories.push(mem.id);
+        SaveManager.recordMemoryUnlocked(mem.id);
+        this.triggerFlashbackOverlay(mem, false);
+        break;
+      }
+    }
+  }
+
+  private triggerFlashbackOverlay(
+    mem: (typeof MEMORY_FLASHBACKS)[number],
+    isReplay: boolean,
+  ): void {
+    this.flashbackBaseHemiIntensity = this.hemiLight.intensity;
+    this.flashbackBaseMoonColor = this.moonLight.color.getHex();
+    // Warm golden nostalgic lighting shift during memory flashback
+    this.hemiLight.intensity = Math.min(1.35, this.flashbackBaseHemiIntensity + 0.45);
+    this.moonLight.color.setHex(0xf2c680);
+    this.audio.setMusicState('maya_memories');
+
+    this.activeFlashback = {
+      id: mem.id,
+      title: mem.title,
+      subtitle: mem.subtitle,
+      speaker: mem.speaker,
+      narration: mem.narration,
+      progress: 0,
+      paused: false,
+      isReplay,
+    };
+
+    this.dialogueController.enqueue({
+      sequenceId: isReplay ? undefined : `flashback_${mem.id}`,
+      chapter: mem.chapter,
+      mode: 'blocking',
+      recordHistory: !isReplay,
+      lines: [
+        {
+          id: mem.id,
+          speaker: mem.speaker,
+          text: mem.narration,
+          isInnerThought: true,
+          blocking: true,
+          duration: 6.2,
+        },
+      ],
+      onComplete: () => {
+        if (this.activeFlashback?.id === mem.id) {
+          this.activeFlashback = null;
+          this.hemiLight.intensity = this.flashbackBaseHemiIntensity;
+          this.moonLight.color.setHex(this.flashbackBaseMoonColor);
+          this.setChapterMusicState();
+          this.emitHUD();
+        }
+      },
+    });
+    this.emitHUD();
+  }
+
   private rebuildCluesAndJournal(): void {
     const list: LocalizedText[] = [];
     const journal: JournalEntry[] = [];
 
     list.push({
-      bn: 'দাদির সতর্কতা: রাতে কেউ নাম ধরে ডাকলে কখনো উত্তর দেবে না।',
-      en: "Dadi's Warning: Never answer a voice calling your name in the night.",
+      bn: 'দাদির সতর্কতা: রাতে কেউ নাম ধরে ডাকলে কখনো উত্তর দেবে না। সব ডাকের উত্তর দিতে নেই।',
+      en: "Dadi's Warning: Never answer a voice calling your name in the night. Not every call should be answered.",
     });
     journal.push({
       id: 'j_prologue',
       chapter: 'prologue',
       title: { bn: 'গ্রামে ফেরা', en: 'Returning to the Village' },
       body: {
-        bn: 'সাত বছর পর দাদির চিঠি পেয়ে গ্রামে ফিরেছি। বুড়ো মাঝি আর দাদি—দুজনের চোখেই অদ্ভুত ভয়। রাতে নাকি আবার মায়ার গলার মতো ডাক শোনা যাচ্ছে।',
-        en: 'Returned after seven years because of Dadi’s letter. Both the old boatman and Dadi are terrified—something has begun mimicking Maya’s voice again at night.',
+        bn: 'তিন বছর পর দাদির জরুরি চিঠি পেয়ে গ্রামে ফিরেছি। বুড়ো মাঝি আর দাদি—দুজনের চোখেই অদ্ভুত ভয়। রাতে নাকি আবার চেনা কণ্ঠে ডাক শোনা যাচ্ছে।',
+        en: 'Returned after three years because of Dadi’s urgent letter. Both the old boatman and Dadi are terrified—something has begun mimicking familiar voices again at night.',
       },
     });
 
@@ -1055,7 +1928,7 @@ export class GameEngine {
         chapter: 'chapter1',
         title: { bn: 'দাদির ডায়েরি ও নিশির নিয়ম', en: "Dadi's Diary & The Rule of Nishi" },
         body: {
-          bn: 'মধ্যরাতে দরজার বাইরে থেকে চেনা কণ্ঠে ডাক এলো। দাদির ডায়েরিতে স্পষ্ট লেখা: নিশি কেবল পরিচিত কণ্ঠ নকল করে, কিন্তু ভেজা কাদায় পায়ের ছাপ ফেলতে পারে না।',
+          bn: 'মধ্যরাতে দরজার বাইরে থেকে মায়ার মতো কণ্ঠে ডাক এলো। দাদির ডায়েরিতে স্পষ্ট লেখা: নিশি কেবল পরিচিত কণ্ঠ নকল করে, কিন্তু ভেজা কাদায় পায়ের ছাপ ফেলতে পারে না।',
           en: 'At midnight a familiar voice begged outside. Dadi’s diary makes one rule clear: Nishi imitates loved voices, yet leaves no physical wet footprints in mud.',
         },
       });
@@ -1070,8 +1943,8 @@ export class GameEngine {
         chapter: 'chapter2',
         title: { bn: 'বাঁশবনের সতর্কতা', en: 'Warning in the Bamboo Forest' },
         body: {
-          bn: 'ভাঙা লণ্ঠনের পাশে মায়ার শৈশবের ছবি পেলাম। ও নিজেই আমার জন্য চিহ্ন রেখে গেছে—যাতে আমি ভুল ডাকের ফাঁদে না পড়ি।',
-          en: 'Found Maya’s childhood photograph beside a broken lantern. She left clues deliberately so I would not fall for Nishi’s calls.',
+          bn: 'ভাঙা লণ্ঠনের পাশে মায়া রহমানের শৈশবের ছবি পেলাম। ও নিজেই সতর্কতার চিহ্ন রেখে গেছে—যাতে আমি ভুল ডাকের ফাঁদে না পড়ি।',
+          en: 'Found Maya Rahman’s childhood photograph beside a broken lantern. She left warning clues so I would not fall for Nishi’s calls.',
         },
       });
     }
@@ -1092,31 +1965,31 @@ export class GameEngine {
     }
     if (this.flags.foundMissingRecords || this.flags.foundSchoolDiary) {
       list.push({
-        bn: 'নিখোঁজ খাতা: ১৯৮৪–২০১৯ পর্যন্ত ১৭ জন গ্রামবাসী রাতের ডাকে হারিয়েছে। ছবির ক্রম—বন্যার রাত → বটতলা → ভাঙা ঘাট → জমিদারবাড়ি।',
-        en: 'Vanished Ledger: 17 villagers lost to midnight calls. Timeline — Flood Night → Banyan → Silent Dock → Zamindar Mansion.',
+        bn: 'নিখোঁজ খাতা: বহু বছর ধরে গ্রামবাসীরা রাতের ডাকে হারিয়েছে। ছবির ক্রম—বন্যার রাত → বটতলা → ভাঙা ঘাট → জমিদারবাড়ি।',
+        en: 'Vanished Ledger: Villagers lost to midnight calls across decades. Timeline — Flood Night → Banyan → Silent Dock → Zamindar Mansion.',
       });
       journal.push({
         id: 'j_ch4',
         chapter: 'chapter4',
-        title: { bn: '১৭ জন নিখোঁজ ও প্রাথমিক বিদ্যালয়', en: 'Seventeen Vanished & The Old School' },
+        title: { bn: 'নিখোঁজ তালিকা ও প্রাথমিক বিদ্যালয়', en: 'Missing Records & The Old School' },
         body: {
-          bn: 'শিমুলতলী প্রাথমিক বিদ্যালয়ের নথিতে ১৭ জন নিখোঁজের নাম। মায়া জমিদারবাড়ির পুরোনো ইতিহাস খুঁজে বের করতে গিয়েছিল—সেই মানচিত্র এখন আমার হাতে।',
-          en: 'The village ledger records 17 people claimed by midnight voices. Maya traced the origin to the ruined Zamindar Mansion; her red-ink map is now in my hands.',
+          bn: 'শিমুলতলী প্রাথমিক বিদ্যালয়ের নথিতে নিখোঁজ গ্রামবাসীদের নাম। তিন বছর আগে মায়া রহমান জমিদারবাড়ির পুরোনো ইতিহাস খুঁজে বের করতে গিয়েছিল—সেই মানচিত্র এখন আমার হাতে।',
+          en: 'The village ledger records everyone claimed by midnight voices. Three years ago Maya Rahman traced the origin to the ruined Zamindar Mansion; her red-ink map is now in my hands.',
         },
       });
     }
     if (this.flags.foundMayaFinalDiary || this.flags.foundZamindarChronicle) {
       list.push({
-        bn: 'শতবর্ষী সত্য: ১৩১৮ বঙ্গাব্দে বটতলায় একাকী ত্যাগ করা মেয়েটির নাম মুছে ফেলা হয়েছিল। মায়া আরিফকে বাঁচাতে ডাক নিজের ওপর নিয়েছিল।',
-        en: 'The Buried Truth: In 1911 a betrayed girl was abandoned under the banyan tree. Maya took the curse upon herself to shield Arif.',
+        bn: 'আশি বছর আগের সত্য: বন্যার রাতে জমিদার নিচু গুদামে গ্রামবাসীদের তালাবদ্ধ রেখেছিলেন। তিন বছর আগে নিশি আরিফের গলা নকল করে মায়াকে এখানে ডেকে এনেছিল।',
+        en: 'Truth From 80 Years Ago: During a devastating flood, the Zamindar locked villagers in a low storage chamber. Three years ago, Nishi imitated Arif’s voice to lure Maya here.',
       });
       journal.push({
         id: 'j_ch5',
         chapter: 'chapter5',
-        title: { bn: 'জমিদারবাড়ির ভূগর্ভস্থ সত্য', en: 'Truth in the Flooded Cellar' },
+        title: { bn: 'মায়ার শেষ ডায়েরি ও বন্যার সত্য', en: "Maya's Final Diary & The Flood Truth" },
         body: {
-          bn: 'মায়া মারা যায়নি, ও আমাকে বাঁচাতে নিজের জীবন বাজি রেখেছিল। শত বছর আগে গ্রামবাসীদের নীরব অপরাধই এই নিশির জন্ম দিয়েছে। ভোরের আগে বটতলায় গিয়ে সত্যটা বলতেই হবে।',
-          en: 'Maya stepped into the dark to protect me. A century-old betrayal buried beneath the banyan tree birthed Nishi’s sorrow. Before dawn, I will face her at the banyan.',
+          bn: 'অবশেষে সত্যটা জানলাম... তিন বছর আগে নিশি আমার গলা নকল করে মায়াকে এই গোপন কক্ষে ডেকে এনেছিল। মায়া শেষ মুহূর্তে লিখে গেছে—আমি যেন তাকে খুঁজতে গিয়ে নিজের জীবন হারিয়ে না ফেলি। আশি বছর আগে বন্যার রাতে তালাবদ্ধ গুদামে হারিয়ে যাওয়া মানুষদের চাপা শোক থেকেই এই নিশির জন্ম।',
+          en: 'At last I know the truth... three years ago Nishi mimicked my voice and lured Maya into this hidden chamber. In her final words she asked me to live. Nishi was born from the suppressed grief of villagers locked inside the flooded storage chamber eighty years ago.',
         },
       });
     }
@@ -1137,20 +2010,12 @@ export class GameEngine {
     this.emitHUD();
   }
 
-  private recordSubtitleHistory(speaker: LocalizedText, text: LocalizedText, isWhisper?: boolean): void {
-    this.subtitleHistory.push({
-      id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      speaker,
-      text,
-      timestamp: Date.now(),
-      isWhisper,
-    });
-    if (this.subtitleHistory.length > 20) {
-      this.subtitleHistory.shift();
-    }
-  }
-
-  private triggerSpatialNishiVoice(textBn: string, pan = 0, isWhisper = true, priority: 'cinematic' | 'story' | 'ambient' = 'cinematic'): void {
+  private triggerSpatialNishiVoice(
+    textBn: string,
+    pan = 0,
+    isWhisper = true,
+    priority: 'cinematic' | 'story' | 'ambient' = 'cinematic',
+  ): void {
     this.audio.playNishiVoice(textBn, pan, this.settings.voiceVolume);
     void this.voiceEngine.play({
       textBn,
@@ -1160,66 +2025,32 @@ export class GameEngine {
     });
   }
 
-  private queueDialogue(lines: DialogueLine[]): void {
-    this.dialogueQueue.push(...lines);
-    if (!this.activeDialogue) {
-      this.advanceDialogue();
-    }
-  }
+  private queueDialogue(
+    lines: DialogueLine[],
+    opts?: {
+      mode?: DialogueMode;
+      sequenceId?: string;
+      onComplete?: () => void;
+    },
+  ): void {
+    const inferredMode: DialogueMode =
+      opts?.mode ??
+      (opts?.onComplete || lines.some((l) => l.blocking) || lines.length > 1
+        ? 'blocking'
+        : 'ambient');
 
-  private advanceDialogue(): void {
-    const token = ++this.dialogueToken;
-    this.dialogueAudioDriven = false;
-
-    if (this.dialogueQueue.length === 0) {
-      this.activeDialogue = null;
-      this.dialogueTimer = 0;
-      this.emitHUD();
-      return;
-    }
-
-    const next = this.dialogueQueue.shift()!;
-    this.activeDialogue = { ...next, audioSynced: false };
-    this.dialogueTimer = next.duration ?? 4.4;
-    this.recordSubtitleHistory(next.speaker, next.text, next.isWhisper);
-
-    if (next.isWhisper) {
-      this.audio.playNishiVoice(next.text.bn, next.pan ?? 0, this.settings.voiceVolume);
-    }
-
-    // Play prerecorded Gemini Bengali voice and synchronize subtitle completion to real audio `onended`!
-    void this.voiceEngine
-      .play({
-        id: next.id,
-        textBn: next.text.bn,
-        pan: next.pan,
-        worldPos: next.worldPos,
-        isWhisper: next.isWhisper,
-        priority: next.isWhisper ? 'cinematic' : 'story',
-        onStart: (_entry, durationSec) => {
-          if (this.dialogueToken !== token || !this.activeDialogue) return;
-          this.dialogueAudioDriven = true;
-          this.activeDialogue.audioSynced = true;
-          // Safety ceiling slightly above actual clip length in case browser suspends onended
-          this.dialogueTimer = Math.max(durationSec + 1.2, 2.5);
-          this.emitHUD();
-        },
-        onEnded: () => {
-          if (this.dialogueToken !== token) return;
-          this.scheduleStoryTimeout(() => {
-            if (this.dialogueToken === token && this.gameState === 'PLAYING') {
-              this.advanceDialogue();
-            }
-          }, 350);
-        },
-      })
-      .then((started) => {
-        if (!started && this.dialogueToken === token) {
-          this.dialogueAudioDriven = false;
+    this.dialogueController.enqueue({
+      lines,
+      mode: inferredMode,
+      chapter: this.chapter,
+      sequenceId: opts?.sequenceId,
+      onComplete: opts?.onComplete,
+      onLineStart: (line) => {
+        if (line.isWhisper) {
+          this.audio.playNishiVoice(line.text.bn, line.pan ?? 0, this.settings.voiceVolume);
         }
-      });
-
-    this.emitHUD();
+      },
+    });
   }
 
   public resolveVoiceChoice(action: 'answer' | 'ignore' | 'investigate' | 'hide' | 'follow'): void {
@@ -1640,36 +2471,38 @@ export class GameEngine {
 
       if (choice === 'truth' && this.hasCompleteEvidence()) {
         this.flags.finalChoice = 'truth';
+        this.audio.setMusicState('ending_song');
         this.triggerEnding({
           type: 'secret',
           dawnScene: true,
-          title: { bn: 'ভুলে যাওয়া সত্য (গোপন পরিণতি)', en: 'The Forgotten Truth (Secret Ending)' },
+          title: { bn: 'ভুলে যাওয়া সত্য (গোপন ও প্রকৃত পরিণতি)', en: 'The Forgotten Truth (Canonical True Ending)' },
           description: {
-            bn: 'আরিফ বটতলার নিচে চাপা পড়া শতবর্ষী নাম ও মায়ার ত্যাগের সত্য সবার সামনে উচ্চারণ করে। নিশির ভয়াল রূপ মিলিয়ে যায় এক ক্লান্ত, পরিত্যক্ত মেয়ের ছায়ায়—অবশেষে সে স্বীকৃতি পেয়ে মুক্তি পায়।',
-            en: 'Arif speaks aloud the century-old name buried beneath the banyan tree and reveals Maya’s selfless sacrifice. Nishi’s monstrous form dissolves into a weary, forgotten girl who finally finds peace after a hundred years of silence.',
+            bn: 'আরিফ আশি বছর আগের বন্যার রাতে হারিয়ে যাওয়া গ্রামবাসীদের চাপা সত্য স্বীকার করে এবং নিশির প্রতারণা প্রত্যাখ্যান করে। ভোরের সোনালি আলোয় পুকুরপাড়ে মায়ার স্মৃতির কণ্ঠ ভেসে ওঠে: “আমাকে খুঁজতে গিয়ে নিজেকে হারিয়ে ফেলিস না, আরিফ। আমাদের স্মৃতিগুলোই যথেষ্ট। এবার তুই বেঁচে থাক।”',
+            en: 'Arif refuses Nishi’s deception and acknowledges the forgotten villagers lost in the flood eighty years ago. As golden sunrise breaks beside the pond, Maya’s remembered voice speaks softly: "Do not lose yourself searching for me, Arif. Our memories are enough. Now live."',
           },
           epilogue: {
-            bn: 'সোনালি রোদ আর ভোরের পাখির ডাকে শিমুলতলী গ্রাম জেগে ওঠে। কুয়াশার ওপারে মায়ার হারানো কাঁচের চুড়ি সূর্যের আলোয় ঝিকমিক করে—রাতের অভিশাপ চিরতরে ভেঙে গেছে। (নাইটমেয়ার মোড আনলক হয়েছে)',
-            en: 'Golden sunlight and morning birdsong sweep across Shimultoli village. Beyond the lifting mist, Maya’s legacy endures in peace—the midnight curse is broken forever. (Nightmare Mode Unlocked)',
+            bn: 'আরিফ চোখ মুছে ফিসফিস করে: “ভালো থাকিস, মায়া।” গ্রামবাসীরা অবশেষে ভুলে যাওয়া মানুষগুলোকে স্মরণ করে—রাতের অভিশাপ চিরতরে শান্ত হয়। (নাইটমেয়ার মোড আনলক হয়েছে)',
+            en: 'Arif whispers through quiet tears: "Be well, Maya." At last, the village remembers its forgotten souls—and the midnight curse fades into peaceful dawn. (Nightmare Mode Unlocked)',
           },
         });
         this.grantAchievement('complete_truth');
-        return { success: true, feedback: { bn: 'সম্পূর্ণ সত্য উন্মোচিত হয়েছে।', en: 'The Forgotten Truth unveiled.' } };
+        return { success: true, feedback: { bn: 'ভুলে যাওয়া সত্য উন্মোচিত হয়েছে।', en: 'The Forgotten Truth unveiled.' } };
       }
 
       if (choice === 'reject') {
         this.flags.finalChoice = 'reject';
+        this.audio.setMusicState('good_ending');
         this.triggerEnding({
           type: 'good',
           dawnScene: true,
           title: { bn: 'নতুন ভোর (ভালো পরিণতি)', en: 'A New Dawn (Good Ending)' },
           description: {
-            bn: 'আরিফ শেষবারের মতো নিশির মিথ্যা ডাক প্রত্যাখ্যান করে হারিকেন উঁচু করে ধরে। ঝড় থেমে যায়, পূর্ব দিগন্তে বাংলার সোনালি সূর্যোদয় ফুটে ওঠে—নিশি সূর্যের আলোয় কুয়াশা হয়ে মিলিয়ে যায়।',
-            en: 'Standing firm beneath the ancient banyan, Arif rejects Nishi’s final deceptive call and raises his hurricane lantern. The thunderstorm breaks into a warm golden Bengali sunrise as Nishi fades into the morning mist.',
+            bn: 'আরিফ শেষবারের মতো নিশির মিথ্যা ডাক প্রত্যাখ্যান করে হারিকেন উঁচু করে ধরে। ঝড় থেমে পূর্ব দিগন্তে সোনালি সূর্যোদয় ফুটে ওঠে। আরিফ নিরাপদে দাদির বাড়িতে ফিরে আসে—দাদি জিজ্ঞেস করেন: “ফিরে এসেছিস, দাদুভাই?” আরিফ উত্তর দেয়: “হ্যাঁ দাদি। এবার আর পেছনে ফিরব না।”',
+            en: 'Beneath the ancient banyan, Arif rejects Nishi’s final deceptive call and raises his lantern. The storm breaks into golden sunrise as he returns home. Dadi asks: "You came back, my boy?" Arif answers: "Yes, Dadi. I will not look back anymore."',
           },
           epilogue: {
-            bn: 'বৃষ্টি থেমেছে, ধানখেতে ভোরের আলো আর পাখির ডাক। আরিফ বেঁচে ফিরেছে—কিন্তু মায়ার পুরো সত্য জানতে চাইলে সব প্রমাণ সংগ্রহ করে আবার বটতলায় ফিরে এসো। (নাইটমেয়ার মোড আনলক হয়েছে)',
-            en: 'Rain gives way to golden paddy fields and dawn birdsong. Arif survives the night—collect every hidden clue to unlock the Secret Ending. (Nightmare Mode Unlocked)',
+            bn: 'বৃষ্টি থেমেছে, ধানখেতে ভোরের আলো আর পাখির ডাক। আরিফ বেঁচে ফিরেছে—সমস্ত প্রমাণ সংগ্রহ করে আবার বটতলায় এলে “ভুলে যাওয়া সত্য” প্রকৃত পরিণতি উন্মোচিত হবে। (নাইটমেয়ার মোড আনলক হয়েছে)',
+            en: 'Rain yields to golden paddy fields and dawn birdsong. Arif survives the night—collect every hidden clue to unlock The Forgotten Truth canonical ending. (Nightmare Mode Unlocked)',
           },
         });
         this.grantAchievement('new_dawn');
@@ -1680,18 +2513,19 @@ export class GameEngine {
       this.flags.finalChoice = 'follow';
       this.lantern.configure(true, false, 0);
       this.audio.setAmbienceMode('silence');
+      this.audio.setMusicState('bad_ending');
       this.triggerSpatialNishiVoice('আরিফ... আয়... এবার আমরা একসাথে ডাকব...', 0, true, 'cinematic');
       this.triggerEnding({
         type: 'bad',
         dawnScene: false,
         title: { bn: 'আরেকটি হারানো প্রাণ (অন্ধকার পরিণতি)', en: 'Another Lost Soul (Bad Ending)' },
         description: {
-          bn: 'মায়ার নকল কণ্ঠের টানে আরিফ অন্ধকারের দিকে পা বাড়ায়। হাতের হারিকেন নিভে যায়, ঘন কুয়াশা তাকে গ্রাস করে নেয়।',
-          en: 'Drawn by the desperate imitation of Maya’s voice, Arif steps willingly into the dark. His hurricane lantern snuffs out as the cold mist swallows him whole.',
+          bn: 'মায়ার নকল কণ্ঠের টানে আরিফ অন্ধকারের দিকে পা বাড়ায়। হাতের হারিকেন মাটিতে পড়ে নিভে যায়, ঘন কুয়াশা তাকে গ্রাস করে। সকালে দাদি শুধু নিভে যাওয়া হারিকেনটাই খুঁজে পান।',
+          en: 'Drawn by the desperate imitation of Maya’s voice, Arif steps willingly into the dark. His hurricane lantern falls and goes out as cold mist swallows him whole. By morning, Dadi finds only the dead lantern.',
         },
         epilogue: {
-          bn: 'পরের শ্রাবণের রাতে গ্রামবাসীরা বটতলার দিক থেকে নতুন এক পরিচিত কণ্ঠ শুনতে পায়: “দরজাটা খোল... আমি আরিফ...”',
-          en: 'On the next monsoon night, villagers hear a new familiar voice drifting from the banyan tree: "Open the door... it’s Arif..."',
+          bn: 'পরের রাতে গ্রামের এক বাসিন্দা অন্ধকার থেকে চেনা এক কণ্ঠ শুনতে পায়: “চাচা... আমি আরিফ। একটু এদিকে আসবেন?”',
+          en: 'The very next night, a villager hears a familiar voice drifting from the dark: "Uncle... it’s Arif. Could you come over here for a moment?"',
         },
       });
       return { success: true, feedback: { bn: 'অন্ধকার তোমাকে গ্রাস করেছে...', en: 'Darkness claims another voice...' } };
@@ -1728,13 +2562,13 @@ export class GameEngine {
       this.moonLight.intensity = 1.65;
     }
 
-    // Play a brief atmospheric sunrise/darkness cutscene before showing the Ending Summary
+    // Play atmospheric sunrise/darkness cutscene before showing the Ending Summary
     this.startCutscene(
       {
         id: `ending_${ending.type}`,
         isDawn: Boolean(ending.dawnScene),
         lines: [ending.title, ending.description],
-        duration: 6.5,
+        duration: 7.5,
         elapsed: 0,
       },
       () => {
@@ -1745,6 +2579,7 @@ export class GameEngine {
           ignoredCalls: this.flags.ignoredNishiCount,
           cluesFound: this.clues.length,
           nextChapter: null,
+          assisted: this.assistedCompletions.includes('chapter6'),
         };
         this.gameState = 'ENDING';
         this.input.clearAll();
@@ -1754,8 +2589,9 @@ export class GameEngine {
   }
 
   private completeChapter(current: ChapterId, next: ChapterId): void {
+    const wasAssisted = this.assistedCompletions.includes(current);
     this.unlockedChapters = Array.from(new Set([...this.unlockedChapters, current, next]));
-    SaveManager.recordChapterComplete(current);
+    SaveManager.recordChapterComplete(current, wasAssisted);
     this.saveCheckpoint(`${current}_complete`);
     this.chapterSummary = {
       chapter: current,
@@ -1763,6 +2599,7 @@ export class GameEngine {
       ignoredCalls: this.flags.ignoredNishiCount,
       cluesFound: this.clues.length,
       nextChapter: next,
+      assisted: wasAssisted,
     };
     this.gameState = 'CHAPTER_COMPLETE';
     this.input.clearAll();
@@ -1810,61 +2647,248 @@ export class GameEngine {
         SaveManager.recordChapterComplete('prologue');
         this.audio.playPickup();
 
-        this.queueDialogue([
-          {
-            speaker: { bn: 'দাদি', en: 'Grandmother (Dadi)' },
-            text: {
-              bn: '“আরিফ ভাই, তুই এসেছিস! এই হারিকেনটা তোর কাছে রাখ। আর একটা কথা কখনো ভুলিস না—”',
-              en: '"Arif, my dear, you came! Keep this hurricane lantern close. And never forget one thing—"',
-            },
-            duration: 4.0,
-          },
-          {
-            speaker: { bn: 'দাদি', en: 'Grandmother (Dadi)' },
-            text: {
-              bn: '“রাতে কেউ নাম ধরে ডাকলে উত্তর দিবি না।”',
-              en: '"If anyone calls your name in the night, do not answer."',
-            },
-            duration: 4.2,
-          },
-        ]);
-
-        this.scheduleStoryTimeout(() => {
-          if (this.chapter !== 'prologue' || this.gameState !== 'PLAYING') return;
-          this.startCutscene(
+        // Mode A blocking dialogue: wait strictly until Dadi finishes speaking before transitioning to Chapter 1!
+        this.queueDialogue(
+          [
             {
-              id: 'title_card_to_ch1',
-              lines: [
-                {
-                  bn: 'রাত গভীর হলো। বৃষ্টির শব্দে গ্রাম ডুবে গেছে।',
-                  en: 'Midnight fell. The village drowned beneath monsoon rain.',
-                },
-              ],
-              titleCard: {
-                main: 'NISHI',
-                sub: 'THE MIDNIGHT CALL',
-                bengali: 'নিশি — নিশির ডাক',
+              speaker: { bn: 'দাদি', en: 'Grandmother (Dadi)' },
+              text: {
+                bn: '“আরিফ ভাই, তুই এসেছিস! এই হারিকেনটা তোর কাছে রাখ। আর একটা কথা কখনো ভুলিস না—”',
+                en: '"Arif, my dear, you came! Keep this hurricane lantern close. And never forget one thing—"',
               },
-              duration: 5.5,
-              elapsed: 0,
+              blocking: true,
+              duration: 4.4,
             },
-            () => {
-              this.startChapter('chapter1', this.nightmareMode);
+            {
+              speaker: { bn: 'দাদি', en: 'Grandmother (Dadi)' },
+              text: {
+                bn: '“রাতে কেউ নাম ধরে ডাকলে উত্তর দিবি না।”',
+                en: '"If anyone calls your name in the night, do not answer."',
+              },
+              blocking: true,
+              duration: 4.2,
             },
-          );
-        }, 7000);
+          ],
+          {
+            mode: 'blocking',
+            sequenceId: 'prologue_dadi_warning',
+            onComplete: () => {
+              if (this.chapter !== 'prologue' || this.gameState !== 'PLAYING') return;
+              this.startCutscene(
+                {
+                  id: 'title_card_to_ch1',
+                  lines: [
+                    {
+                      bn: 'রাত গভীর হলো। বৃষ্টির শব্দে গ্রাম ডুবে গেছে।',
+                      en: 'Midnight fell. The village drowned beneath monsoon rain.',
+                    },
+                  ],
+                  titleCard: {
+                    main: 'NISHI',
+                    sub: 'THE MIDNIGHT CALL',
+                    bengali: 'নিশি — নিশির ডাক',
+                  },
+                  duration: 5.5,
+                  elapsed: 0,
+                },
+                () => {
+                  this.startChapter('chapter1', this.nightmareMode);
+                },
+              );
+            },
+          },
+        );
         break;
       }
 
-      // ===== CHAPTER 1 =====
+      // ===== CHAPTER 1 — RESIDENCE DAILY LIFE & MIDNIGHT HORROR =====
+      case 'ch1_bed_rest': {
+        if (!this.flags.guidedSleepCompleted) {
+          this.audio.playClothRustle();
+          this.runFadeTransition(
+            {
+              bn: 'আরিফ ঘুমের পোশাক পরে বিশ্রাম নিল... রাত গভীর হলো।',
+              en: 'Arif changes into nightwear and falls asleep... Midnight descends.',
+            },
+            () => {
+              this.flags.guidedSleepCompleted = true;
+              this.flags.houseLampOn = false;
+              this.currentOutfit = 'sleeping';
+              this.wetness = 0;
+              this.applyAppearanceToWorld();
+
+              // Shift atmosphere to dark stormy midnight
+              this.hemiLight.intensity = 0.56;
+              this.moonLight.intensity = 0.85;
+              if (this.currentLevel) {
+                this.weather.setConfig(this.scene, this.currentLevel.weather);
+                this.syncSkyToWeather();
+              }
+              this.audio.setAmbienceMode('house');
+
+              // Pose Arif briefly waking up cleanly on the wooden charpai mattress edge
+              this._seatAnchor.set(-9.15, 0.54, -1.45);
+              this.player?.setForcedPosture('waking', this._seatAnchor, 0.25);
+
+              // Midnight door knock + storm thunder wake Arif up
+              this.scheduleStoryTimeout(() => {
+                this.audio.playThunder();
+                this.audio.playDoorKnock(0.8);
+                this.weather.triggerLightning(this.settings.reducedFlashing);
+                this.cameraCtrl.addShake(0.3);
+                this.player?.setForcedPosture('none');
+                this.player?.teleport(-6.8, 0.02, -0.4, 1);
+                this.currentOutfit = 'indoor';
+                this.applyAppearanceToWorld();
+                this.saveCheckpoint('chapter1_midnight_wake');
+                this.triggerChapter1MidnightCall();
+              }, 1150);
+            },
+            1.1,
+          );
+        } else {
+          this.queueDialogue(
+            [
+              {
+                id: RESIDENCE_INTERACTION_LINES.wake_up_storm.id,
+                speaker: { bn: 'আরিফ', en: 'Arif' },
+                text: RESIDENCE_INTERACTION_LINES.wake_up_storm.text,
+                isInnerThought: true,
+                duration: 4.0,
+              },
+            ],
+            { mode: 'ambient' },
+          );
+        }
+        break;
+      }
+
+      case 'ch1_wash_freshen': {
+        this.audio.playClothRustle();
+        this.runFadeTransition(
+          {
+            bn: 'হাত-মুখ ধুয়ে শুকনো কাপড় পরা হচ্ছে...',
+            en: 'Freshening up and changing into dry indoor clothes...',
+          },
+          () => {
+            this.flags.freshenedUp = true;
+            this.wetness = 0;
+            this.dirtWear = 0;
+            this.currentOutfit = 'indoor';
+            this.applyAppearanceToWorld();
+            this.fear.calm(8);
+            this.queueDialogue(
+              [
+                {
+                  id: RESIDENCE_INTERACTION_LINES.freshen_up.id,
+                  speaker: { bn: 'আরিফ', en: 'Arif' },
+                  text: RESIDENCE_INTERACTION_LINES.freshen_up.text,
+                  isInnerThought: true,
+                  duration: 4.0,
+                },
+              ],
+              { mode: 'ambient' },
+            );
+          },
+          0.7,
+        );
+        break;
+      }
+
+      case 'ch1_chair': {
+        if (this.player?.posture === 'sitting') {
+          this.player.setForcedPosture('none');
+        } else {
+          // Sit flush on the wooden chair at (-4.65, 0, -1.55) facing outward from backrest
+          this._seatAnchor.set(-4.65, 0.02, -1.55);
+          this.player?.setForcedPosture('sitting', this._seatAnchor, -0.35);
+          this.fear.calm(6);
+          this.queueDialogue(
+            [
+              {
+                id: RESIDENCE_INTERACTION_LINES.sit_chair.id,
+                speaker: { bn: 'আরিফ', en: 'Arif' },
+                text: RESIDENCE_INTERACTION_LINES.sit_chair.text,
+                isInnerThought: true,
+                duration: 3.8,
+              },
+            ],
+            { mode: 'ambient' },
+          );
+        }
+        break;
+      }
+
+      case 'ch1_light_switch': {
+        this.flags.houseLampOn = !this.flags.houseLampOn;
+        this.audio.playSwitchClick();
+        this.showNotification(
+          this.flags.houseLampOn
+            ? { bn: 'ঘরের বাতি জ্বালানো হয়েছে।', en: 'Room lamp switched ON.' }
+            : { bn: 'ঘরের বাতি নেভানো হয়েছে।', en: 'Room lamp switched OFF.' },
+        );
+        break;
+      }
+
+      case 'ch1_drink_water': {
+        this.flags.drankWater = true;
+        this.player?.triggerDrinkWaterAnim();
+        this.audio.playWaterDrink();
+        this.fear.calm(10);
+        if (this.player) this.player.stamina = Math.min(100, this.player.stamina + 25);
+        this.queueDialogue(
+          [
+            {
+              id: RESIDENCE_INTERACTION_LINES.water_drink.id,
+              speaker: { bn: 'আরিফ', en: 'Arif' },
+              text: RESIDENCE_INTERACTION_LINES.water_drink.text,
+              isInnerThought: true,
+              duration: 3.8,
+            },
+          ],
+          { mode: 'ambient' },
+        );
+        break;
+      }
+
+      case 'ch1_window_shutter': {
+        this.flags.houseWindowOpen = !this.flags.houseWindowOpen;
+        this.audio.playDoorCreak();
+        this.showNotification(
+          this.flags.houseWindowOpen
+            ? { bn: 'জানালার পাল্লা খোলা হয়েছে—বাইরে থেকে বৃষ্টির বাতাস বইছে।', en: 'Window shutters opened—monsoon breeze stirs the curtains.' }
+            : { bn: 'জানালার পাল্লা বন্ধ করা হয়েছে।', en: 'Window shutters closed.' },
+        );
+        break;
+      }
+
       case 'ch1_lantern':
         this.flags.gotLantern = true;
+        this.flags.guidedSleepCompleted = true;
         this.addItem('lantern');
         this.lantern.configure(true, false, 70);
+        if (!this.flags.gotMatches) {
+          const thought = CONTEXTUAL_INNER_MONOLOGUES.find((t) => t.id === 'arif_ch1_lantern_pickup');
+          if (thought) {
+            this.queueDialogue(
+              [
+                {
+                  id: thought.id,
+                  speaker: { bn: 'আরিফ', en: 'Arif' },
+                  text: thought.text,
+                  isInnerThought: true,
+                  duration: 4.4,
+                },
+              ],
+              { mode: 'ambient' },
+            );
+          }
+        }
         this.tryLightLanternIfReady();
         break;
       case 'ch1_matches':
         this.flags.gotMatches = true;
+        this.flags.guidedSleepCompleted = true;
         this.addItem('matches');
         this.tryLightLanternIfReady();
         break;
@@ -1876,9 +2900,11 @@ export class GameEngine {
         break;
       case 'ch1_window':
         this.flags.checkedWindow = true;
+        this.flags.houseWindowOpen = true;
         this.weather.triggerLightning(this.settings.reducedFlashing);
         this.audio.playThunder();
         this.audio.playStinger();
+        this.player?.triggerThunderFlinch();
         this.cameraCtrl.addShake(0.5);
         this.fear.addSpike(18);
         this.queueDialogue([
@@ -1894,6 +2920,7 @@ export class GameEngine {
         break;
       case 'ch1_diary':
         this.flags.readDiary = true;
+        this.player?.triggerReadLetterAnim();
         if (!this.inventoryIds.includes('old_diary')) this.addItem('old_diary');
         this.rebuildCluesAndJournal();
         this.queueDialogue([
@@ -1923,6 +2950,7 @@ export class GameEngine {
         };
         break;
       case 'ch1_back_door':
+        this.player?.triggerOpenDoorAnim();
         if (!this.flags.foundBackyardKey) {
           this.audio.playDoorCreak();
           this.queueDialogue([
@@ -1938,6 +2966,12 @@ export class GameEngine {
         } else {
           this.flags.unlockedBackDoor = true;
           this.collision.setColliderActive('house_back_door', false);
+          // Arif straps on his backpack, grabs his umbrella from the rack, and switches to outdoor exploration attire
+          this.currentOutfit = 'exploration';
+          this.backpackState = 'worn';
+          this.umbrellaState = 'stowed';
+          this.applyAppearanceToWorld();
+          this.player?.triggerBackpackAnim();
           this.audio.playDoorCreak();
           this.audio.setAmbienceMode('village');
           this.saveCheckpoint('chapter1_backyard');
@@ -1958,6 +2992,7 @@ export class GameEngine {
         this.rebuildCluesAndJournal();
         this.weather.triggerLightning(this.settings.reducedFlashing);
         this.audio.playThunder();
+        this.player?.triggerThunderFlinch();
         this.queueDialogue([
           {
             speaker: { bn: 'আরিফ', en: 'Arif' },
@@ -2289,34 +3324,53 @@ export class GameEngine {
         break;
       case 'ch5_maya_final_diary':
         this.flags.foundMayaFinalDiary = true;
+        this.player?.triggerReadLetterAnim();
         this.addItem('maya_final_diary');
         this.rebuildCluesAndJournal();
         this.saveCheckpoint('chapter5_found_truth');
-        this.queueDialogue([
-          {
-            speaker: { bn: 'মায়ার শেষ ডায়েরি', en: "Maya's Final Diary" },
-            text: {
-              bn: '“একশ বছর আগে নিশিকে বটতলায় একাকী ত্যাগ করা হয়েছিল... আমি তোকে বাঁচাতে ওর ডাক নিজের ওপর নিয়েছি আরিফ। ভোরের আগে সত্যটা বলিস।”',
-              en: '"A century ago Nishi was abandoned beneath the banyan tree... I took her call onto myself to protect you, Arif. Speak the truth before dawn."',
+        this.queueDialogue(
+          [
+            {
+              speaker: { bn: 'মায়ার শেষ ডায়েরি', en: "Maya's Final Diary" },
+              text: {
+                bn: '“আজ আরিফের গলা শুনলাম। প্রথমে মনে হলো সে সত্যিই এসেছে। কিন্তু এখন বুঝতে পারছি, এটা আরিফ নয়। যদি কোনোদিন আরিফ এই ডায়েরিটা খুঁজে পায়, সে যেন আমাকে খুঁজতে গিয়ে নিজের জীবন হারিয়ে না ফেলে। আরিফ, আমি চাই তুই বেঁচে থাকিস।”',
+                en: '"Today I heard Arif’s voice. At first I believed he had truly come back. Now I realize it is not Arif. If Arif ever finds this diary, let him not lose his own life searching for me. Arif, I want you to live."',
+              },
+              blocking: true,
+              duration: 8.0,
             },
-            duration: 6.2,
+          ],
+          {
+            mode: 'blocking',
+            sequenceId: 'ch5_maya_final_diary_reveal',
+            onComplete: () => this.checkMemoryFlashbacks(),
           },
-        ]);
+        );
         break;
       case 'ch5_zamindar_chronicle':
         this.flags.foundZamindarChronicle = true;
+        this.player?.triggerReadLetterAnim();
         this.addItem('zamindar_chronicle');
         this.rebuildCluesAndJournal();
-        this.queueDialogue([
-          {
-            speaker: { bn: 'আরিফ', en: 'Arif' },
-            text: {
-              bn: '১৩১৮ বঙ্গাব্দের আসল দলিল! গ্রামবাসীরা যে অপরাধ একশ বছর লুকিয়ে রেখেছিল, তার সমস্ত প্রমাণ এখন আমার হাতে।',
-              en: 'The original 1911 Zamindar Chronicle! Every piece of proof behind the village’s buried crime is now in my hands.',
+        this.queueDialogue(
+          [
+            {
+              speaker: { bn: 'আরিফ', en: 'Arif' },
+              text: {
+                bn: 'আশি বছর আগের মহাবন্যার গোপন দলিল! জমিদার আশ্রয় নিতে আসা গ্রামবাসীদের নিচু গুদামে তালাবদ্ধ করে রেখেছিলেন—তাদের চাপা আর্তনাদ থেকেই এই নিশির জন্ম।',
+                en: 'The hidden record of the flood eighty years ago! The Zamindar locked shelter-seeking villagers into a low chamber—Nishi was born from their silenced grief.',
+              },
+              isInnerThought: true,
+              blocking: true,
+              duration: 6.4,
             },
-            duration: 5.2,
+          ],
+          {
+            mode: 'blocking',
+            sequenceId: 'ch5_zamindar_chronicle_reveal',
+            onComplete: () => this.checkMemoryFlashbacks(),
           },
-        ]);
+        );
         break;
       case 'ch5_storm_exit':
         this.flags.escapedMansion = true;
@@ -2360,6 +3414,7 @@ export class GameEngine {
         break;
     }
 
+    this.checkMemoryFlashbacks();
     this.emitHUD();
   }
 
@@ -2581,12 +3636,18 @@ export class GameEngine {
 
   private getCurrentObjective(): LocalizedText {
     if (this.chapter === 'prologue') {
-      if (!this.flags.spokeToBoatman) {
-        return { bn: 'নদীর ঘাটে বুড়ো মাঝির সাথে কথা বলো।', en: 'Speak with the old boatman at the pier.' };
+      if (!this.flags.boatArrivalCompleted) {
+        return { bn: 'নদী পার হয়ে গ্রামে পৌঁছানো হচ্ছে...', en: 'Crossing the river toward Shimultoli village...' };
       }
-      return { bn: 'বাঁশের সাঁকো পার হয়ে দাদির বাড়িতে পৌঁছাও।', en: 'Cross the bamboo bridge and reach Grandmother’s house.' };
+      return { bn: 'থাকার বাড়িতে পৌঁছাও।', en: 'Reach the house where you will stay.' };
     }
     if (this.chapter === 'chapter1') {
+      if (!this.flags.guidedSleepCompleted && !this.flags.gotLantern) {
+        return {
+          bn: 'ঘরে একটু বিশ্রাম নাও এবং বিছানায় [E] চেপে ঘুমানোর প্রস্তুতি নাও।',
+          en: 'Settle into the house (optional daily interactions) and press [E] at the bed to sleep.',
+        };
+      }
       if (!this.flags.gotLantern) return { bn: 'টেবিল থেকে হারিকেনটি খুঁজে নাও।', en: 'Find the hurricane lantern on the wooden table.' };
       if (!this.flags.gotMatches) return { bn: 'তাক থেকে দেশলাই খুঁজে হারিকেন জ্বালাও।', en: 'Find the matchbox on the shelf to light the lantern.' };
       if (!this.flags.readDiary) return { bn: 'জানালা পরীক্ষা করো ও দাদির পুরোনো ডায়েরি পড়ো।', en: 'Check the window and read Dadi’s old diary.' };
@@ -2665,6 +3726,10 @@ export class GameEngine {
     this.lastTime = now;
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
     this.elapsed += dt;
+    if (rawDt > 0.001) {
+      const instFps = Math.min(144, 1 / rawDt);
+      this.smoothedFps = this.smoothedFps * 0.92 + instFps * 0.08;
+    }
 
     if (!this.isSoftwareGl && this.gameState === 'PLAYING' && this.resolveEffectiveQuality() !== 'low') {
       if (rawDt > 0.055) {
@@ -2731,6 +3796,26 @@ export class GameEngine {
         this.emitHUD();
       }
     }
+    if (this.locationBannerTimer > 0) {
+      this.locationBannerTimer -= dt;
+      if (this.locationBannerTimer <= 0) {
+        this.locationBanner = null;
+        this.emitHUD();
+      }
+    }
+    if (this.chapterHintTimer > 0) {
+      this.chapterHintTimer -= dt;
+      if (this.chapterHintTimer <= 0) {
+        this.activeChapterHint = null;
+        this.emitHUD();
+      }
+    }
+    if (this.autoSaveNoticeTimer > 0) {
+      this.autoSaveNoticeTimer -= dt;
+      if (this.autoSaveNoticeTimer <= 0) {
+        this.emitHUD();
+      }
+    }
 
     // Menu animated background (zero per-frame Vector3 allocations!)
     if (this.gameState === 'MENU' && this.menuSceneObj) {
@@ -2753,14 +3838,14 @@ export class GameEngine {
       return;
     }
 
-    // Cutscene progression (still updates level for golden sunrise dawn!)
+    // Cutscene progression — NEVER skipped by accidental movement/interact/jump; only explicit Skip button or natural finish!
     if (this.gameState === 'CUTSCENE' && this.activeCutscene) {
       this.activeCutscene.elapsed += dt;
       this.weather.update(dt, this.player?.position.x ?? 0, this.elapsed, this.settings.reducedFlashing);
       this.currentLevel?.foliage?.update(this.elapsed, this.weather.config.windStrength);
       this.currentLevel?.update?.(dt, this.elapsed, this.player?.position ?? this._zeroVec, this.flags);
       this.audio.update(dt, 0);
-      if (input.jumpJustPressed || input.interactJustPressed || this.activeCutscene.elapsed >= this.activeCutscene.duration) {
+      if (this.activeCutscene.elapsed >= this.activeCutscene.duration && !this.voiceEngine.isMainSpeaking()) {
         this.skipCutscene();
       }
       this.input.endFrame();
@@ -2769,12 +3854,13 @@ export class GameEngine {
 
     if (this.gameState === 'PLAYING') {
       if (input.pauseJustPressed) {
-        if (this.activePuzzle) this.closePuzzle();
+        if (this.photoMode) this.togglePhotoMode();
+        else if (this.activePuzzle) this.closePuzzle();
         else this.pauseGame();
         this.input.endFrame();
         return;
       }
-      if (input.inventoryJustPressed && !this.activePuzzle && !this.voiceEncounter) {
+      if (input.inventoryJustPressed && !this.activePuzzle && !this.voiceEncounter && !this.photoMode) {
         this.onOpenInventory();
         this.input.endFrame();
         return;
@@ -2794,17 +3880,85 @@ export class GameEngine {
       return;
     }
 
-    const modalBlocking = Boolean(this.activePuzzle || this.voiceEncounter);
-
-    if (this.activeDialogue) {
-      this.dialogueTimer -= dt;
-      if (this.dialogueTimer <= 0 && (!this.dialogueAudioDriven || !this.voiceEngine.isMainSpeaking())) {
-        this.advanceDialogue();
+    // Safe-Zone Photo Mode: freezes gameplay cleanly while allowing subtle camera adjustments
+    if (this.photoMode) {
+      if (Math.abs(input.moveX) > 0.05 || Math.abs(input.moveZ) > 0.05) {
+        this.nudgePhotoCamera(input.moveX * dt * 2.8, 0, input.moveZ * dt * 2.8);
       }
+      const pPos = this.player.position;
+      this.cameraCtrl.camera.position.set(
+        pPos.x + this.photoOrbitOffset.x,
+        pPos.y + 2.1 + this.photoOrbitOffset.y,
+        pPos.z + 7.2 + this.photoOrbitOffset.z,
+      );
+      this.cameraCtrl.camera.lookAt(pPos.x, pPos.y + 1.25, pPos.z);
+      this.input.endFrame();
+      return;
+    }
+
+    // Update centralized audio-driven DialogueController & CinematicDirector
+    this.dialogueController.update(dt);
+    this.cinematicDirector.update(dt, this.cameraCtrl.camera);
+    if (this.activeFlashback) {
+      const pb = this.dialogueController.getPlaybackHUD();
+      this.activeFlashback = {
+        ...this.activeFlashback,
+        progress: pb.progress,
+        paused: pb.paused,
+      };
+    }
+
+    // Step smooth screen fade transition (sleep, freshen-up, outfit change)
+    if (this.fadeTransition) {
+      const ft = this.fadeTransition;
+      ft.timer += dt;
+      if (ft.phase === 'in') {
+        const t = Math.min(1, ft.timer / ft.durationIn);
+        this.screenFade = { opacity: t, caption: ft.caption };
+        if (t >= 1) {
+          ft.phase = 'hold';
+          ft.timer = 0;
+          if (!ft.midpointFired) {
+            ft.midpointFired = true;
+            ft.onMidpoint?.();
+          }
+        }
+      } else if (ft.phase === 'hold') {
+        this.screenFade = { opacity: 1, caption: ft.caption };
+        if (ft.timer >= ft.durationHold) {
+          ft.phase = 'out';
+          ft.timer = 0;
+        }
+      } else {
+        const t = Math.min(1, ft.timer / ft.durationOut);
+        this.screenFade = { opacity: 1 - t, caption: ft.caption };
+        if (t >= 1) {
+          this.fadeTransition = null;
+          this.screenFade = null;
+        }
+      }
+      this.emitHUD();
+    }
+
+    const modalBlocking = Boolean(this.activePuzzle || this.voiceEncounter || this.fadeTransition);
+    const dialogueBlocking =
+      this.dialogueController.isBlocking() ||
+      this.cinematicDirector.isActive() ||
+      Boolean(this.activeFlashback);
+    const totalInputBlock = modalBlocking || dialogueBlocking;
+
+    // Stand up smoothly from sitting posture whenever player presses movement or jump
+    if (
+      !totalInputBlock &&
+      this.player.posture === 'sitting' &&
+      (Math.abs(input.moveX) > 0.12 || Math.abs(input.moveZ) > 0.12 || input.jumpJustPressed)
+    ) {
+      this.player.setForcedPosture('none');
+      this.emitHUD();
     }
 
     // Toggle lantern with [F]
-    if (!modalBlocking && input.lanternJustPressed && this.lantern.hasLantern) {
+    if (!totalInputBlock && input.lanternJustPressed && this.lantern.hasLantern) {
       if (this.chapter === 'chapter1' && !this.flags.gotMatches && !this.flags.lanternLit) {
         this.showNotification({
           bn: 'হারিকেন জ্বালাতে আগে দেশলাই খুঁজে বের করো।',
@@ -2819,31 +3973,144 @@ export class GameEngine {
     }
 
     const pxPre = this.player.position.x;
+    const pzPre = this.player.position.z;
     const inSafeZone = this.currentLevel.safeZones.some((z) => pxPre >= z.minX && pxPre <= z.maxX);
     const isIndoor = Boolean(this.currentLevel.indoorZones?.some((z) => pxPre >= z.minX && pxPre <= z.maxX));
+    const inShelterZone = Boolean(
+      this.currentLevel.rainExclusionZones?.some(
+        (z) => pxPre >= z.minX && pxPre <= z.maxX && pzPre >= z.minZ && pzPre <= z.maxZ,
+      ),
+    );
+    this.audio.setIndoorAcoustics(isIndoor);
+    this.audio.setHidingTension(Boolean(this.player.activeHidingSpot));
+
+    // Phase A — Automatic Context-Aware Umbrella Logic
+    const rainIntensity = this.weather.config.rainIntensity;
+    const inDangerChase = Boolean(
+      this.enemy &&
+        this.enemy.active &&
+        (this.enemy.state === 'CHASING' || this.enemy.state === 'AMBUSH_WARNING'),
+    );
+    const exposedToRain = rainIntensity > 0.08 && !isIndoor && !inShelterZone;
+    const umbrellaPermitted =
+      this.umbrellaAvailable &&
+      this.umbrellaState !== 'parked_home' &&
+      !this.openingBoatActive &&
+      !inDangerChase &&
+      !this.player.isCrouching &&
+      !this.player.isHiding &&
+      !this.player.isRunning &&
+      !this.player.isInForcedPosture() &&
+      !this.activePuzzle &&
+      !this.voiceEncounter;
+    const umbrellaTargetOpen = exposedToRain && umbrellaPermitted;
+    if (umbrellaTargetOpen !== this.umbrellaWasOpen) {
+      this.umbrellaWasOpen = umbrellaTargetOpen;
+      if (this.umbrellaState !== 'parked_home') {
+        this.umbrellaState = umbrellaTargetOpen ? 'open' : 'stowed';
+      }
+      if (!this.openingBoatActive && this.gameState === 'PLAYING') {
+        this.audio.playUmbrellaToggle(umbrellaTargetOpen);
+      }
+    }
+
+    // Continuous Wetness, Drying, & Dirt/Wear Updates
+    if (exposedToRain) {
+      const soakRate = umbrellaTargetOpen ? 0.012 : 0.085;
+      this.wetness = Math.min(1, this.wetness + soakRate * rainIntensity * dt);
+    } else if (isIndoor || inShelterZone) {
+      this.wetness = Math.max(0, this.wetness - 0.065 * dt);
+    }
+    const moveSpeedPre = Math.hypot(this.player.velocity.x, this.player.velocity.z);
+    if (!isIndoor && moveSpeedPre > 0.4 && this.chapter !== 'prologue') {
+      const wearRate = inDangerChase || this.player.isRunning ? 0.014 : 0.0045;
+      this.dirtWear = Math.min(0.85, this.dirtWear + wearRate * dt);
+    }
+    this.applyAppearanceToWorld();
+
+    // Context-aware emotional facial expression
+    const emotionOverride: CharacterEmotionState =
+      this.fear.value > 58 || inDangerChase
+        ? 'fear'
+        : this.player.isExhausted
+          ? 'exhaustion'
+          : this.activeFlashback
+            ? 'sadness'
+            : this.voiceEncounter
+              ? 'confusion'
+              : 'calm';
 
     // Update Player
     const stepAudio = this.player.update(dt, input, this.collision, {
       hasLantern: this.lantern.hasLantern,
       lanternOn: this.lantern.isOn,
       fear: this.fear.value,
-      canMove: !modalBlocking,
+      canMove: !totalInputBlock,
       inSafeZone,
       lookTargetX: this.nearbyInteractableX,
+      umbrellaTargetOpen: umbrellaTargetOpen ? 1 : 0,
+      rainIntensity,
+      emotionOverride,
     });
     if (input.jumpJustPressed) this.input.consumeJumpBuffer();
+
+    // Umbrella rain patter audio scaled by real-time canopy openness & rain intensity
+    this.audio.setUmbrellaRainAudio(
+      this.player.umbrellaOpenProgress,
+      exposedToRain ? rainIntensity : 0,
+    );
+
+    // Real-time eyelid blinking & amplitude-driven mouth lip-sync (STRICTLY zero mouth movement during inner thoughts!)
+    const voiceState = this.voiceEngine.getMainPlaybackState();
+    const arifSpeakingAloud =
+      voiceState.active &&
+      voiceState.speaker === 'arif' &&
+      !voiceState.isInnerThought &&
+      !voiceState.paused;
+    const voiceAmp = arifSpeakingAloud ? this.voiceEngine.getVoiceAmplitude() : 0;
+    this.player.updateFacialAnimation(dt, voiceAmp, arifSpeakingAloud, this.fear.value);
 
     const px = this.player.position.x;
     if (stepAudio === 'step' || stepAudio === 'land') {
       const inWater = Boolean(this.currentLevel.waterZones?.some((z) => px >= z.minX && px <= z.maxX));
       const onWood = this.currentLevel.woodZones.some((z) => px >= z.minX && px <= z.maxX);
-      const surface = inWater ? 'water' : onWood ? 'wood' : 'mud';
+      const onConcrete = Boolean(this.currentLevel.concreteZones?.some((z) => px >= z.minX && px <= z.maxX));
+      const onGrass = Boolean(this.currentLevel.grassZones?.some((z) => px >= z.minX && px <= z.maxX));
+      const surface: FootstepSurface = inWater
+        ? 'water'
+        : onWood
+          ? 'wood'
+          : onConcrete
+            ? 'concrete'
+            : onGrass
+              ? 'grass'
+              : this.chapter === 'chapter5'
+                ? 'stone'
+                : this.chapter === 'chapter2'
+                  ? 'bamboo'
+                  : 'mud';
       this.audio.playFootstep(surface, this.player.isRunning || stepAudio === 'land');
     } else if (stepAudio === 'breath') {
       this.audio.playBreathing(this.player.isExhausted);
     }
 
-    // Update 10-State Nishi AI
+    // Location title banners as Arif discovers new landmarks
+    for (const loc of AREA_LOCATIONS) {
+      if (
+        loc.chapter === this.chapter &&
+        !this.visitedLocations.has(loc.id) &&
+        px >= loc.minX &&
+        px <= loc.maxX
+      ) {
+        this.visitedLocations.add(loc.id);
+        this.locationBanner = loc.title;
+        this.locationBannerTimer = 4.2;
+        this.emitHUD();
+        break;
+      }
+    }
+
+    // Update 10-State Nishi AI (respects Difficulty, Assist Mode, and freezes during blocking dialogue/cutscenes!)
     let enemyDist = 999;
     if (this.enemy) {
       const ev = this.enemy.update(dt, {
@@ -2851,11 +4118,25 @@ export class GameEngine {
         playerNoise: this.player.noiseLevel,
         playerLanternOn: this.lantern.isOn,
         playerHiding: this.player.isHiding,
+        playerHidingType: this.player.getHidingType(),
+        playerEnteredHidingWhileVisible: this.player.enteredHidingWhileVisible,
         inSafeZone,
         nightmareMode: this.nightmareMode,
+        difficulty: this.difficulty,
+        assistActive: this.assistActive,
+        frozen: totalInputBlock,
         collision: this.collision,
       });
       enemyDist = this.enemy.getDistanceTo(this.player.position);
+
+      // Dynamic Music Director: escalate seamlessly during active chases
+      if (!this.activeFlashback) {
+        if (this.enemy.state === 'CHASING') {
+          this.audio.setMusicState('nishi_chase');
+        } else if (this.enemy.state === 'STALKING' || this.enemy.state === 'INVESTIGATING') {
+          this.audio.setMusicState(this.getChapterMusicState());
+        }
+      }
 
       if (ev.justEnteredAmbushWarning) {
         this.audio.playStinger();
@@ -2874,6 +4155,13 @@ export class GameEngine {
       }
 
       if (this.enemy.caughtPlayer) {
+        this.failureCounts[this.chapter] = (this.failureCounts[this.chapter] ?? 0) + 1;
+        const currentSave = SaveManager.loadGame();
+        if (currentSave) {
+          currentSave.failureCounts = { ...this.failureCounts };
+          SaveManager.saveGame(currentSave);
+        }
+        this.dialogueController.reset(false);
         this.voiceEngine.stopAll();
         this.audio.playStinger();
         this.triggerSpatialNishiVoice('“তুমি উত্তর দিয়েছ আরিফ... এবার আমি আসছি...”', 0, true, 'cinematic');
@@ -2885,8 +4173,8 @@ export class GameEngine {
       }
     }
 
-    // Psychological Horror Director
-    if (!modalBlocking) {
+    // Psychological Horror Director (suppressed cleanly during blocking dialogue / flashbacks)
+    if (!totalInputBlock) {
       const hEvent = this.horrorDirector.update(dt, {
         chapter: this.chapter,
         playerPos: this.player.position,
@@ -2894,18 +4182,29 @@ export class GameEngine {
         fear: this.fear.value,
         lanternOn: this.lantern.isOn,
         inSafeZone,
+        isHiding: this.player.isHiding || Boolean(this.player.activeHidingSpot),
         enemyChasing: Boolean(this.enemy && this.enemy.state === 'CHASING'),
         nightmareMode: this.nightmareMode,
+        reducedHorrorIntensity: this.settings.reducedHorrorIntensity,
+        suppressDuringDialogue: this.dialogueController.isActive(),
       });
       if (hEvent) {
         this.fear.addSpike(hEvent.fearDelta);
         if (hEvent.flashNote) this.showHorrorFlash(hEvent.flashNote);
         if (hEvent.type === 'echo_footsteps') {
           this.audio.playFootstep('mud', false, hEvent.pan);
+        } else if (hEvent.type === 'bamboo_sway_gust') {
+          this.audio.playFootstep('bamboo', false, hEvent.pan);
         } else if (hEvent.type === 'distant_whisper' && hEvent.whisperText) {
           this.triggerSpatialNishiVoice(hEvent.whisperText.bn, hEvent.pan, true, 'ambient');
-          this.recordSubtitleHistory({ bn: 'নিশি', en: 'Nishi' }, hEvent.whisperText, true);
+          this.player.triggerVoiceReaction(hEvent.pan);
           this.showHorrorFlash(hEvent.whisperText);
+        } else if (hEvent.type === 'door_knock') {
+          this.audio.playDoorKnock(hEvent.pan);
+          this.player.triggerVoiceReaction(hEvent.pan);
+        } else if (hEvent.type === 'window_rattle') {
+          this.audio.playWindowRattle(hEvent.pan);
+          this.player.triggerVoiceReaction(hEvent.pan);
         } else if (hEvent.type === 'lantern_malfunction') {
           this.lantern.triggerMalfunction(2.5);
           this.audio.playLanternToggle(false);
@@ -2941,7 +4240,7 @@ export class GameEngine {
 
     // Update Fear & heartbeat audio
     const beat = this.fear.update(dt, {
-      inDarkness: !this.lantern.isOn && this.chapter !== 'prologue',
+      inDarkness: !this.lantern.isOn && this.chapter !== 'prologue' && !this.flags.houseLampOn,
       enemyDistance: enemyDist,
       enemyActive: Boolean(this.enemy && this.enemy.active && this.enemy.state !== 'DORMANT'),
       isHiding: this.player.isHiding,
@@ -2956,6 +4255,9 @@ export class GameEngine {
     if (this.weather.justStruckLightning) {
       this.audio.playThunder();
       this.cameraCtrl.addShake(0.22);
+      if (!isIndoor && !this.openingBoatActive) {
+        this.player.triggerThunderFlinch();
+      }
     }
     this.moonLight.position.set(px - 14, 24, 14);
     this.moonLight.target.position.set(px, 0, 0);
@@ -2969,23 +4271,64 @@ export class GameEngine {
     this.currentLevel.foliage?.update(this.elapsed, this.weather.config.windStrength, px);
     this.currentLevel.update?.(dt, this.elapsed, this.player.position, this.flags);
 
-    // Interactables & Story Triggers
-    const near = this.getNearbyInteractable();
-    this.nearbyInteractable = near.hint;
-    this.nearbyInteractableX = near.worldX;
-    if (!modalBlocking && input.interactJustPressed && this.nearbyInteractable) {
-      this.handleInteract(this.nearbyInteractable.id);
+    // Interactive Hiding Spots & Story Interactables (locked cleanly while blocking dialogue is active!)
+    let handledHideToggle = false;
+    if (!totalInputBlock && this.player.activeHidingSpot) {
+      if (input.interactJustPressed || input.jumpJustPressed) {
+        this.player.exitHidingSpot(this.collision);
+        this.audio.setHidingTension(false);
+        handledHideToggle = true;
+        this.emitHUD();
+      }
     }
-    this.checkStoryTriggers();
 
-    // Update Cinematic Camera
-    this.cameraCtrl.update(dt, this.player.position, this.player.facingDir, {
-      isChased: Boolean(this.enemy && this.enemy.state === 'CHASING'),
-      isIndoor,
-      isHiding: this.player.isHiding,
-      fear: this.fear.value,
-      cameraShakeEnabled: this.settings.cameraShake,
-    });
+    this.nearbyHidingSpot =
+      !totalInputBlock && !this.player.activeHidingSpot
+        ? this.collision.findNearestHidingSpot(this.player.position.x, this.player.position.z)
+        : null;
+
+    const near = this.getNearbyInteractable();
+    this.nearbyInteractable = totalInputBlock || this.player.activeHidingSpot ? null : near.hint;
+    this.nearbyInteractableX = near.worldX;
+
+    if (!totalInputBlock && !handledHideToggle && input.interactJustPressed) {
+      if (this.nearbyHidingSpot && (!this.nearbyInteractable || inDangerChase)) {
+        const visibleToEnemy = Boolean(
+          this.enemy &&
+            this.enemy.active &&
+            this.enemy.state !== 'DORMANT' &&
+            this.enemy.getDistanceTo(this.player.position) < 4.5 &&
+            this.enemy.canSeePoint(this.player.position.x, this.player.position.z, this.collision),
+        );
+        this.player.enterHidingSpot(this.nearbyHidingSpot, visibleToEnemy);
+        this.audio.setHidingTension(true);
+        if (this.lantern.isOn) {
+          this.showNotification({
+            bn: 'লুকিয়ে আছো! নিশির চোখ এড়াতে হারিকেন [F] নিভিয়ে দাও।',
+            en: 'Hiding! Press [F] to douse your lantern so Nishi cannot spot the light.',
+          });
+        }
+        this.emitHUD();
+      } else if (this.nearbyInteractable) {
+        this.handleInteract(this.nearbyInteractable.id);
+      }
+    }
+    if (!dialogueBlocking) {
+      this.checkStoryTriggers();
+    }
+
+    // Update Cinematic Camera (unless CinematicDirector is currently driving the shot)
+    if (!this.cinematicDirector.isActive()) {
+      this.cameraCtrl.update(dt, this.player.position, this.player.facingDir, {
+        isChased: Boolean(this.enemy && this.enemy.state === 'CHASING'),
+        isIndoor,
+        isHiding: this.player.isHiding,
+        hidingPeekDir: this.player.activeHidingSpot?.peekDir ?? 0,
+        umbrellaOpen: this.player.umbrellaOpenProgress > 0.25,
+        fear: this.fear.value,
+        cameraShakeEnabled: this.settings.cameraShake,
+      });
+    }
 
     this.audio.update(dt, this.fear.value);
     this.voiceEngine.updateListener(px, 1.45, this.player.position.z);
@@ -3015,10 +4358,14 @@ export class GameEngine {
 
     const px = this.player?.position.x ?? 0;
     const inSafeZone = Boolean(this.currentLevel?.safeZones.some((z) => px >= z.minX && px <= z.maxX));
+    const currentFails = this.failureCounts[this.chapter] ?? 0;
+    const renderInfo = this.renderer?.info.render;
+    const memInfo = this.renderer?.info.memory;
 
     this.onHUDUpdate({
       gameState: this.gameState,
       chapter: this.chapter,
+      difficulty: this.difficulty,
       nightmareMode: this.nightmareMode,
       objective: this.getCurrentObjective(),
       fear: Math.round(this.fear.value),
@@ -3030,16 +4377,37 @@ export class GameEngine {
       hasLantern: this.lantern.hasLantern,
       isHiding: this.player?.isHiding ?? false,
       isCrouching: this.player?.isCrouching ?? false,
+      activeHidingSpotLabel: this.player?.activeHidingSpot?.label ?? null,
+      nearbyHidingSpotLabel: this.nearbyHidingSpot?.label ?? null,
       inSafeZone,
       enemyState: this.enemy?.state ?? 'DORMANT',
       enemyAwareness: Math.round(this.enemy?.awareness ?? 0),
       enemyDistance: this.enemy && this.player ? this.enemy.getDistanceTo(this.player.position) : 999,
       nearbyInteractable: this.nearbyInteractable,
-      dialogue: this.activeDialogue,
-      subtitleHistory: [...this.subtitleHistory],
+      dialogue: this.dialogueController.getCurrentLine(),
+      dialogueState: this.dialogueController.getPlaybackHUD(),
+      subtitleHistory: [...this.dialogueController.getHistory()],
       voiceEncounter: this.voiceEncounter,
       activePuzzle: this.activePuzzle,
       cutscene: this.activeCutscene ? { ...this.activeCutscene } : null,
+      cinematicActive: this.cinematicDirector.isActive(),
+      cinematicTitleCard: this.cinematicDirector.getActiveTitleCard(),
+      screenFade: this.screenFade ? { ...this.screenFade } : null,
+      umbrellaOpen: this.umbrellaWasOpen,
+      currentOutfit: this.currentOutfit,
+      wetness: Math.round(this.wetness * 100),
+      backpackWorn: this.backpackState === 'worn',
+      isSitting: this.player?.posture === 'sitting',
+      activeFlashback: this.activeFlashback ? { ...this.activeFlashback } : null,
+      locationBanner: this.locationBanner,
+      currentChapterFailures: currentFails,
+      assistActive: this.assistActive,
+      canSkipLevel: currentFails >= 3,
+      chapterHint: this.activeChapterHint,
+      photoMode: this.photoMode,
+      autoSaveNotice: this.autoSaveNoticeTimer > 0,
+      unlockedMemories: [...this.unlockedMemories],
+      assistedCompletions: [...this.assistedCompletions],
       inventory: items,
       clues: [...this.clues],
       journal: [...this.journal],
@@ -3048,6 +4416,15 @@ export class GameEngine {
       horrorFlashText: this.horrorFlashText,
       chapterSummary: this.chapterSummary,
       ending: this.endingInfo,
+      perfStats: {
+        fps: Math.round(this.smoothedFps),
+        drawCalls: renderInfo?.calls ?? 0,
+        triangles: renderInfo?.triangles ?? 0,
+        geometries: memInfo?.geometries ?? 0,
+        activeVoices: this.voiceEngine.isMainSpeaking() ? 1 : 0,
+        missingAudioCount: this.dialogueController.getMissingAudioCount(),
+      },
+      voiceDiagnostics: this.voiceEngine.getDiagnostics(),
       fpsLowWarning: this.fpsLowWarning,
       webglError: this.webglError,
     });

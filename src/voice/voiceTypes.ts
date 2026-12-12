@@ -40,6 +40,7 @@ export type NishiPerformanceStyle =
 
 export type HorrorEffectPreset =
   | 'normal_human'
+  | 'inner_monologue'
   | 'distant_voice'
   | 'behind_wall'
   | 'bamboo_whisper'
@@ -64,6 +65,7 @@ export interface VoiceManifestEntry {
   id: string;
   speaker: VoiceCharacterId;
   imitating?: Exclude<VoiceCharacterId, 'nishi' | 'narrator'> | 'self';
+  isInnerThought?: boolean;
   displaySpeakerBn: string;
   displaySpeakerEn: string;
   chapter: ChapterId | 'global';
@@ -75,8 +77,8 @@ export interface VoiceManifestEntry {
   speakingStyle: string;
   nishiStyle?: NishiPerformanceStyle;
   speakingSpeed: number; // 0.8 .. 1.15
-  voiceName: PrebuiltGeminiVoice;
-  model: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts';
+  voiceName: PrebuiltGeminiVoice | string;
+  model: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' | 'browser-speech-fallback';
   priority: 'cinematic' | 'story' | 'ambient';
   horrorPreset: HorrorEffectPreset;
   spatial: SpatialHint;

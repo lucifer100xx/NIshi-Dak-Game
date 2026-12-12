@@ -4,8 +4,11 @@ import { Language } from '../game/types';
 
 interface PauseMenuProps {
   language: Language;
+  canPhotoMode: boolean;
   onResume: () => void;
   onOpenJournal: () => void;
+  onOpenDialogueHistory: () => void;
+  onPhotoMode: () => void;
   onRetryCheckpoint: () => void;
   onRestartChapter: () => void;
   onOpenSettings: () => void;
@@ -14,8 +17,11 @@ interface PauseMenuProps {
 
 export const PauseMenu: React.FC<PauseMenuProps> = ({
   language,
+  canPhotoMode,
   onResume,
   onOpenJournal,
+  onOpenDialogueHistory,
+  onPhotoMode,
   onRetryCheckpoint,
   onRestartChapter,
   onOpenSettings,
@@ -27,7 +33,7 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
         <div className="border-b border-white/10 pb-3">
           <h2
             className={`text-xl text-[#F0EAE0] ${
-              language === 'bn' ? 'font-bengali font-semibold' : 'font-display tracking-widest'
+              language === 'bn' ? 'font-bengali-serif font-semibold' : 'font-display tracking-widest'
             }`}
           >
             {t(UI_STRINGS.pause, language)}
@@ -50,6 +56,32 @@ export const PauseMenu: React.FC<PauseMenuProps> = ({
             }`}
           >
             {t(UI_STRINGS.journal, language)}
+          </button>
+          <button
+            onClick={onOpenDialogueHistory}
+            className={`w-full py-2.5 px-4 bg-[#111923] hover:bg-[#192634] border border-white/10 text-[#E4EAEF] text-sm cursor-pointer transition-colors ${
+              language === 'bn' ? 'font-bengali' : ''
+            }`}
+          >
+            {language === 'bn' ? 'কথোপকথনের ইতিহাস' : 'Dialogue History'}
+          </button>
+          <button
+            onClick={onPhotoMode}
+            disabled={!canPhotoMode}
+            title={
+              !canPhotoMode
+                ? language === 'bn'
+                  ? 'বিপদের সময় ফটো মোড বন্ধ থাকে'
+                  : 'Unavailable during active danger'
+                : undefined
+            }
+            className={`w-full py-2.5 px-4 border text-sm transition-colors ${
+              canPhotoMode
+                ? 'bg-[#111923] hover:bg-[#192634] border-white/10 text-[#E4EAEF] cursor-pointer'
+                : 'bg-[#0C1219] border-white/5 text-[#586672] cursor-not-allowed'
+            } ${language === 'bn' ? 'font-bengali' : ''}`}
+          >
+            {language === 'bn' ? 'ফটো মোড' : 'Photo Mode'}
           </button>
           <button
             onClick={onRetryCheckpoint}

@@ -1040,24 +1040,29 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
 
   // 12. Cultural & Story Props (Calendar, Family Photo, Zamindar Portraits)
   const [calC, calCtx] = makeCanvas(192, 256);
-  calCtx.fillStyle = '#d4c6a8';
+  calCtx.fillStyle = '#9a8c72';
   calCtx.fillRect(0, 0, 192, 256);
-  calCtx.fillStyle = '#6c1f1f';
+  // Subtle damp edge vignette so calendar never glows artificially in dark rooms
+  const calVig = calCtx.createRadialGradient(96, 128, 36, 96, 128, 150);
+  calVig.addColorStop(0, 'rgba(0,0,0,0)');
+  calVig.addColorStop(1, 'rgba(34,26,18,0.42)');
+  calCtx.fillStyle = calVig;
+  calCtx.fillRect(0, 0, 192, 256);
+  calCtx.fillStyle = '#4f1b1b';
   calCtx.fillRect(0, 0, 192, 62);
-  calCtx.fillStyle = '#f2e6cf';
-  calCtx.font = 'bold 26px "Noto Serif Bengali", serif';
+  calCtx.fillStyle = '#cfc0a3';
+  calCtx.font = 'bold 24px "Noto Serif Bengali", serif';
   calCtx.textAlign = 'center';
   calCtx.fillText('শ্রাবণ ১৪৩১', 96, 40);
-  calCtx.fillStyle = '#22201d';
   calCtx.font = '14px monospace';
   for (let r = 0; r < 5; r++) {
     for (let c = 0; c < 7; c++) {
       const num = r * 7 + c + 1;
       if (num <= 31) {
-        calCtx.fillStyle = num === 12 ? '#8f1f1f' : '#2a2622';
+        calCtx.fillStyle = num === 12 ? '#6e1919' : '#26211c';
         calCtx.fillText(String(num), 22 + c * 24, 96 + r * 30);
         if (num === 12) {
-          calCtx.strokeStyle = '#8f1f1f';
+          calCtx.strokeStyle = '#6e1919';
           calCtx.lineWidth = 2;
           calCtx.beginPath();
           calCtx.arc(22 + c * 24, 91 + r * 30, 10, 0, Math.PI * 2);

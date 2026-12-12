@@ -514,47 +514,68 @@ export function createBambooBridge(textures: ProceduralTextureSet, length = 11, 
  * Smooth crescent-shaped hull with upturned pointed bow & stern, wooden floor ribs,
  * seating benches, wooden oar, mooring rope coil, and arched woven-bamboo canopy (ছই).
  */
-export function createWoodenBoat(textures: ProceduralTextureSet, withCanopy = true): THREE.Group {
+export function createWoodenBoat(
+  textures: ProceduralTextureSet,
+  withCanopy = true,
+  includeIdleOar = true,
+): THREE.Group {
   const group = new THREE.Group();
   const hullMat = new THREE.MeshStandardMaterial({
     map: textures.woodPlank,
     normalMap: textures.woodNormal,
-    color: 0x3b2a1d,
-    roughness: 0.68,
+    color: 0x453122,
+    roughness: 0.64,
     metalness: 0.06,
     side: THREE.DoubleSide,
   });
-  const tarMat = new THREE.MeshStandardMaterial({ color: 0x161413, roughness: 0.52, metalness: 0.12 });
+  const tarMat = new THREE.MeshStandardMaterial({
+    color: 0x151412,
+    roughness: 0.34, // wet tarred lower hull sheen
+    metalness: 0.16,
+    side: THREE.DoubleSide,
+  });
+  const railMat = new THREE.MeshStandardMaterial({
+    map: textures.woodPlank,
+    normalMap: textures.woodNormal,
+    color: 0x5c422e,
+    roughness: 0.72,
+  });
+  const ropeMat = new THREE.MeshStandardMaterial({ color: 0x8f7954, roughness: 0.94 });
   const canopyMat = new THREE.MeshStandardMaterial({
     map: textures.wovenBambooWall,
     normalMap: textures.wovenBambooNormal,
-    color: 0x625440,
+    color: 0x6b5c46,
     roughness: 0.88,
     side: THREE.DoubleSide,
   });
 
-  // Sculpted tapered curved hull using custom BufferGeometry cross-section loft
-  const stations = 16;
-  const ringPts = 9;
+  // Sculpted tapered curved Bangladeshi country boat (নৌকা) hull
+  const stations = 20;
+  const ringPts = 11;
   const verts: number[] = [];
   const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
 
   for (let s = 0; s <= stations; s++) {
     const u = s / stations; // 0 (stern) -> 1 (bow)
-    const x = (u - 0.5) * 5.6;
-    const widthProfile = Math.sin(u * Math.PI); // pointed at both ends!
-    const halfW = 0.04 + Math.pow(widthProfile, 0.72) * 0.82;
-    const rockerY = Math.pow(Math.abs(u - 0.5) * 2, 2.2) * 0.68; // graceful upturned ends
-    const depth = 0.18 + widthProfile * 0.44;
+    const x = (u - 0.5) * 5.8;
+    const widthProfile = Math.sin(u * Math.PI);
+    const halfW = 0.035 + Math.pow(widthProfile, 0.7) * 0.85;
+    const rockerY = Math.pow(Math.abs(u - 0.5) * 2, 2.15) * 0.72;
+    const depth = 0.19 + widthProfile * 0.45;
 
     for (let r = 0; r <= ringPts; r++) {
-      const v = r / ringPts; // 0 (left gunwale) -> 0.5 (keel) -> 1 (right gunwale)
+      const v = r / ringPts; // 0 (port gunwale) -> 0.5 (keel) -> 1 (starboard gunwale)
       const angle = (v - 0.5) * Math.PI;
       const z = Math.sin(angle) * halfW;
       const y = rockerY + (1 - Math.cos(angle)) * depth;
       verts.push(x, y, z);
-      uvs.push(u * 3, v);
+      uvs.push(u * 3.5, v);
+      // Darken wet tarred lower hull below the waterline naturally via vertex color
+      const waterlineShade = THREE.MathUtils.smoothstep(y, 0.18, 0.44);
+      const cVal = 0.44 + waterlineShade * 0.56;
+      colors.push(cVal, cVal * 0.96, cVal * 0.92);
     }
   }
   const stride = ringPts + 1;
@@ -568,44 +589,93 @@ export function createWoodenBoat(textures: ProceduralTextureSet, withCanopy = tr
   const hullGeo = new THREE.BufferGeometry();
   hullGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
   hullGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  hullGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   hullGeo.setIndex(indices);
   hullGeo.computeVertexNormals();
 
+  hullMat.vertexColors = true;
   const hull = new THREE.Mesh(hullGeo, hullMat);
   hull.castShadow = true;
   hull.receiveShadow = true;
   group.add(hull);
 
-  // Inner wooden floorboards & benches
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.06, 0.92), tarMat);
-  deck.position.set(0, 0.22, 0);
-  group.add(deck);
+  // Curved interior structural ribs & wooden gunwale trim rails
+  for (const ribX of [-1.7, -0.85, 0.0, 0.85, 1.7]) {
+    const u = ribX / 5.8 + 0.5;
+    const wp = Math.sin(u * Math.PI);
+    const hw = 0.06 + Math.pow(wp, 0.7) * 0.78;
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, hw * 1.82), tarMat);
+    rib.position.set(ribX, 0.24, 0);
+    group.add(rib);
+  }
 
-  for (const bx of [-1.05, 0.95]) {
-    const bench = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 1.38), hullMat);
-    bench.position.set(bx, 0.46, 0);
+  // Slatted wooden floorboards (পাটাতন)
+  for (let p = -2; p <= 2; p++) {
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.035, 0.16), p % 2 === 0 ? railMat : tarMat);
+    slat.position.set(0, 0.24, p * 0.19);
+    slat.receiveShadow = true;
+    group.add(slat);
+  }
+
+  // Seating thwarts / crossbars (stern boatman seat, mid crossbar, bow passenger seat)
+  for (const [bx, bw] of [
+    [-1.45, 1.18],
+    [-0.12, 1.46],
+    [0.95, 1.36],
+  ] as [number, number][]) {
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.065, bw), railMat);
+    bench.position.set(bx, 0.47, 0);
+    bench.castShadow = true;
+    bench.receiveShadow = true;
     group.add(bench);
   }
 
-  // Wooden rowing oar resting along gunwale
-  const oarShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 2.6, 7), hullMat);
-  oarShaft.rotation.z = Math.PI / 2 - 0.06;
-  oarShaft.position.set(0.5, 0.58, 0.55);
-  group.add(oarShaft);
-  const oarBlade = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.025, 0.16), hullMat);
-  oarBlade.position.set(1.78, 0.5, 0.55);
-  group.add(oarBlade);
+  // Coiled jute mooring rope resting at the upturned bow
+  for (let c = 0; c < 3; c++) {
+    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.14 - c * 0.025, 0.018, 6, 14), ropeMat);
+    coil.rotation.x = Math.PI / 2;
+    coil.position.set(2.12, 0.56 + c * 0.028, -0.05);
+    group.add(coil);
+  }
 
-  // Arched woven bamboo choi canopy
+  // Bow & stern dark iron prow bands
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x202326, roughness: 0.48, metalness: 0.75 });
+  for (const px of [-2.82, 2.82]) {
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.09), ironMat);
+    cap.position.set(px, 0.88, 0);
+    group.add(cap);
+  }
+
+  // Wooden rowing oar resting along gunwale (omitted when actively rowed by the boatman)
+  if (includeIdleOar) {
+    const oarShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 2.6, 7), railMat);
+    oarShaft.rotation.z = Math.PI / 2 - 0.06;
+    oarShaft.position.set(0.5, 0.58, 0.58);
+    group.add(oarShaft);
+    const oarBlade = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.024, 0.17), railMat);
+    oarBlade.position.set(1.8, 0.5, 0.58);
+    group.add(oarBlade);
+  }
+
+  // Arched woven bamboo choi canopy (ছই) with bamboo support hoops
   if (withCanopy) {
     const canopy = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.76, 0.78, 1.95, 14, 1, true, -Math.PI * 0.5, Math.PI),
+      new THREE.CylinderGeometry(0.77, 0.79, 1.98, 16, 1, true, -Math.PI * 0.5, Math.PI),
       canopyMat,
     );
     canopy.rotation.z = Math.PI / 2;
-    canopy.position.set(-0.25, 0.52, 0);
+    canopy.position.set(-0.22, 0.52, 0);
     canopy.castShadow = true;
+    canopy.receiveShadow = true;
     group.add(canopy);
+
+    const hoopMat = new THREE.MeshStandardMaterial({ map: textures.bambooCulm, roughness: 0.78 });
+    for (const hx of [-1.18, -0.22, 0.74]) {
+      const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.78, 0.022, 6, 18, Math.PI), hoopMat);
+      hoop.rotation.y = Math.PI / 2;
+      hoop.position.set(hx, 0.52, 0);
+      group.add(hoop);
+    }
   }
 
   AssetManager.getInstance().attachImportedReplacement('env_wooden_boat', group);
@@ -1869,3 +1939,329 @@ export function createForestGate(textures: ProceduralTextureSet): {
 
   return { group, doorPivot, lockMesh };
 }
+
+/**
+ * Iconic Bangladeshi Riverside Kashful Grass Clump (কাশফুল) with slender arched stems & silvery-white feathery plumes.
+ */
+export function createKashfulClump(scale = 1): THREE.Group {
+  const group = new THREE.Group();
+  const stalkMat = new THREE.MeshStandardMaterial({ color: 0x4b6138, roughness: 0.85 });
+  const plumeMat = new THREE.MeshStandardMaterial({
+    color: 0xdce0da,
+    emissive: 0x202528,
+    emissiveIntensity: 0.25,
+    roughness: 0.94,
+  });
+
+  for (let i = 0; i < 7; i++) {
+    const ang = (i / 7) * Math.PI * 2 + (i % 2) * 0.3;
+    const dist = 0.08 + (i % 3) * 0.14;
+    const h = 1.45 + (i % 4) * 0.32;
+    const lean = 0.16 + (i % 3) * 0.07;
+    const stalkGroup = new THREE.Group();
+    stalkGroup.position.set(Math.cos(ang) * dist, 0, Math.sin(ang) * dist);
+    stalkGroup.rotation.set(Math.sin(ang) * lean, ang, Math.cos(ang) * lean);
+
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.014, h, 5), stalkMat);
+    stalk.position.y = h * 0.5;
+    stalkGroup.add(stalk);
+
+    // Feathery tapering white plume cluster at the tip
+    const plume = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.42, 7), plumeMat);
+    plume.position.y = h + 0.16;
+    plume.scale.set(0.85, 1.15, 0.85);
+    stalkGroup.add(plume);
+
+    const plumeBase = new THREE.Mesh(new THREE.SphereGeometry(0.068, 6, 5), plumeMat);
+    plumeBase.scale.set(0.8, 1.35, 0.8);
+    plumeBase.position.y = h + 0.02;
+    stalkGroup.add(plumeBase);
+
+    group.add(stalkGroup);
+  }
+
+  group.scale.setScalar(scale);
+  return group;
+}
+
+/**
+ * Mossy Brick & Mud Bangladeshi Village River Ghat Steps (নদীর ঘাট) with bamboo mooring stakes & jute tie rope.
+ */
+export function createGhatSteps(textures: ProceduralTextureSet): THREE.Group {
+  const group = new THREE.Group();
+  const brickMat = new THREE.MeshStandardMaterial({
+    map: textures.brickPlaster,
+    color: 0x5c574d,
+    roughness: 0.88,
+  });
+  const wetBrickMat = new THREE.MeshStandardMaterial({
+    map: textures.brickPlaster,
+    color: 0x353c34,
+    roughness: 0.42,
+    metalness: 0.08,
+  });
+  const bamMat = new THREE.MeshStandardMaterial({
+    map: textures.bambooCulm,
+    normalMap: textures.bambooCulmNormal,
+    roughness: 0.78,
+  });
+
+  // 5 weathered steps descending into the water toward -X
+  for (let i = 0; i < 5; i++) {
+    const step = new THREE.Mesh(
+      new THREE.BoxGeometry(0.68, 0.22, 2.75),
+      i >= 3 ? wetBrickMat : brickMat,
+    );
+    step.position.set(-i * 0.56, -i * 0.14 + 0.02, 0);
+    step.receiveShadow = true;
+    step.castShadow = true;
+    group.add(step);
+  }
+
+  // Side cheek walls
+  for (const sz of [-1.42, 1.42]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.55, 0.2), brickMat);
+    wall.position.set(-1.1, -0.08, sz);
+    wall.rotation.z = 0.22;
+    wall.receiveShadow = true;
+    group.add(wall);
+  }
+
+  // Bamboo mooring stakes driven into the riverbed beside the ghat
+  for (const [sx, sz, h] of [
+    [-2.5, -1.65, 2.2],
+    [-2.8, 1.55, 2.0],
+    [-1.4, 1.75, 1.9],
+  ] as [number, number, number][]) {
+    const stake = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, h, 7), bamMat);
+    stake.position.set(sx, h * 0.5 - 0.75, sz);
+    stake.rotation.z = (sx + 2) * 0.06;
+    stake.castShadow = true;
+    group.add(stake);
+  }
+
+  return group;
+}
+
+/**
+ * Subtle Rural Bangladeshi Swimming Duck (হাঁস) for Prologue village pond/riverbank.
+ */
+export function createVillageDuck(scale = 1): THREE.Group {
+  const group = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xd9d5ca, roughness: 0.85 });
+  const wingMat = new THREE.MeshStandardMaterial({ color: 0xbcb6a8, roughness: 0.88 });
+  const beakMat = new THREE.MeshStandardMaterial({ color: 0xc9822c, roughness: 0.55 });
+
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), bodyMat);
+  body.scale.set(1.45, 0.78, 0.92);
+  body.position.y = 0.08;
+  group.add(body);
+
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.16, 6), wingMat);
+  tail.rotation.z = 1.15;
+  tail.position.set(-0.22, 0.14, 0);
+  group.add(tail);
+
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.056, 0.18, 7), bodyMat);
+  neck.position.set(0.15, 0.21, 0);
+  neck.rotation.z = -0.22;
+  group.add(neck);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 7), bodyMat);
+  head.position.set(0.19, 0.3, 0);
+  group.add(head);
+
+  const beak = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.028, 0.048), beakMat);
+  beak.position.set(0.27, 0.29, 0);
+  group.add(beak);
+
+  group.scale.setScalar(scale);
+  return group;
+}
+
+/**
+ * Subtle Rural Bangladeshi Courtyard Hen (মুরগি) for Prologue daytime village ambience.
+ */
+export function createVillageHen(scale = 1): THREE.Group {
+  const group = new THREE.Group();
+  const featherMat = new THREE.MeshStandardMaterial({ color: 0x7b4c2d, roughness: 0.9 });
+  const combMat = new THREE.MeshStandardMaterial({ color: 0xa42a22, roughness: 0.6 });
+  const legMat = new THREE.MeshStandardMaterial({ color: 0xb58d46, roughness: 0.7 });
+
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.13, 9, 7), featherMat);
+  body.scale.set(1.32, 0.92, 0.88);
+  body.position.set(0, 0.24, 0);
+  body.castShadow = true;
+  group.add(body);
+
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.16, 6), featherMat);
+  tail.rotation.z = 0.85;
+  tail.position.set(-0.15, 0.31, 0);
+  group.add(tail);
+
+  const headPivot = new THREE.Group();
+  headPivot.name = 'henHead';
+  headPivot.position.set(0.12, 0.3, 0);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 7), featherMat);
+  head.position.set(0.03, 0.08, 0);
+  headPivot.add(head);
+  const comb = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.018), combMat);
+  comb.position.set(0.03, 0.14, 0);
+  headPivot.add(comb);
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.055, 5), legMat);
+  beak.rotation.z = -Math.PI / 2;
+  beak.position.set(0.1, 0.075, 0);
+  headPivot.add(beak);
+  group.add(headPivot);
+
+  for (const lz of [-0.04, 0.04]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 5), legMat);
+    leg.position.set(0, 0.08, lz);
+    group.add(leg);
+  }
+
+  group.scale.setScalar(scale);
+  return group;
+}
+
+/**
+ * Quiet Resting Bangladeshi Street/Village Dog (দেশি কুকুর) curled beside the Prologue village road.
+ */
+export function createRestingVillageDog(): THREE.Group {
+  const group = new THREE.Group();
+  const coatMat = new THREE.MeshStandardMaterial({ color: 0x7e5a38, roughness: 0.92 });
+  const snoutMat = new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.85 });
+
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), coatMat);
+  body.scale.set(1.55, 0.68, 0.92);
+  body.position.set(0, 0.17, 0);
+  body.castShadow = true;
+  group.add(body);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.115, 9, 8), coatMat);
+  head.position.set(0.32, 0.24, 0.04);
+  group.add(head);
+
+  const muzzle = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.075, 0.08), snoutMat);
+  muzzle.position.set(0.42, 0.21, 0.04);
+  group.add(muzzle);
+
+  for (const ez of [-0.06, 0.06]) {
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.09, 5), snoutMat);
+    ear.position.set(0.29, 0.34, 0.04 + ez);
+    ear.rotation.z = 0.28;
+    group.add(ear);
+  }
+
+  const frontPaws = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.065, 0.2), coatMat);
+  frontPaws.position.set(0.34, 0.05, 0.02);
+  group.add(frontPaws);
+
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.036, 0.32, 6), coatMat);
+  tail.rotation.z = Math.PI / 2 - 0.12;
+  tail.rotation.y = 0.5;
+  tail.position.set(-0.34, 0.09, 0.1);
+  group.add(tail);
+
+  return group;
+}
+
+/**
+ * Classic Rural Bangladeshi 3-Blade Ceiling Fan (সিলিং ফ্যান) for authentic house interiors.
+ */
+export function createCeilingFan(): { group: THREE.Group; bladesPivot: THREE.Group } {
+  const group = new THREE.Group();
+  const metalMat = new THREE.MeshStandardMaterial({ color: 0x3b4240, roughness: 0.48, metalness: 0.62 });
+  const bladeMat = new THREE.MeshStandardMaterial({ color: 0x4b534f, roughness: 0.55, metalness: 0.45 });
+
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.72, 8), metalMat);
+  rod.position.y = -0.36;
+  group.add(rod);
+
+  const canopy = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.05, 0.08, 10), metalMat);
+  canopy.position.y = -0.04;
+  group.add(canopy);
+
+  const bladesPivot = new THREE.Group();
+  bladesPivot.position.y = -0.74;
+  group.add(bladesPivot);
+
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.09, 14), metalMat);
+  bladesPivot.add(hub);
+
+  for (let i = 0; i < 3; i++) {
+    const ang = (i / 3) * Math.PI * 2;
+    const arm = new THREE.Group();
+    arm.rotation.y = ang;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.014, 0.15), bladeMat);
+    blade.position.set(0.42, 0, 0);
+    blade.rotation.x = 0.08;
+    arm.add(blade);
+    bladesPivot.add(arm);
+  }
+
+  return { group, bladesPivot };
+}
+
+/**
+ * Traditional Woven Cane Floor Mat (শীতলপাটি / পাটি) with red-ochre woven border.
+ */
+export function createWovenMat(textures: ProceduralTextureSet, width = 2.4, depth = 1.55): THREE.Group {
+  const group = new THREE.Group();
+  const baseMat = new THREE.MeshStandardMaterial({
+    map: textures.wovenBambooWall,
+    color: 0xa48d64,
+    roughness: 0.88,
+  });
+  const borderMat = new THREE.MeshStandardMaterial({
+    color: 0x6c2d24,
+    roughness: 0.9,
+  });
+
+  const main = new THREE.Mesh(new THREE.BoxGeometry(width, 0.018, depth), baseMat);
+  main.position.y = 0.009;
+  main.receiveShadow = true;
+  group.add(main);
+
+  for (const bz of [-depth * 0.45, depth * 0.45]) {
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(width - 0.08, 0.022, 0.065), borderMat);
+    trim.position.set(0, 0.011, bz);
+    group.add(trim);
+  }
+  return group;
+}
+
+/**
+ * Soft Pillows & Folded Kantha Quilt (বালিশ ও নকশিকাঁথা) placed neatly on the Chapter 1 wooden bed.
+ */
+export function createBedBeddingDetails(textures: ProceduralTextureSet): THREE.Group {
+  const group = new THREE.Group();
+  const pillowMat = new THREE.MeshStandardMaterial({
+    color: 0xb9b09f,
+    normalMap: textures.clothNormal,
+    roughness: 0.92,
+  });
+  const kanthaMat = new THREE.MeshStandardMaterial({
+    map: textures.gamchaCloth,
+    normalMap: textures.clothNormal,
+    color: 0x8f6b58,
+    roughness: 0.94,
+  });
+
+  for (const pz of [-0.32, 0.28]) {
+    const pillow = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.56), pillowMat);
+    pillow.position.set(-0.78, 0.87, pz);
+    pillow.rotation.z = -0.14;
+    pillow.castShadow = true;
+    group.add(pillow);
+  }
+
+  // Folded kantha quilt at the foot of the bed
+  const kantha = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.11, 1.24), kanthaMat);
+  kantha.position.set(0.62, 0.87, 0);
+  kantha.castShadow = true;
+  group.add(kantha);
+
+  return group;
+}
+

@@ -24,6 +24,7 @@ import {
   createVillageTree,
   createZamindarPillar,
 } from '../assets/ProceduralModels';
+import { createWaterSurface } from '../assets/WaterSurface';
 import { LevelBuildResult, LevelBuilderDeps, LevelInteractable } from './LevelTypes';
 
 /**
@@ -35,7 +36,8 @@ import { LevelBuildResult, LevelBuilderDeps, LevelInteractable } from './LevelTy
  * including a full dynamic Golden Bengali Sunrise transformation for the Good/Secret Ending!
  */
 export function buildChapter6Level(deps: LevelBuilderDeps): LevelBuildResult {
-  const { scene, textures, collision, isLowGraphics } = deps;
+  const { scene, textures, collision, isLowGraphics, quality } = deps;
+  const effQuality = quality ?? (isLowGraphics ? 'low' : 'high');
   const group = new THREE.Group();
   scene.add(group);
 
@@ -76,20 +78,20 @@ export function buildChapter6Level(deps: LevelBuilderDeps): LevelBuildResult {
   });
   group.add(eastGround);
 
-  // Rushing storm canal under the broken bamboo bridge (x = 52)
-  const canalMat = new THREE.MeshStandardMaterial({
-    map: textures.waterRipple,
-    normalMap: textures.waterNormal,
-    normalScale: new THREE.Vector2(0.9, 0.9),
-    color: 0x091928,
-    roughness: 0.14,
-    metalness: 0.64,
+  // V5.3 Rushing storm canal under the broken bamboo bridge (x = 52) — reflects sunrise during dawn endings!
+  const canal = createWaterSurface(textures, {
+    width: 18,
+    depth: 56,
+    centerX: 52,
+    centerZ: -4,
+    waterY: -0.65,
+    style: 'creek',
+    quality: effQuality,
+    waveAmplitude: 0.074,
+    flowSpeed: 1.75,
   });
-  const canal = new THREE.Mesh(new THREE.PlaneGeometry(18, 56), canalMat);
-  canal.rotation.x = -Math.PI / 2;
-  canal.position.set(52, -0.65, -4);
-  group.add(canal);
-  buildWaterHyacinths(scene, 52, -6, 10, 8, -0.65, isLowGraphics ? 10 : 20);
+  group.add(canal.mesh);
+  buildWaterHyacinths(scene, 52, -6, 10, 8, -0.64, isLowGraphics ? 10 : 20);
 
   // Flooded road puddles
   for (const [px, pz, rx, rz] of [
@@ -139,6 +141,21 @@ export function buildChapter6Level(deps: LevelBuilderDeps): LevelBuildResult {
   });
 
   // ===== PHASE 2: CLIMACTIC THUNDERSTORM CHASE & BROKEN BRIDGE (x = 0 to 84) =====
+  // V5.2 Interactive Hiding Spots in Chapter 6 (Courtyard Pillar, Storm Veranda, Banyan Root Cover)
+  collision.addHidingSpot({
+    id: 'ch6_hide_courtyard',
+    label: { bn: 'প্রাঙ্গণের স্তম্ভের আড়ালে লুকাও', en: 'Hide Behind Courtyard Pillar' },
+    type: 'cover',
+    triggerX: -18.0,
+    triggerZ: -1.75,
+    triggerRadius: 2.2,
+    hideX: -18.0,
+    hideZ: -2.65,
+    exitX: -18.0,
+    exitZ: -0.95,
+    peekDir: 1,
+  });
+
   // Silhouette village houses along the storm road
   for (const hx of [8, 32, 72]) {
     const h = createTinHouse(textures, {
@@ -152,6 +169,34 @@ export function buildChapter6Level(deps: LevelBuilderDeps): LevelBuildResult {
     h.position.set(hx, 0, -6.2);
     group.add(h);
   }
+
+  collision.addHidingSpot({
+    id: 'ch6_hide_veranda',
+    label: { bn: 'ঝড়ের ঘরের বারান্দায় লুকাও', en: 'Hide Beneath Storm House Veranda' },
+    type: 'enclosed',
+    triggerX: 32.0,
+    triggerZ: -1.8,
+    triggerRadius: 2.3,
+    hideX: 32.0,
+    hideZ: -2.7,
+    exitX: 32.0,
+    exitZ: -0.95,
+    peekDir: 1,
+  });
+
+  collision.addHidingSpot({
+    id: 'ch6_hide_banyan',
+    label: { bn: 'বটতলার শিকড়ের আড়ালে লুকাও', en: 'Hide in Banyan Root Shelter' },
+    type: 'cover',
+    triggerX: 81.5,
+    triggerZ: -1.8,
+    triggerRadius: 2.3,
+    hideX: 81.5,
+    hideZ: -2.65,
+    exitX: 81.5,
+    exitZ: -0.95,
+    peekDir: 1,
+  });
 
   // Kerosene pickup before the storm bridge (x = 20)
   const kerosenePickup = new THREE.Mesh(
@@ -410,8 +455,6 @@ export function buildChapter6Level(deps: LevelBuilderDeps): LevelBuildResult {
 
       banyanLantern1.light.intensity = 5.2 + Math.sin(time * 6) * 0.5;
       banyanLantern2.light.intensity = 5.4 + Math.cos(time * 5.5) * 0.5;
-      if (canalMat.map) canalMat.map.offset.x = time * 0.05;
-      if (canalMat.normalMap) canalMat.normalMap.offset.x = time * 0.06;
 
       // Golden Bengali Sunrise Transformation for Good / Secret Endings
       const isDawnEnding = flags.finalChoice === 'reject' || flags.finalChoice === 'truth';
@@ -428,6 +471,12 @@ export function buildChapter6Level(deps: LevelBuilderDeps): LevelBuildResult {
           scene.fog.density = THREE.MathUtils.lerp(0.05, 0.022, dawnProgress);
         }
       }
+      canal.update(
+        time,
+        isDawnEnding ? Math.max(0.25, 1.85 * (1 - dawnProgress)) : 1.85,
+        isDawnEnding ? Math.max(0.05, 1.0 - dawnProgress) : 1.0,
+        scene.background instanceof THREE.Color ? scene.background : undefined,
+      );
     },
   };
 }

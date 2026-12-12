@@ -1,5 +1,9 @@
 import * as THREE from 'three';
-import { createNishiCharacter } from '../assets/CharacterBuilder';
+import {
+  createClosedUmbrellaStand,
+  createNishiCharacter,
+  createStandaloneBackpack,
+} from '../assets/CharacterBuilder';
 import {
   buildDistantHorizon,
   buildFireflies,
@@ -14,7 +18,9 @@ import {
 import {
   createBambooFence,
   createBananaTree,
+  createBedBeddingDetails,
   createBetelNutTree,
+  createCeilingFan,
   createClayPots,
   createClayStove,
   createHangingClothes,
@@ -22,6 +28,7 @@ import {
   createMosquitoNetBed,
   createPuddle,
   createTubeWell,
+  createWovenMat,
 } from '../assets/ProceduralModels';
 import { LevelBuildResult, LevelBuilderDeps, LevelInteractable } from './LevelTypes';
 
@@ -39,31 +46,35 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
 
   collision.reset({ minX: -11.4, maxX: 34.5, minZ: -2.4, maxZ: 2.2 });
 
-  // Materials with PBR normal & roughness maps
+  // Materials with PBR normal & roughness maps (properly scaled repeats for large interior surfaces)
+  const floorWoodMap = textures.woodPlank.clone();
+  floorWoodMap.needsUpdate = true;
+  floorWoodMap.repeat.set(6, 2);
   const floorWoodMat = new THREE.MeshStandardMaterial({
-    map: textures.woodPlank,
+    map: floorWoodMap,
     normalMap: textures.woodNormal,
-    color: 0x4b3828,
-    roughness: 0.85,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    color: 0x3b2c20,
+    roughness: 0.9,
   });
   const wallMat = new THREE.MeshStandardMaterial({
     map: textures.wovenBambooWall,
     normalMap: textures.wovenBambooNormal,
-    color: 0x6f6250,
-    roughness: 0.9,
+    color: 0x5c5040,
+    roughness: 0.94,
   });
   const tinMat = new THREE.MeshStandardMaterial({
     map: textures.corrugatedTin,
     normalMap: textures.corrugatedTinNormal,
     roughnessMap: textures.corrugatedTinRoughness,
-    roughness: 0.62,
-    metalness: 0.52,
+    roughness: 0.68,
+    metalness: 0.46,
   });
   const furnMat = new THREE.MeshStandardMaterial({
     map: textures.woodPlank,
     normalMap: textures.woodNormal,
-    color: 0x5c3e26,
-    roughness: 0.78,
+    color: 0x4f3520,
+    roughness: 0.82,
   });
 
   // ===== HOUSE INTERIOR (x = -12 to +11) =====
@@ -71,6 +82,16 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
   houseFloor.position.set(-0.5, -0.125, -0.2);
   houseFloor.receiveShadow = true;
   group.add(houseFloor);
+
+  // Wooden ceiling beams & baseboard trim for authentic rural craftsmanship
+  for (let bx = -10.5; bx <= 10.5; bx += 4.2) {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 6.3), furnMat);
+    beam.position.set(bx, 4.1, -0.2);
+    group.add(beam);
+  }
+  const baseboard = new THREE.Mesh(new THREE.BoxGeometry(23, 0.18, 0.12), furnMat);
+  baseboard.position.set(-0.5, 0.09, -2.96);
+  group.add(baseboard);
 
   // Back wall with a real cut-out window opening around x = +2.5
   const backWallLeft = new THREE.Mesh(new THREE.BoxGeometry(13.2, 4.2, 0.25), wallMat);
@@ -96,6 +117,35 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
     bar.position.set(2.5 + i * 0.45, 2.05, -3.05);
     group.add(bar);
   }
+  // Hinged wooden window shutters + wind-swaying woven cotton curtains
+  const leftShutterPivot = new THREE.Group();
+  leftShutterPivot.position.set(1.22, 2.05, -2.96);
+  const shutterGeo = new THREE.BoxGeometry(1.25, 1.56, 0.06);
+  const leftShutter = new THREE.Mesh(shutterGeo, furnMat);
+  leftShutter.position.x = 0.62;
+  leftShutterPivot.add(leftShutter);
+  group.add(leftShutterPivot);
+
+  const rightShutterPivot = new THREE.Group();
+  rightShutterPivot.position.set(3.78, 2.05, -2.96);
+  const rightShutter = new THREE.Mesh(shutterGeo, furnMat);
+  rightShutter.position.x = -0.62;
+  rightShutterPivot.add(rightShutter);
+  group.add(rightShutterPivot);
+
+  const curtainMat = new THREE.MeshStandardMaterial({
+    color: 0xa69c88,
+    normalMap: textures.clothNormal,
+    roughness: 0.9,
+    side: THREE.DoubleSide,
+  });
+  const leftCurtain = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 1.62, 3, 6), curtainMat);
+  leftCurtain.position.set(1.42, 2.04, -2.88);
+  group.add(leftCurtain);
+  const rightCurtain = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 1.62, 3, 6), curtainMat);
+  rightCurtain.position.set(3.58, 2.04, -2.88);
+  group.add(rightCurtain);
+
   // Subtle moonlight rim outside window
   const windowMoon = new THREE.SpotLight(0x829cb0, 4.5, 12, Math.PI / 4, 0.6, 1.4);
   windowMoon.position.set(2.5, 3.4, -6.2);
@@ -145,17 +195,79 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
   });
 
   // ===== INTERIOR PROPS & COLLECTIBLES =====
-  // 1. Arif's wooden bed with mosquito net (মশারি টানানো খাট) (x = -9.5)
+  // 1. Arif's wooden bed with mosquito net (মশারি টানানো খাট) + folded kantha & bolster pillow (x = -9.5)
   const mosquitoBed = createMosquitoNetBed(textures);
   mosquitoBed.position.set(-9.5, 0, -1.75);
   group.add(mosquitoBed);
+  const bedding = createBedBeddingDetails(textures);
+  bedding.position.set(-9.5, 0, -1.75);
+  group.add(bedding);
 
-  // Authentic Bengali wall calendar & framed family photo on the woven bamboo wall
+  // Handwoven Bangladeshi Shital Pati floor mat (শীতল পাটি) & classic 3-blade ceiling fan
+  const floorMat = createWovenMat(textures);
+  floorMat.position.set(-3.3, 0.015, 0.35);
+  floorMat.rotation.y = 0.06;
+  group.add(floorMat);
+
+  const ceilingFan = createCeilingFan();
+  ceilingFan.group.position.set(-2.5, 4.18, -0.35);
+  group.add(ceilingFan.group);
+  let fanSpinSpeed = 0;
+
+  // Soft volumetric window moonlight beam entering through the barred wooden window (x = 2.5)
+  const windowBeamMat = new THREE.MeshBasicMaterial({
+    color: 0x8bb0d0,
+    transparent: true,
+    opacity: 0.11,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+  const windowBeam = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 3.6), windowBeamMat);
+  windowBeam.position.set(2.5, 1.55, -1.65);
+  windowBeam.rotation.x = -0.62;
+  group.add(windowBeam);
+
+  // Non-blocking furniture solid-back colliders (preserve 100% access to all 3 hiding spots & interactables!)
+  collision.addCollider({
+    id: 'ch1_table_solid',
+    minX: -6.55,
+    maxX: -5.05,
+    minZ: -2.42,
+    maxZ: -1.72,
+    topY: 0.9,
+    active: true,
+  });
+  collision.addCollider({
+    id: 'ch1_shelf_solid',
+    minX: -2.85,
+    maxX: -1.55,
+    minZ: -2.75,
+    maxZ: -2.02,
+    topY: 1.2,
+    active: true,
+  });
+  collision.addCollider({
+    id: 'ch1_trunk_solid',
+    minX: 4.72,
+    maxX: 6.08,
+    minZ: -2.55,
+    maxZ: -1.82,
+    topY: 0.7,
+    active: true,
+  });
+
+  // Authentic weathered Bengali wall calendar & framed family photo on the woven bamboo wall
   const calendarMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.68, 0.92),
-    new THREE.MeshStandardMaterial({ map: textures.bengaliCalendar, roughness: 0.85 }),
+    new THREE.PlaneGeometry(0.64, 0.86),
+    new THREE.MeshStandardMaterial({
+      map: textures.bengaliCalendar,
+      color: 0xa69b86,
+      roughness: 0.94,
+      metalness: 0.0,
+    }),
   );
-  calendarMesh.position.set(-6.9, 2.25, -2.95);
+  calendarMesh.position.set(-6.9, 2.22, -2.95);
   group.add(calendarMesh);
 
   const familyPhotoFrame = new THREE.Mesh(
@@ -166,24 +278,36 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
   group.add(familyPhotoFrame);
   const familyPhoto = new THREE.Mesh(
     new THREE.PlaneGeometry(0.56, 0.72),
-    new THREE.MeshStandardMaterial({ map: textures.familyPhotoTex, roughness: 0.72 }),
+    new THREE.MeshStandardMaterial({ map: textures.familyPhotoTex, color: 0xb8ad9c, roughness: 0.84 }),
   );
   familyPhoto.position.set(-3.8, 2.2, -2.92);
   group.add(familyPhoto);
 
-  // 2. Wooden table with Hurricane Lantern (x = -5.8)
-  const table = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.82, 0.95), furnMat);
-  table.position.set(-5.8, 0.41, -1.9);
-  group.add(table);
+  // 2. Wooden table with realistic top + 4 legs and Hurricane Lantern (x = -5.8)
+  const tableTop = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.09, 0.96), furnMat);
+  tableTop.position.set(-5.8, 0.78, -1.9);
+  tableTop.castShadow = true;
+  tableTop.receiveShadow = true;
+  group.add(tableTop);
+  for (const lx of [-0.66, 0.66]) {
+    for (const lz of [-0.38, 0.38]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.74, 0.08), furnMat);
+      leg.position.set(-5.8 + lx, 0.37, -1.9 + lz);
+      leg.castShadow = true;
+      group.add(leg);
+    }
+  }
   const pickupLantern = createHurricaneLantern(true);
-  pickupLantern.group.position.set(-5.8, 0.82, -1.85);
-  pickupLantern.light.intensity = 1.6; // faint glowing ember guides player's eye
-  pickupLantern.light.distance = 6.5;
+  pickupLantern.group.position.set(-5.8, 0.83, -1.85);
+  pickupLantern.light.intensity = 1.85; // warm ember guides player's eye
+  pickupLantern.light.distance = 7.2;
   group.add(pickupLantern.group);
 
   // 3. Wooden shelf with Matchbox (x = -2.2)
   const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.1, 0.65), furnMat);
   shelf.position.set(-2.2, 0.55, -2.35);
+  shelf.castShadow = true;
+  shelf.receiveShadow = true;
   group.add(shelf);
   const matchboxMesh = new THREE.Mesh(
     new THREE.BoxGeometry(0.24, 0.08, 0.16),
@@ -191,6 +315,21 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
   );
   matchboxMesh.position.set(-2.2, 1.15, -2.25);
   group.add(matchboxMesh);
+
+  // Stacked Bengali hardcover books & small brass bowl on shelf/table for lived-in warmth
+  for (const [bx, by, bz, bw, bh, bd, col] of [
+    [-1.82, 1.15, -2.42, 0.24, 0.05, 0.18, 0x5c2b26],
+    [-1.81, 1.2, -2.41, 0.22, 0.045, 0.16, 0x2c4237],
+    [-6.26, 0.85, -2.02, 0.26, 0.045, 0.19, 0x3b354a],
+  ] as [number, number, number, number, number, number, number][]) {
+    const book = new THREE.Mesh(
+      new THREE.BoxGeometry(bw, bh, bd),
+      new THREE.MeshStandardMaterial({ color: col, roughness: 0.84 }),
+    );
+    book.position.set(bx, by, bz);
+    book.castShadow = true;
+    group.add(book);
+  }
 
   // 4. Kerosene bottle near rustic clay stove (x = -0.2)
   const keroseneMesh = new THREE.Mesh(
@@ -220,6 +359,153 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
   const clayPots = createClayPots();
   clayPots.position.set(8.4, 0, -2.1);
   group.add(clayPots);
+
+  // V5.1 Residence Daily-Life Props:
+  // a) Placed canvas backpack resting visibly beside Arif's wooden bed (hidden automatically whenever Arif wears it!)
+  const homeBackpack = createStandaloneBackpack(textures);
+  homeBackpack.position.set(-7.65, 0.02, -1.88);
+  homeBackpack.rotation.y = 0.42;
+  group.add(homeBackpack);
+
+  // V5.2 Interactive Hiding Props & Spots (Chapter 1 — Wardrobe, Under Bed, Backyard Bamboo Thicket)
+  const wardrobeGroup = new THREE.Group();
+  wardrobeGroup.position.set(6.95, 0, -2.42);
+  const wardBody = new THREE.Mesh(new THREE.BoxGeometry(1.38, 2.28, 0.72), furnMat);
+  wardBody.position.y = 1.14;
+  wardBody.castShadow = true;
+  wardBody.receiveShadow = true;
+  wardrobeGroup.add(wardBody);
+  const wardCrown = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.12, 0.78), furnMat);
+  wardCrown.position.y = 2.31;
+  wardrobeGroup.add(wardCrown);
+  const wardSlitMat = new THREE.MeshStandardMaterial({ color: 0x160f0a, roughness: 0.95 });
+  const wardGap = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.98, 0.04), wardSlitMat);
+  wardGap.position.set(0, 1.12, 0.36);
+  wardrobeGroup.add(wardGap);
+  for (const hx of [-0.14, 0.14]) {
+    const handle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.014, 0.014, 0.14, 6),
+      new THREE.MeshStandardMaterial({ color: 0x9b824e, roughness: 0.35, metalness: 0.8 }),
+    );
+    handle.position.set(hx, 1.15, 0.38);
+    wardrobeGroup.add(handle);
+  }
+  group.add(wardrobeGroup);
+
+  collision.addHidingSpot({
+    id: 'ch1_hide_bed',
+    label: { bn: 'খাটের নিচে লুকাও', en: 'Hide Under the Wooden Bed' },
+    type: 'enclosed',
+    triggerX: -9.5,
+    triggerZ: -0.9,
+    triggerRadius: 1.9,
+    hideX: -9.5,
+    hideZ: -1.65,
+    exitX: -9.2,
+    exitZ: -0.35,
+    peekDir: 1,
+  });
+
+  collision.addHidingSpot({
+    id: 'ch1_hide_wardrobe',
+    label: { bn: 'কাঠের আলমারির ভেতর লুকাও', en: 'Hide Inside Wooden Wardrobe' },
+    type: 'enclosed',
+    triggerX: 6.95,
+    triggerZ: -1.35,
+    triggerRadius: 1.9,
+    hideX: 6.95,
+    hideZ: -2.02,
+    exitX: 6.95,
+    exitZ: -0.85,
+    peekDir: -1,
+  });
+
+  collision.addHidingSpot({
+    id: 'ch1_hide_yard_bamboo',
+    label: { bn: 'উঠানের বাঁশঝাড়ে লুকাও', en: 'Hide Behind Backyard Bamboo Thicket' },
+    type: 'cover',
+    triggerX: 23.4,
+    triggerZ: -1.65,
+    triggerRadius: 2.1,
+    hideX: 23.4,
+    hideZ: -2.05,
+    exitX: 23.4,
+    exitZ: -0.85,
+    peekDir: 1,
+  });
+
+  // b) Wooden chair beside the writing table (optional sitting interaction)
+  const chairGroup = new THREE.Group();
+  chairGroup.position.set(-4.65, 0, -1.55);
+  chairGroup.rotation.y = -0.35;
+  const chairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.06, 0.54), furnMat);
+  chairSeat.position.y = 0.48;
+  chairSeat.castShadow = true;
+  chairGroup.add(chairSeat);
+  const chairBack = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.54, 0.06), furnMat);
+  chairBack.position.set(0, 0.78, -0.24);
+  chairBack.castShadow = true;
+  chairGroup.add(chairBack);
+  for (const cx of [-0.23, 0.23]) {
+    for (const cz of [-0.22, 0.22]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.48, 0.055), furnMat);
+      leg.position.set(cx, 0.24, cz);
+      chairGroup.add(leg);
+    }
+  }
+  group.add(chairGroup);
+
+  // c) Clay water pitcher (কলসি) & steel glass on shelf for short refreshing drink interaction
+  const pitcherMat = new THREE.MeshStandardMaterial({ color: 0x7c462b, roughness: 0.85 });
+  const pitcher = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), pitcherMat);
+  pitcher.scale.set(1, 1.15, 1);
+  pitcher.position.set(-2.62, 1.24, -2.35);
+  group.add(pitcher);
+  const steelGlass = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.042, 0.034, 0.11, 10),
+    new THREE.MeshStandardMaterial({ color: 0x9aa4ad, roughness: 0.28, metalness: 0.82 }),
+  );
+  steelGlass.position.set(-2.38, 1.15, -2.18);
+  group.add(steelGlass);
+
+  // d) Wall light switch & warm hanging overhead rural tungsten bulb
+  const switchBox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 0.2, 0.05),
+    new THREE.MeshStandardMaterial({ color: 0xcec5b4, roughness: 0.6 }),
+  );
+  switchBox.position.set(-1.0, 1.48, -2.95);
+  group.add(switchBox);
+  const bulbCord = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.008, 0.008, 0.95, 6),
+    new THREE.MeshStandardMaterial({ color: 0x181818, roughness: 0.8 }),
+  );
+  bulbCord.position.set(-2.5, 3.65, -0.35);
+  group.add(bulbCord);
+  const roomBulbMat = new THREE.MeshStandardMaterial({
+    color: 0xffe4b0,
+    emissive: 0xffb347,
+    emissiveIntensity: 1.6,
+    roughness: 0.25,
+  });
+  const roomBulb = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), roomBulbMat);
+  roomBulb.position.set(-2.5, 3.16, -0.35);
+  group.add(roomBulb);
+  const roomLampLight = new THREE.PointLight(0xffc97a, 3.2, 15, 1.4);
+  roomLampLight.position.set(-2.5, 3.05, -0.35);
+  group.add(roomLampLight);
+
+  // e) Closed monsoon umbrella stored naturally in a clay corner stand near the rear entrance
+  const umbrellaStand = createClosedUmbrellaStand(textures);
+  umbrellaStand.position.set(9.85, 0, -2.25);
+  group.add(umbrellaStand);
+
+  // f) Indoor rustic wash corner (bucket + mug + privacy curtain on far-left wall for non-explicit wash transition)
+  const washBucket = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.19, 0.15, 0.34, 12),
+    new THREE.MeshStandardMaterial({ color: 0x4c6773, roughness: 0.42, metalness: 0.52 }),
+  );
+  washBucket.position.set(-11.2, 0.17, 1.45);
+  group.add(washBucket);
 
   // Soft interior fill lamp near bed so player isn't blind before lighting the lantern
   const faintMoonFill = new THREE.PointLight(0x6e8da6, 1.45, 11, 1.5);
@@ -319,7 +605,8 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
   const foregroundMeshes = buildForegroundParallax(scene, textures, 14, 36, isLowGraphics ? 4 : 8);
 
   const bamboo = buildInstancedBambooGrove(scene, textures, bamSpots);
-  const grass = buildInstancedGrass(scene, 12, 38, isLowGraphics ? 100 : 220, [
+  // Strictly outdoor grass (x >= 12.8) so zero foliage blades ever clip inside Dadi's house!
+  const grass = buildInstancedGrass(scene, 12.8, 38, isLowGraphics ? 100 : 220, [
     [-5.5, -2.2],
     [2.0, 4.5],
   ]);
@@ -333,8 +620,43 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
     { foregroundMeshes, mistPlanes },
   );
 
-  // Interactables list for Chapter 1
+  // Interactables list for Chapter 1 (existing canonical puzzles + V5.1 residence daily-life & guided sleep)
   const interactables: LevelInteractable[] = [
+    {
+      id: 'ch1_bed_rest',
+      position: new THREE.Vector3(-9.2, 0.8, -0.7),
+      radius: 2.3,
+      label: { bn: 'বিছানায় বিশ্রাম নাও / ঘুমাও', en: 'Rest / Sleep on Bed' },
+      isAvailable: (f) => !f.unlockedBackDoor,
+    },
+    {
+      id: 'ch1_wash_freshen',
+      position: new THREE.Vector3(-10.8, 0.8, 1.1),
+      radius: 2.0,
+      label: { bn: 'হাত-মুখ ধুয়ে ফ্রেশ হও', en: 'Wash Up & Freshen Up' },
+      isAvailable: (f) => !f.unlockedBackDoor,
+    },
+    {
+      id: 'ch1_chair',
+      position: new THREE.Vector3(-4.65, 0.8, -1.1),
+      radius: 1.9,
+      label: { bn: 'চেয়ারে বসো / ওঠো', en: 'Sit / Stand on Chair' },
+      isAvailable: (f) => !f.unlockedBackDoor,
+    },
+    {
+      id: 'ch1_light_switch',
+      position: new THREE.Vector3(-1.0, 1.3, -2.0),
+      radius: 1.9,
+      label: { bn: 'ঘরের বাতির সুইচ দাও', en: 'Toggle Room Lamp Switch' },
+      isAvailable: (f) => !f.unlockedBackDoor,
+    },
+    {
+      id: 'ch1_drink_water',
+      position: new THREE.Vector3(-2.6, 1.0, -1.7),
+      radius: 1.8,
+      label: { bn: 'কলসি থেকে পানি খাও', en: 'Drink Water from Clay Pitcher' },
+      isAvailable: (f) => f.gotMatches && !f.unlockedBackDoor,
+    },
     {
       id: 'ch1_lantern',
       position: new THREE.Vector3(-5.8, 0.9, -1.2),
@@ -362,6 +684,13 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
       radius: 2.3,
       label: { bn: 'জানালা দিয়ে বাইরে তাকাও', en: 'Look Outside the Window' },
       isAvailable: (f) => f.lanternLit && !f.checkedWindow,
+    },
+    {
+      id: 'ch1_window_shutter',
+      position: new THREE.Vector3(2.5, 1.2, -1.6),
+      radius: 2.2,
+      label: { bn: 'জানালার পাল্লা খোলো / বন্ধ করো', en: 'Open / Close Window Shutters' },
+      isAvailable: (f) => f.checkedWindow || !f.lanternLit,
     },
     {
       id: 'ch1_diary',
@@ -424,7 +753,16 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
     interactables,
     safeZones: [{ minX: -12, maxX: 10.8 }],
     woodZones: [{ minX: -12, maxX: 11 }],
-    indoorZones: [{ minX: -12, maxX: 11 }],
+    grassZones: [{ minX: 21, maxX: 35 }],
+    waterZones: [{ minX: 15.1, maxX: 17.4 }],
+    indoorZones: [{ minX: -12.4, maxX: 11.2 }],
+    rainExclusionZones: [
+      { minX: -12.6, maxX: 11.4, minZ: -3.7, maxZ: 3.8, roofY: 4.6 },
+    ],
+    roofDripZones: [
+      { minX: 11.2, maxX: 11.8, z: -2.4, roofY: 4.1 },
+      { minX: 11.2, maxX: 11.8, z: 1.9, roofY: 4.1 },
+    ],
     foliage,
     dynamicObjects: {
       pickupLantern: pickupLantern.group,
@@ -432,11 +770,36 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
       keroseneMesh,
       backDoorPivot,
       windowShadow: windowShadow.root,
+      homeBackpack,
+      umbrellaStand,
+      roomLampLight,
     },
-    update(dt, _time, _playerPos, flags) {
+    update(dt, time, _playerPos, flags) {
       pickupLantern.group.visible = !flags.gotLantern;
       matchboxMesh.visible = !flags.gotMatches;
       keroseneMesh.visible = !flags.gotKerosene;
+
+      // Room tungsten lamp & ceiling fan state (spins gently when power is on, coasts to halt after midnight outage)
+      const lampIntensityTarget = flags.houseLampOn ? (flags.guidedSleepCompleted ? 1.85 : 3.4) : 0;
+      roomLampLight.intensity = THREE.MathUtils.damp(roomLampLight.intensity, lampIntensityTarget, 8, dt);
+      roomBulbMat.emissiveIntensity = flags.houseLampOn ? 1.5 : 0.05;
+      const targetSpin = flags.houseLampOn ? 4.4 : 0;
+      fanSpinSpeed = THREE.MathUtils.damp(fanSpinSpeed, targetSpin, 1.8, dt);
+      ceilingFan.bladesPivot.rotation.y += fanSpinSpeed * dt;
+      windowBeamMat.opacity = flags.houseWindowOpen || flags.checkedWindow ? 0.14 : 0.06;
+
+      // Hinged window shutters open smoothly when toggled or during midnight window inspection
+      const shuttersOpen = flags.houseWindowOpen || flags.checkedWindow;
+      const targetShutter = shuttersOpen ? 1.25 : 0.08;
+      leftShutterPivot.rotation.y = THREE.MathUtils.damp(leftShutterPivot.rotation.y, -targetShutter, 6, dt);
+      rightShutterPivot.rotation.y = THREE.MathUtils.damp(rightShutterPivot.rotation.y, targetShutter, 6, dt);
+
+      // Wind-driven curtains fluttering softly near open window
+      const breeze = shuttersOpen ? 0.14 : 0.025;
+      leftCurtain.rotation.x = Math.sin(time * 2.4) * breeze;
+      leftCurtain.rotation.y = Math.cos(time * 1.9) * breeze * 0.7;
+      rightCurtain.rotation.x = Math.sin(time * 2.6 + 0.8) * breeze;
+      rightCurtain.rotation.y = -Math.cos(time * 2.1 + 0.4) * breeze * 0.7;
 
       // Smoothly swing open rear door once unlocked
       const targetDoorRot = flags.unlockedBackDoor ? -1.45 : 0;

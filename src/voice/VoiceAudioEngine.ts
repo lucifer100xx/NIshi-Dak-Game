@@ -1,17 +1,32 @@
 import { AudioManager } from '../game/AudioManager';
-import { ChapterId } from '../game/types';
+import { ChapterId, VoiceDiagnosticsSnapshot, VoiceFallbackMode } from '../game/types';
 import { HorrorEffectPreset, VoiceManifest, VoiceManifestEntry } from './voiceTypes';
 
 export interface PlayVoiceOptions {
   id?: string;
   textBn?: string;
+  speakerKey?: string;
   pan?: number;
   worldPos?: { x: number; y: number; z: number };
   horrorPreset?: HorrorEffectPreset;
   isWhisper?: boolean;
+  isInnerThought?: boolean;
   priority?: 'cinematic' | 'story' | 'ambient';
-  onStart?: (entry: VoiceManifestEntry, durationSec: number) => void;
+  onStart?: (entry: VoiceManifestEntry, durationSec: number, usingFallbackSpeech?: boolean) => void;
   onEnded?: () => void;
+  onError?: (reason: string) => void;
+}
+
+export interface MainVoicePlaybackState {
+  active: boolean;
+  paused: boolean;
+  entryId: string | null;
+  speaker: string | null;
+  isInnerThought: boolean;
+  usingFallbackSpeech: boolean;
+  elapsedSec: number;
+  durationSec: number;
+  progress: number;
 }
 
 interface ActiveVoicePlayback {
@@ -19,7 +34,23 @@ interface ActiveVoicePlayback {
   secondarySource?: AudioBufferSourceNode;
   entry: VoiceManifestEntry;
   priority: 'cinematic' | 'story' | 'ambient';
+  isInnerThought: boolean;
   cleanupNodes: AudioNode[];
+  endedCalled: boolean;
+  startedAtCtxTime: number;
+  durationSec: number;
+  onEnded?: () => void;
+}
+
+interface ActiveFallbackSpeech {
+  utterance: SpeechSynthesisUtterance;
+  entryId: string;
+  speaker: string;
+  isInnerThought: boolean;
+  startedAtMs: number;
+  pausedAtMs: number | null;
+  accumulatedPauseMs: number;
+  estimatedDurationSec: number;
   endedCalled: boolean;
   onEnded?: () => void;
 }
@@ -35,10 +66,11 @@ function normalizeBn(text: string): string {
  * Offline-ready 3D Spatial Bengali Voice Playback Engine.
  * - Loads /audio/voice-manifest.json at startup (never calls Gemini API during gameplay).
  * - Preloads current chapter voices and caches decoded AudioBuffers for zero-lag playback.
- * - Applies 7 real-time Web Audio Horror FX presets (dry human, distant mist, behind door,
- *   bamboo whisper, pond reflection, supernatural imitation, final encounter).
- * - Positions voices in 3D space via Web Audio PannerNode synced to player/camera listener.
- * - Drives exact subtitle completion via AudioBufferSourceNode.onended and ducks music/ambience.
+ * - Applies 8 real-time Web Audio FX presets (dry human, intimate centered inner monologue,
+ *   distant mist, behind door, bamboo whisper, pond reflection, supernatural imitation, final encounter).
+ * - Positions external voices in 3D space via Web Audio PannerNode; keeps inner thoughts centered with zero attenuation.
+ * - Provides honest, strictly Bengali Web Speech API fallback (bn-BD / bn-IN / bn*) ONLY when an MP3 is missing
+ *   and fallbackMode === 'auto', and exposes truthful runtime diagnostics.
  */
 export class VoiceAudioEngine {
   private audioManager: AudioManager;
@@ -50,13 +82,87 @@ export class VoiceAudioEngine {
 
   private activeMain: ActiveVoicePlayback | null = null;
   private activeAmbient: ActiveVoicePlayback | null = null;
+  private activeFallback: ActiveFallbackSpeech | null = null;
   private reverbImpulse: AudioBuffer | null = null;
+  private voiceAnalyser: AnalyserNode | null = null;
+  private analyserData: Uint8Array<ArrayBuffer> | null = null;
   private manifestLoaded = false;
   private manifestPromise: Promise<void> | null = null;
   private listenerPos = { x: 0, y: 1.4, z: 0 };
+  private isPaused = false;
+
+  private fallbackMode: VoiceFallbackMode = 'auto';
+  private detectedBengaliVoice: SpeechSynthesisVoice | null = null;
+  private lastPlayedId: string | null = null;
+  private lastPlaybackMode: 'mp3' | 'speech_fallback' | 'subtitle_only' | 'none' = 'none';
+  private lastFallbackReason: string | null = null;
 
   constructor(audioManager: AudioManager) {
     this.audioManager = audioManager;
+    this.refreshBrowserSpeechVoices();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.addEventListener?.('voiceschanged', () => {
+          this.refreshBrowserSpeechVoices();
+        });
+      } catch {
+        // Ignore browsers without addEventListener on speechSynthesis
+      }
+    }
+  }
+
+  public setFallbackMode(mode: VoiceFallbackMode): void {
+    this.fallbackMode = mode;
+    if (mode !== 'auto' && this.activeFallback) {
+      this.stopFallbackSpeech(false);
+    }
+  }
+
+  public getFallbackMode(): VoiceFallbackMode {
+    return this.fallbackMode;
+  }
+
+  public refreshBrowserSpeechVoices(): SpeechSynthesisVoice | null {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      this.detectedBengaliVoice = null;
+      return null;
+    }
+    try {
+      const voices = window.speechSynthesis.getVoices();
+      // Strictly match real Bengali voices only (bn-BD preferred, then bn-IN, then bn*)
+      const bnBD = voices.find((v) => v.lang.toLowerCase() === 'bn-bd');
+      const bnIN = voices.find((v) => v.lang.toLowerCase() === 'bn-in');
+      const bnAny = voices.find((v) => v.lang.toLowerCase().startsWith('bn'));
+      this.detectedBengaliVoice = bnBD ?? bnIN ?? bnAny ?? null;
+    } catch {
+      this.detectedBengaliVoice = null;
+    }
+    return this.detectedBengaliVoice;
+  }
+
+  public getDiagnostics(): VoiceDiagnosticsSnapshot {
+    const entries = this.manifest?.entries ?? [];
+    const generatedMp3Count = entries.filter((e) => e.status === 'generated').length;
+    const totalLines = entries.length;
+    const browserSpeechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
+    if (browserSpeechSupported && !this.detectedBengaliVoice) {
+      this.refreshBrowserSpeechVoices();
+    }
+    return {
+      manifestLoaded: this.manifestLoaded,
+      totalLines,
+      generatedMp3Count,
+      pendingCount: Math.max(0, totalLines - generatedMp3Count),
+      fallbackMode: this.fallbackMode,
+      browserSpeechSupported,
+      bengaliSpeechVoiceAvailable: this.detectedBengaliVoice !== null,
+      bengaliSpeechVoiceName: this.detectedBengaliVoice
+        ? `${this.detectedBengaliVoice.name} (${this.detectedBengaliVoice.lang})`
+        : null,
+      lastPlayedId: this.lastPlayedId,
+      lastPlaybackMode: this.lastPlaybackMode,
+      lastFallbackReason: this.lastFallbackReason,
+    };
   }
 
   public async loadManifest(): Promise<void> {
@@ -92,7 +198,6 @@ export class VoiceAudioEngine {
     if (textBn) {
       const norm = normalizeBn(textBn);
       if (this.byTextBn.has(norm)) return this.byTextBn.get(norm)!;
-      // Partial fallback for stripped parenthetical epilogues or quotes
       for (const [key, entry] of this.byTextBn.entries()) {
         if (norm.startsWith(key) || key.startsWith(norm)) {
           return entry;
@@ -102,16 +207,12 @@ export class VoiceAudioEngine {
     return null;
   }
 
-  /**
-   * Preloads all generated voice clips for the active chapter plus global ambient whispers.
-   */
   public preloadChapter(chapter: ChapterId): void {
     void this.loadManifest().then(() => {
       if (!this.manifest) return;
       const targets = this.manifest.entries.filter(
         (e) => e.status === 'generated' && (e.chapter === chapter || e.chapter === 'global'),
       );
-      // Warm cache gently in background
       for (const entry of targets) {
         void this.loadBuffer(entry);
       }
@@ -193,38 +294,287 @@ export class VoiceAudioEngine {
     return buf;
   }
 
+  public getMainPlaybackState(): MainVoicePlaybackState {
+    if (this.activeFallback) {
+      const fb = this.activeFallback;
+      const nowMs = fb.pausedAtMs ?? performance.now();
+      const elapsedSec = Math.max(
+        0,
+        Math.min(fb.estimatedDurationSec, (nowMs - fb.startedAtMs - fb.accumulatedPauseMs) / 1000),
+      );
+      const durationSec = Math.max(0.5, fb.estimatedDurationSec);
+      return {
+        active: true,
+        paused: this.isPaused || fb.pausedAtMs !== null,
+        entryId: fb.entryId,
+        speaker: fb.speaker,
+        isInnerThought: fb.isInnerThought,
+        usingFallbackSpeech: true,
+        elapsedSec,
+        durationSec,
+        progress: Math.min(0.99, elapsedSec / durationSec),
+      };
+    }
+
+    const ctx = this.audioManager.getContext();
+    if (!this.activeMain || !ctx) {
+      return {
+        active: false,
+        paused: this.isPaused,
+        entryId: null,
+        speaker: null,
+        isInnerThought: false,
+        usingFallbackSpeech: false,
+        elapsedSec: 0,
+        durationSec: 0,
+        progress: 0,
+      };
+    }
+    const elapsedSec = Math.max(0, Math.min(this.activeMain.durationSec, ctx.currentTime - this.activeMain.startedAtCtxTime));
+    const durationSec = Math.max(0.05, this.activeMain.durationSec);
+    return {
+      active: true,
+      paused: this.isPaused || ctx.state === 'suspended',
+      entryId: this.activeMain.entry.id,
+      speaker: this.activeMain.entry.speaker,
+      isInnerThought: this.activeMain.isInnerThought,
+      usingFallbackSpeech: false,
+      elapsedSec,
+      durationSec,
+      progress: Math.min(1, elapsedSec / durationSec),
+    };
+  }
+
   /**
-   * Plays a discovered Bengali voice clip with real-time Horror FX and 3D spatialization.
-   * Returns `true` if real audio playback started (subtitle should sync to `onEnded`),
-   * or `false` if the clip is not yet generated/unavailable (caller falls back to reading timer).
+   * Returns smoothed 0..1 voice amplitude for real-time jaw/mouth animation.
+   * Always returns 0 when paused, idle, or during internal monologue (Arif's inner thoughts never move his lips!).
    */
+  public getVoiceAmplitude(): number {
+    if (this.activeFallback && !this.isPaused && !this.activeFallback.isInnerThought) {
+      // Gentle procedural lip motion while fallback speech is speaking external dialogue
+      const t = performance.now() * 0.014;
+      return 0.25 + Math.abs(Math.sin(t) * Math.cos(t * 0.63)) * 0.45;
+    }
+    if (!this.activeMain || this.isPaused || this.activeMain.isInnerThought || !this.voiceAnalyser || !this.analyserData) {
+      return 0;
+    }
+    this.voiceAnalyser.getByteTimeDomainData(this.analyserData);
+    let sumSq = 0;
+    for (let i = 0; i < this.analyserData.length; i++) {
+      const v = (this.analyserData[i] - 128) / 128;
+      sumSq += v * v;
+    }
+    const rms = Math.sqrt(sumSq / this.analyserData.length);
+    return Math.min(1, rms * 3.6);
+  }
+
+  private tryPlayBengaliFallbackSpeech(
+    options: PlayVoiceOptions,
+    entry: VoiceManifestEntry | null,
+    reason: string,
+  ): boolean {
+    const priority = options.priority ?? entry?.priority ?? 'story';
+    if (priority === 'ambient') return false;
+    if (this.fallbackMode !== 'auto') {
+      this.lastPlayedId = entry?.id ?? options.id ?? null;
+      this.lastPlaybackMode = 'subtitle_only';
+      this.lastFallbackReason = `${reason} (fallback disabled: ${this.fallbackMode})`;
+      return false;
+    }
+
+    const spokenText = (options.textBn ?? entry?.textBn ?? '').replace(/[“”"'`]/g, '').trim();
+    if (!spokenText) return false;
+
+    const bnVoice = this.detectedBengaliVoice ?? this.refreshBrowserSpeechVoices();
+    if (!bnVoice || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      this.lastPlayedId = entry?.id ?? options.id ?? null;
+      this.lastPlaybackMode = 'subtitle_only';
+      this.lastFallbackReason = `${reason} (no Bengali bn-* system speech voice detected)`;
+      return false;
+    }
+
+    this.stopMain();
+
+    const synth = window.speechSynthesis;
+    try {
+      synth.cancel();
+    } catch {
+      // Ignore cancel errors
+    }
+
+    const utt = new SpeechSynthesisUtterance(spokenText);
+    utt.voice = bnVoice;
+    utt.lang = bnVoice.lang || 'bn-BD';
+
+    const speakerId = entry?.speaker ?? options.speakerKey ?? 'arif';
+    const isInner = Boolean(options.isInnerThought || entry?.isInnerThought);
+    const isWhisper = Boolean(!isInner && (options.isWhisper || speakerId === 'nishi'));
+
+    // Subtle vocal differentiation by character without distorting natural Bengali clarity
+    if (speakerId === 'nishi') {
+      utt.rate = 0.84;
+      utt.pitch = 0.92;
+    } else if (speakerId === 'dadi') {
+      utt.rate = 0.86;
+      utt.pitch = 0.96;
+    } else if (speakerId === 'boatman' || speakerId === 'zamindar' || speakerId === 'villager') {
+      utt.rate = 0.88;
+      utt.pitch = 0.82;
+    } else if (speakerId === 'maya') {
+      utt.rate = 0.92;
+      utt.pitch = 1.12;
+    } else if (speakerId === 'narrator') {
+      utt.rate = 0.89;
+      utt.pitch = 0.88;
+    } else {
+      utt.rate = isInner ? 0.93 : 0.96;
+      utt.pitch = 0.98;
+    }
+
+    const volBus = isWhisper ? this.audioManager.getWhisperGain() : this.audioManager.getVoiceGain();
+    const busGain = volBus ? Math.min(1, Math.max(0.15, volBus.gain.value)) : 0.9;
+    utt.volume = Math.min(1, Math.max(0.12, busGain));
+
+    const words = spokenText.split(/\s+/).filter(Boolean).length;
+    const estDurationSec = Math.max(2.6, Math.min(16, 1.2 + words * 0.44 / utt.rate));
+    const entryId = entry?.id ?? options.id ?? `fallback_${Date.now()}`;
+
+    const synthEntry: VoiceManifestEntry =
+      entry ??
+      ({
+        id: entryId,
+        chapter: 'global',
+        scene: 'runtime_fallback',
+        trigger: 'fallback',
+        speaker: speakerId as VoiceManifestEntry['speaker'],
+        displaySpeakerEn: speakerId,
+        displaySpeakerBn: speakerId,
+        textBn: spokenText,
+        textEn: '',
+        emotion: 'fear',
+        horrorPreset: isInner ? 'inner_monologue' : 'normal_human',
+        isInnerThought: isInner,
+        priority: 'story',
+        voiceName: bnVoice.name,
+        model: 'browser-speech-fallback',
+        speakingSpeed: utt.rate,
+        speakingStyle: 'fallback',
+        spatial: { pan: 0, distance: 1 },
+        audioPath: '',
+        contentHash: '',
+        status: 'pending',
+        durationSec: estDurationSec,
+        fileSizeBytes: 0,
+        updatedAt: new Date().toISOString(),
+      } satisfies VoiceManifestEntry);
+
+    const fbSlot: ActiveFallbackSpeech = {
+      utterance: utt,
+      entryId,
+      speaker: speakerId,
+      isInnerThought: isInner,
+      startedAtMs: performance.now(),
+      pausedAtMs: null,
+      accumulatedPauseMs: 0,
+      estimatedDurationSec: estDurationSec,
+      endedCalled: false,
+      onEnded: options.onEnded,
+    };
+
+    this.activeFallback = fbSlot;
+    this.isPaused = false;
+    this.lastPlayedId = entryId;
+    this.lastPlaybackMode = 'speech_fallback';
+    this.lastFallbackReason = reason;
+    this.audioManager.setDucking(true);
+
+    utt.onend = () => {
+      if (fbSlot.endedCalled) return;
+      fbSlot.endedCalled = true;
+      if (this.activeFallback === fbSlot) {
+        this.activeFallback = null;
+        this.audioManager.setDucking(false);
+      }
+      fbSlot.onEnded?.();
+    };
+
+    utt.onerror = () => {
+      if (fbSlot.endedCalled) return;
+      fbSlot.endedCalled = true;
+      if (this.activeFallback === fbSlot) {
+        this.activeFallback = null;
+        this.audioManager.setDucking(false);
+      }
+      this.lastPlaybackMode = 'subtitle_only';
+      this.lastFallbackReason = `${reason} (speech utterance error)`;
+      options.onError?.('fallback_speech_error');
+    };
+
+    try {
+      synth.speak(utt);
+      options.onStart?.(synthEntry, estDurationSec, true);
+      return true;
+    } catch {
+      this.activeFallback = null;
+      this.audioManager.setDucking(false);
+      this.lastPlaybackMode = 'subtitle_only';
+      this.lastFallbackReason = `${reason} (speechSynthesis.speak threw)`;
+      return false;
+    }
+  }
+
   public async play(options: PlayVoiceOptions): Promise<boolean> {
     await this.loadManifest();
+
+    if (this.fallbackMode === 'subtitles_only') {
+      this.lastPlayedId = options.id ?? null;
+      this.lastPlaybackMode = 'subtitle_only';
+      this.lastFallbackReason = 'subtitles_only_mode';
+      options.onError?.('subtitles_only_mode');
+      return false;
+    }
+
+    const entry = this.findEntry(options.id, options.textBn);
     const ctx = this.audioManager.getContext();
     const voiceBus = this.audioManager.getVoiceGain();
     const whisperBus = this.audioManager.getWhisperGain();
-    if (!ctx || !voiceBus || !whisperBus) return false;
+
+    if (!ctx || !voiceBus || !whisperBus) {
+      if (this.tryPlayBengaliFallbackSpeech(options, entry, 'audio_context_unavailable')) {
+        return true;
+      }
+      options.onError?.('audio_context_unavailable');
+      return false;
+    }
 
     if (ctx.state === 'suspended') {
       await ctx.resume().catch(() => {});
     }
+    this.isPaused = false;
 
-    const entry = this.findEntry(options.id, options.textBn);
     if (!entry || entry.status !== 'generated') {
+      const reason = entry ? `voice_not_generated:${entry.id}` : 'voice_entry_missing';
+      if (this.tryPlayBengaliFallbackSpeech(options, entry, reason)) {
+        return true;
+      }
+      options.onError?.(reason);
       return false;
     }
 
     const priority = options.priority ?? entry.priority;
     const isAmbient = priority === 'ambient';
 
-    // Priority rule: never interrupt cinematic/story speech with an ambient whisper
-    if (isAmbient && this.activeMain) {
+    if (isAmbient && (this.activeMain || this.activeFallback)) {
       return false;
     }
-    // Interrupt lower or equal priority main speech cleanly
-    if (!isAmbient && this.activeMain) {
-      this.stopSlot(this.activeMain, false);
-      this.activeMain = null;
+    if (!isAmbient) {
+      if (this.activeMain) {
+        this.stopSlot(this.activeMain, false);
+        this.activeMain = null;
+      }
+      if (this.activeFallback) {
+        this.stopFallbackSpeech(false);
+      }
     }
     if (isAmbient && this.activeAmbient) {
       this.stopSlot(this.activeAmbient, false);
@@ -232,7 +582,14 @@ export class VoiceAudioEngine {
     }
 
     const buffer = await this.loadBuffer(entry);
-    if (!buffer) return false;
+    if (!buffer) {
+      const reason = `voice_decode_failed:${entry.id}`;
+      if (this.tryPlayBengaliFallbackSpeech(options, entry, reason)) {
+        return true;
+      }
+      options.onError?.(reason);
+      return false;
+    }
 
     const now = ctx.currentTime;
     const source = ctx.createBufferSource();
@@ -240,13 +597,14 @@ export class VoiceAudioEngine {
     source.playbackRate.value = Math.max(0.85, Math.min(1.12, entry.speakingSpeed || 1.0));
 
     const cleanupNodes: AudioNode[] = [source];
-    const isWhisperChannel = Boolean(options.isWhisper || entry.speaker === 'nishi' || isAmbient);
+    const isInnerThought = Boolean(options.isInnerThought || entry.isInnerThought || entry.horrorPreset === 'inner_monologue');
+    const isWhisperChannel = Boolean(!isInnerThought && (options.isWhisper || entry.speaker === 'nishi' || isAmbient));
     const destBus = isWhisperChannel ? whisperBus : voiceBus;
 
-    // 3D Spatial Panner or Stereo Pan
+    // Spatialization: Inner monologues are ALWAYS centered with zero 3D attenuation!
     let spatialOut: AudioNode = destBus;
-    const panVal = options.pan ?? entry.spatial.pan ?? 0;
-    if (options.worldPos && typeof ctx.createPanner === 'function') {
+    const panVal = isInnerThought ? 0 : (options.pan ?? entry.spatial.pan ?? 0);
+    if (!isInnerThought && options.worldPos && typeof ctx.createPanner === 'function') {
       const p3d = ctx.createPanner();
       p3d.panningModel = 'HRTF';
       p3d.distanceModel = 'inverse';
@@ -259,8 +617,7 @@ export class VoiceAudioEngine {
       p3d.connect(destBus);
       cleanupNodes.push(p3d);
       spatialOut = p3d;
-    } else if (Math.abs(panVal) > 0.02 && typeof ctx.createPanner === 'function' && entry.speaker === 'nishi') {
-      // Virtual 3D placement relative to player listener for eerie directional whispers
+    } else if (!isInnerThought && Math.abs(panVal) > 0.02 && typeof ctx.createPanner === 'function' && entry.speaker === 'nishi') {
       const p3d = ctx.createPanner();
       p3d.panningModel = 'HRTF';
       p3d.distanceModel = 'inverse';
@@ -273,7 +630,7 @@ export class VoiceAudioEngine {
       p3d.connect(destBus);
       cleanupNodes.push(p3d);
       spatialOut = p3d;
-    } else if (typeof ctx.createStereoPanner === 'function') {
+    } else if (!isInnerThought && typeof ctx.createStereoPanner === 'function') {
       const stereo = ctx.createStereoPanner();
       stereo.pan.value = Math.max(-1, Math.min(1, panVal));
       stereo.connect(destBus);
@@ -281,20 +638,44 @@ export class VoiceAudioEngine {
       spatialOut = stereo;
     }
 
-    // Apply real-time Horror FX preset while preserving crisp Bengali intelligibility!
-    const preset: HorrorEffectPreset = options.horrorPreset ?? entry.horrorPreset ?? 'normal_human';
+    const preset: HorrorEffectPreset = isInnerThought
+      ? 'inner_monologue'
+      : (options.horrorPreset ?? entry.horrorPreset ?? 'normal_human');
     let secondarySource: AudioBufferSourceNode | undefined;
-    this.routeWithHorrorPreset(ctx, source, buffer, preset, spatialOut, cleanupNodes, (sec) => {
+
+    // Attach lightweight AnalyserNode tap for external spoken lines (amplitude-driven facial animation)
+    let targetOut: AudioNode = spatialOut;
+    if (!isAmbient && !isInnerThought) {
+      if (!this.voiceAnalyser) {
+        this.voiceAnalyser = ctx.createAnalyser();
+        this.voiceAnalyser.fftSize = 256;
+        this.voiceAnalyser.smoothingTimeConstant = 0.65;
+        this.analyserData = new Uint8Array(new ArrayBuffer(this.voiceAnalyser.fftSize));
+      }
+      const tapGain = ctx.createGain();
+      tapGain.gain.value = 1.0;
+      tapGain.connect(this.voiceAnalyser);
+      tapGain.connect(spatialOut);
+      cleanupNodes.push(tapGain);
+      targetOut = tapGain;
+    }
+
+    this.routeWithHorrorPreset(ctx, source, buffer, preset, targetOut, cleanupNodes, (sec) => {
       secondarySource = sec;
     });
+
+    const durationSec = buffer.duration / source.playbackRate.value;
 
     const playback: ActiveVoicePlayback = {
       source,
       secondarySource,
       entry,
       priority,
+      isInnerThought,
       cleanupNodes,
       endedCalled: false,
+      startedAtCtxTime: now,
+      durationSec,
       onEnded: options.onEnded,
     };
 
@@ -304,8 +685,6 @@ export class VoiceAudioEngine {
       this.activeMain = playback;
       this.audioManager.setDucking(true);
     }
-
-    const durationSec = buffer.duration / source.playbackRate.value;
 
     source.onended = () => {
       if (playback.endedCalled) return;
@@ -326,7 +705,13 @@ export class VoiceAudioEngine {
       secondarySource.start(now + 0.045);
     }
 
-    options.onStart?.(entry, durationSec);
+    if (!isAmbient) {
+      this.lastPlayedId = entry.id;
+      this.lastPlaybackMode = 'mp3';
+      this.lastFallbackReason = null;
+    }
+
+    options.onStart?.(entry, durationSec, false);
     return true;
   }
 
@@ -339,11 +724,26 @@ export class VoiceAudioEngine {
     cleanupNodes: AudioNode[],
     setSecondary: (src: AudioBufferSourceNode) => void,
   ): void {
-    // High-pass cleanup to avoid low-end mud on all voices
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
     hp.frequency.value = 85;
     cleanupNodes.push(hp);
+
+    if (preset === 'inner_monologue') {
+      // Intimate centered internal voice: warm gentle presence, zero outdoor reverb, no harsh peaks
+      const warmth = ctx.createBiquadFilter();
+      warmth.type = 'lowshelf';
+      warmth.frequency.value = 240;
+      warmth.gain.value = 2.4;
+      const airSoften = ctx.createBiquadFilter();
+      airSoften.type = 'lowpass';
+      airSoften.frequency.value = 5200;
+      const gain = ctx.createGain();
+      gain.gain.value = 0.94;
+      cleanupNodes.push(warmth, airSoften, gain);
+      source.connect(hp).connect(warmth).connect(airSoften).connect(gain).connect(output);
+      return;
+    }
 
     if (preset === 'normal_human') {
       const gain = ctx.createGain();
@@ -490,10 +890,31 @@ export class VoiceAudioEngine {
     }
   }
 
+  private stopFallbackSpeech(fireOnEnded: boolean): void {
+    const slot = this.activeFallback;
+    if (!slot) return;
+    slot.endedCalled = true;
+    this.activeFallback = null;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+    if (fireOnEnded) {
+      slot.onEnded?.();
+    }
+  }
+
   public stopMain(): void {
     if (this.activeMain) {
       this.stopSlot(this.activeMain, false);
       this.activeMain = null;
+      this.audioManager.setDucking(false);
+    }
+    if (this.activeFallback) {
+      this.stopFallbackSpeech(false);
       this.audioManager.setDucking(false);
     }
   }
@@ -503,6 +924,9 @@ export class VoiceAudioEngine {
       this.stopSlot(this.activeMain, false);
       this.activeMain = null;
     }
+    if (this.activeFallback) {
+      this.stopFallbackSpeech(false);
+    }
     if (this.activeAmbient) {
       this.stopSlot(this.activeAmbient, false);
       this.activeAmbient = null;
@@ -511,20 +935,43 @@ export class VoiceAudioEngine {
   }
 
   public isMainSpeaking(): boolean {
-    return this.activeMain !== null;
+    return this.activeMain !== null || this.activeFallback !== null;
   }
 
   public pause(): void {
+    this.isPaused = true;
     const ctx = this.audioManager.getContext();
     if (ctx && ctx.state === 'running') {
       ctx.suspend().catch(() => {});
     }
+    if (this.activeFallback && this.activeFallback.pausedAtMs === null) {
+      this.activeFallback.pausedAtMs = performance.now();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.pause();
+        } catch {
+          // ignore
+        }
+      }
+    }
   }
 
   public resume(): void {
+    this.isPaused = false;
     const ctx = this.audioManager.getContext();
     if (ctx && ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
+    }
+    if (this.activeFallback && this.activeFallback.pausedAtMs !== null) {
+      this.activeFallback.accumulatedPauseMs += performance.now() - this.activeFallback.pausedAtMs;
+      this.activeFallback.pausedAtMs = null;
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.resume();
+        } catch {
+          // ignore
+        }
+      }
     }
   }
 

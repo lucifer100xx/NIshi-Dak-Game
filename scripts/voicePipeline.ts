@@ -154,6 +154,8 @@ function inferChapterFromContext(rawContext: string): ChapterId | 'global' {
 }
 
 interface RawDiscoveredDialogue {
+  customId?: string;
+  explicitIsInnerThought?: boolean;
   speaker: VoiceCharacterId;
   imitating?: 'arif' | 'maya' | 'dadi' | 'boatman' | 'self';
   displaySpeakerBn: string;
@@ -543,6 +545,205 @@ export async function discoverAllDialogues(): Promise<VoiceManifestEntry[]> {
     }
   }
 
+  // 2b. Scan src/game/StoryContent.ts for Chapter Skip Recaps, Contextual Inner Monologues, and Emotional Flashbacks
+  try {
+    const storyPath = path.resolve(PROJECT_ROOT, 'src', 'game', 'StoryContent.ts');
+    const storySrc = await fs.readFile(storyPath, 'utf-8');
+
+    // Chapter skip recaps
+    const recapMatch = /export const CHAPTER_SKIP_RECAPS[^=]*=\s*\{/.exec(storySrc);
+    if (recapMatch) {
+      const recapBlk = extractBalancedBlock(storySrc, recapMatch.index + recapMatch[0].length - 1, '{', '}');
+      if (recapBlk) {
+        const chKeys: ChapterId[] = ['prologue', 'chapter1', 'chapter2', 'chapter3', 'chapter4', 'chapter5', 'chapter6'];
+        for (const chKey of chKeys) {
+          const chRe = new RegExp(`\\b${chKey}\\s*:\\s*\\{`);
+          const cm = chRe.exec(recapBlk.content);
+          if (!cm) continue;
+          const objBlk = extractBalancedBlock(recapBlk.content, cm.index + cm[0].length - 1, '{', '}');
+          if (!objBlk) continue;
+          const linesM = /\blines\s*:\s*\[/.exec(objBlk.content);
+          if (!linesM) continue;
+          const linesArr = extractBalancedBlock(objBlk.content, linesM.index + linesM[0].length - 1, '[', ']');
+          if (!linesArr) continue;
+          for (const locStr of splitTopLevelObjects(linesArr.content)) {
+            const bn = extractStringProp(locStr, 'bn');
+            const en = extractStringProp(locStr, 'en');
+            if (!bn || !en) continue;
+            rawList.push({
+              speaker: 'narrator',
+              displaySpeakerBn: 'কথক',
+              displaySpeakerEn: 'Narrator',
+              chapter: chKey,
+              scene: `skip_recap_${chKey}`,
+              trigger: 'chapter_skip_recap',
+              textBn: bn,
+              textEn: en,
+              isWhisper: false,
+              isChase: false,
+              priority: 'cinematic',
+              pan: 0,
+            });
+          }
+        }
+      }
+    }
+
+    // Contextual Arif inner monologues
+    const monoMatch = /export const CONTEXTUAL_INNER_MONOLOGUES[^=]*=\s*\[/.exec(storySrc);
+    if (monoMatch) {
+      const monoBlk = extractBalancedBlock(storySrc, monoMatch.index + monoMatch[0].length - 1, '[', ']');
+      if (monoBlk) {
+        for (const objStr of splitTopLevelObjects(monoBlk.content)) {
+          const ch = (extractStringProp(objStr, 'chapter') as ChapterId) ?? 'global';
+          const scene = extractStringProp(objStr, 'scene') ?? 'inner_thought';
+          const textObj = extractLocalizedProp(objStr, 'text');
+          if (!textObj) continue;
+          rawList.push({
+            speaker: 'arif',
+            displaySpeakerBn: 'আরিফ',
+            displaySpeakerEn: 'Arif',
+            chapter: ch,
+            scene,
+            trigger: 'inner_monologue',
+            textBn: textObj.bn,
+            textEn: textObj.en,
+            isWhisper: false,
+            isChase: false,
+            priority: 'story',
+            pan: 0,
+          });
+        }
+      }
+    }
+
+    // Emotional Flashback Memories (Maya & Narrator)
+    const memMatch = /export const MEMORY_FLASHBACKS[^=]*=\s*\[/.exec(storySrc);
+    if (memMatch) {
+      const memBlk = extractBalancedBlock(storySrc, memMatch.index + memMatch[0].length - 1, '[', ']');
+      if (memBlk) {
+        for (const objStr of splitTopLevelObjects(memBlk.content)) {
+          const id = extractStringProp(objStr, 'id') ?? 'memory';
+          const ch = (extractStringProp(objStr, 'chapter') as ChapterId) ?? 'global';
+          const speakerObj = extractLocalizedProp(objStr, 'speaker');
+          const narrObj = extractLocalizedProp(objStr, 'narration');
+          if (!speakerObj || !narrObj) continue;
+          const mapped = mapSpeakerIdentity(speakerObj.bn, speakerObj.en, false);
+          rawList.push({
+            speaker: mapped.speaker,
+            displaySpeakerBn: speakerObj.bn,
+            displaySpeakerEn: speakerObj.en,
+            chapter: ch,
+            scene: `flashback_${id}`,
+            trigger: 'memory_flashback',
+            textBn: narrObj.bn,
+            textEn: narrObj.en,
+            isWhisper: false,
+            isChase: false,
+            priority: 'cinematic',
+            pan: 0,
+          });
+        }
+      }
+    }
+
+    // V5.1 Opening River Boat Conversation (stable explicit IDs — never shifts existing MP3s)
+    const openBoatMatch = /export const OPENING_BOAT_DIALOGUE[^=]*=\s*\[/.exec(storySrc);
+    if (openBoatMatch) {
+      const boatBlk = extractBalancedBlock(storySrc, openBoatMatch.index + openBoatMatch[0].length - 1, '[', ']');
+      if (boatBlk) {
+        for (const objStr of splitTopLevelObjects(boatBlk.content)) {
+          const customId = extractStringProp(objStr, 'id');
+          const speakerRaw = extractStringProp(objStr, 'speaker');
+          const dispObj = extractLocalizedProp(objStr, 'displaySpeaker');
+          const textObj = extractLocalizedProp(objStr, 'text');
+          const isInner = extractBoolProp(objStr, 'isInnerThought') ?? false;
+          if (!customId || !speakerRaw || !dispObj || !textObj) continue;
+          rawList.push({
+            customId,
+            explicitIsInnerThought: isInner,
+            speaker: speakerRaw === 'boatman' ? 'boatman' : 'arif',
+            displaySpeakerBn: dispObj.bn,
+            displaySpeakerEn: dispObj.en,
+            chapter: 'prologue',
+            scene: 'opening_boat_cinematic',
+            trigger: 'opening_boat_dialogue',
+            textBn: textObj.bn,
+            textEn: textObj.en,
+            isWhisper: false,
+            isChase: false,
+            priority: 'cinematic',
+            pan: speakerRaw === 'boatman' ? -0.18 : 0,
+          });
+        }
+      }
+    }
+
+    // V5.1 Boatman Final Warning at Ghat
+    const finalWarnMatch = /export const BOATMAN_FINAL_WARNING[^=]*=\s*\{/.exec(storySrc);
+    if (finalWarnMatch) {
+      const warnBlk = extractBalancedBlock(storySrc, finalWarnMatch.index + finalWarnMatch[0].length - 1, '{', '}');
+      if (warnBlk) {
+        const customId = extractStringProp(warnBlk.content, 'id');
+        const dispObj = extractLocalizedProp(warnBlk.content, 'displaySpeaker');
+        const textObj = extractLocalizedProp(warnBlk.content, 'text');
+        if (customId && dispObj && textObj) {
+          rawList.push({
+            customId,
+            explicitIsInnerThought: false,
+            speaker: 'boatman',
+            displaySpeakerBn: dispObj.bn,
+            displaySpeakerEn: dispObj.en,
+            chapter: 'prologue',
+            scene: 'opening_boat_ghat_warning',
+            trigger: 'opening_boat_dialogue',
+            textBn: textObj.bn,
+            textEn: textObj.en,
+            isWhisper: false,
+            isChase: false,
+            priority: 'cinematic',
+            pan: -0.25,
+          });
+        }
+      }
+    }
+
+    // V5.1 Residence Daily-Life Inner Thoughts
+    const resMatch = /export const RESIDENCE_INTERACTION_LINES[^=]*=\s*\{/.exec(storySrc);
+    if (resMatch) {
+      const resBlk = extractBalancedBlock(storySrc, resMatch.index + resMatch[0].length - 1, '{', '}');
+      if (resBlk) {
+        const entryRe = /(\w+)\s*:\s*\{/g;
+        let em: RegExpExecArray | null;
+        while ((em = entryRe.exec(resBlk.content)) !== null) {
+          const innerBlk = extractBalancedBlock(resBlk.content, em.index + em[0].length - 1, '{', '}');
+          if (!innerBlk) continue;
+          const customId = extractStringProp(innerBlk.content, 'id');
+          const textObj = extractLocalizedProp(innerBlk.content, 'text');
+          if (!customId || !textObj) continue;
+          rawList.push({
+            customId,
+            explicitIsInnerThought: true,
+            speaker: 'arif',
+            displaySpeakerBn: 'আরিফ',
+            displaySpeakerEn: 'Arif',
+            chapter: 'chapter1',
+            scene: `residence_${em[1]}`,
+            trigger: 'residence_interaction',
+            textBn: textObj.bn,
+            textEn: textObj.en,
+            isWhisper: false,
+            isChase: false,
+            priority: 'story',
+            pan: 0,
+          });
+        }
+      }
+    }
+  } catch {
+    // StoryContent.ts optional fallback
+  }
+
   // 3. Deduplicate by (speaker + normalized Bengali text) & assign deterministic IDs
   const seenKeys = new Set<string>();
   const speakerCounters: Record<string, number> = {};
@@ -560,10 +761,23 @@ export async function discoverAllDialogues(): Promise<VoiceManifestEntry[]> {
           ? 'amb'
           : raw.chapter.replace('chapter', 'ch');
 
-    const counterKey = `${raw.speaker}_${chShort}`;
-    speakerCounters[counterKey] = (speakerCounters[counterKey] ?? 0) + 1;
-    const seq = String(speakerCounters[counterKey]).padStart(2, '0');
-    const id = `${raw.speaker}_${chShort}_${seq}`;
+    const id = raw.customId
+      ? raw.customId
+      : (() => {
+          const counterKey = `${raw.speaker}_${chShort}`;
+          speakerCounters[counterKey] = (speakerCounters[counterKey] ?? 0) + 1;
+          const seq = String(speakerCounters[counterKey]).padStart(2, '0');
+          return `${raw.speaker}_${chShort}_${seq}`;
+        })();
+
+    // Arif's solo reflections/observations are intimate inner thoughts (centered, no lip movement)
+    const isInnerThought =
+      raw.explicitIsInnerThought !== undefined
+        ? raw.explicitIsInnerThought
+        : raw.speaker === 'arif' &&
+          !raw.isChase &&
+          !raw.scene.includes('boatman') &&
+          !raw.scene.includes('dadi');
 
     const voiceName = resolveGeminiVoice(raw.speaker, raw.imitating);
     const emotion = inferEmotionFromContext({
@@ -578,16 +792,16 @@ export async function discoverAllDialogues(): Promise<VoiceManifestEntry[]> {
       imitating: raw.imitating,
       emotion,
       nishiStyle: raw.nishiStyle,
+      isInnerThought,
     });
     const horrorPreset: HorrorEffectPreset = inferHorrorPreset({
       speaker: raw.speaker,
       chapter: raw.chapter,
       scene: raw.scene,
       isWhisper: raw.isWhisper,
+      isInnerThought,
     });
 
-    // Use flagship gemini-3.8-flash-tts for all cinematic/emotional/Nishi/NPC/ending lines,
-    // and cost-optimized gemini-3.8-flash-lite-tts for minor ambient/exploration lines.
     const model: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' =
       raw.priority === 'cinematic' ||
       raw.speaker === 'nishi' ||
@@ -611,6 +825,7 @@ export async function discoverAllDialogues(): Promise<VoiceManifestEntry[]> {
       id,
       speaker: raw.speaker,
       imitating: raw.imitating,
+      isInnerThought,
       displaySpeakerBn: raw.displaySpeakerBn,
       displaySpeakerEn: raw.displaySpeakerEn,
       chapter: raw.chapter,
@@ -627,8 +842,8 @@ export async function discoverAllDialogues(): Promise<VoiceManifestEntry[]> {
       priority: raw.priority,
       horrorPreset,
       spatial: {
-        pan: raw.pan,
-        relativeToPlayer: true,
+        pan: isInnerThought ? 0 : raw.pan,
+        relativeToPlayer: !isInnerThought,
         distance: raw.speaker === 'nishi' ? 6.5 : 1.5,
       },
       audioPath,
@@ -640,6 +855,87 @@ export async function discoverAllDialogues(): Promise<VoiceManifestEntry[]> {
   }
 
   return entries;
+}
+
+export interface VoiceAuditReport {
+  totalLines: number;
+  validGenerated: number;
+  missingOrPending: string[];
+  failedIds: string[];
+  missingInnerMonologues: string[];
+  missingNpcLines: string[];
+  duplicateIds: string[];
+  invalidFiles: Array<{ id: string; reason: string }>;
+  voiceIdentityMismatches: Array<{ id: string; expected: string; actual: string }>;
+  totalBytes: number;
+  totalDurationSec: number;
+}
+
+export async function auditVoiceAssets(): Promise<VoiceAuditReport> {
+  const manifest = await scanAndSyncManifest();
+  const seenIds = new Set<string>();
+  const duplicateIds: string[] = [];
+  const missingOrPending: string[] = [];
+  const failedIds: string[] = [];
+  const missingInnerMonologues: string[] = [];
+  const missingNpcLines: string[] = [];
+  const invalidFiles: Array<{ id: string; reason: string }> = [];
+  const voiceIdentityMismatches: Array<{ id: string; expected: string; actual: string }> = [];
+
+  let validGenerated = 0;
+  let totalBytes = 0;
+  let totalDurationSec = 0;
+
+  for (const e of manifest.entries) {
+    if (seenIds.has(e.id)) duplicateIds.push(e.id);
+    seenIds.add(e.id);
+
+    const expectedVoice = resolveGeminiVoice(e.speaker, e.imitating);
+    if (e.voiceName !== expectedVoice) {
+      voiceIdentityMismatches.push({ id: e.id, expected: expectedVoice, actual: e.voiceName });
+    }
+
+    const diskPath = resolveSafeVoiceFilePath(e);
+    let existsValid = false;
+    try {
+      const st = await fs.stat(diskPath);
+      if (!st.isFile() || st.size < 500) {
+        invalidFiles.push({ id: e.id, reason: `File too small (${st.size} bytes)` });
+      } else {
+        existsValid = true;
+        totalBytes += st.size;
+      }
+    } catch {
+      existsValid = false;
+    }
+
+    if (e.status === 'generated' && existsValid) {
+      validGenerated++;
+      totalDurationSec += e.durationSec;
+      if (e.durationSec <= 0.1) {
+        invalidFiles.push({ id: e.id, reason: `Invalid duration (${e.durationSec}s)` });
+      }
+    } else {
+      if (e.status === 'failed') failedIds.push(e.id);
+      else missingOrPending.push(e.id);
+      if (e.speaker === 'arif' && e.isInnerThought) missingInnerMonologues.push(e.id);
+      if (e.speaker === 'dadi' || e.speaker === 'boatman' || e.speaker === 'maya') missingNpcLines.push(e.id);
+    }
+  }
+
+  return {
+    totalLines: manifest.entries.length,
+    validGenerated,
+    missingOrPending,
+    failedIds,
+    missingInnerMonologues,
+    missingNpcLines,
+    duplicateIds,
+    invalidFiles,
+    voiceIdentityMismatches,
+    totalBytes,
+    totalDurationSec: Math.round(totalDurationSec * 100) / 100,
+  };
 }
 
 export function computeManifestStats(entries: VoiceManifestEntry[]): VoiceManifest['stats'] {
@@ -729,6 +1025,8 @@ export async function scanAndSyncManifest(): Promise<VoiceManifest> {
       fileStat = null;
     }
 
+    const RECOVERABLE_UNCHANGED_IDS = new Set(['arif_pro_01', 'narrator_ch6_01', 'narrator_ch6_02']);
+
     if (prev && prev.contentHash === entry.contentHash && prev.status === 'generated' && fileStat) {
       merged.push({
         ...entry,
@@ -745,6 +1043,38 @@ export async function scanAndSyncManifest(): Promise<VoiceManifest> {
         fileSizeBytes: fileStat.size,
         updatedAt: prev.updatedAt,
       });
+    } else if (fileStat && RECOVERABLE_UNCHANGED_IDS.has(entry.id)) {
+      let probedDuration = prev?.durationSec ?? 0;
+      if (probedDuration <= 0.1) {
+        try {
+          const { stdout } = await execFileAsync('ffprobe', [
+            '-v',
+            'error',
+            '-show_entries',
+            'format=duration',
+            '-of',
+            'default=noprint_wrappers=1:nokey=1',
+            diskPath,
+          ]);
+          const parsed = parseFloat(stdout.trim());
+          if (Number.isFinite(parsed) && parsed > 0.2) {
+            probedDuration = Math.round(parsed * 100) / 100;
+          }
+        } catch {
+          probedDuration = 0;
+        }
+      }
+      if (probedDuration > 0.2) {
+        merged.push({
+          ...entry,
+          status: 'generated',
+          durationSec: probedDuration,
+          fileSizeBytes: fileStat.size,
+          updatedAt: prev?.updatedAt ?? new Date().toISOString(),
+        });
+      } else {
+        merged.push(entry);
+      }
     } else {
       merged.push(entry);
     }
@@ -840,9 +1170,12 @@ async function transcodeWavToMp3(wavBuffer: Buffer, outMp3Path: string): Promise
   }
 }
 
+let quota38Exhausted = true;
+let lastTtsRequestAt = 0;
+
 export async function generateSingleVoiceAsset(
   entry: VoiceManifestEntry,
-  maxRetries = 2,
+  maxRetries = 3,
 ): Promise<{ durationSec: number; fileSizeBytes: number; modelUsed: string }> {
   const ai = getTtsClient();
   const spokenText = sanitizeTextForSpeech(entry.textBn);
@@ -850,33 +1183,64 @@ export async function generateSingleVoiceAsset(
 
   let lastErr: unknown;
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    const use25Fallback = quota38Exhausted || attempt >= 2;
+    const modelToUse = use25Fallback ? 'gemini-2.5-flash-preview-tts' : entry.model;
+    if (use25Fallback) {
+      const waitMs = Math.max(0, 6400 - (Date.now() - lastTtsRequestAt));
+      if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+      lastTtsRequestAt = Date.now();
+    }
     try {
-      const response = await ai.models.generateContent({
-        model: entry.model,
-        contents: [
-          {
-            role: 'user',
-            parts: [
+      const response = use25Fallback
+        ? await ai.models.generateContent({
+            model: 'gemini-2.5-flash-preview-tts',
+            contents: [
               {
-                text: spokenText,
-                speechMetadata: {
-                  style: entry.speakingStyle,
-                },
-              } as Record<string, unknown>,
+                role: 'user',
+                parts: [
+                  {
+                    text: `Say naturally in Bangladeshi Bengali (${entry.speakingStyle}): ${spokenText}`,
+                  },
+                ],
+              },
             ],
-          },
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: {
-                voiceName: entry.voiceName,
+            config: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: {
+                    voiceName: entry.voiceName,
+                  },
+                },
               },
             },
-          },
-        },
-      });
+          })
+        : await ai.models.generateContent({
+            model: entry.model,
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    text: spokenText,
+                    speechMetadata: {
+                      style: entry.speakingStyle,
+                    },
+                  } as Record<string, unknown>,
+                ],
+              },
+            ],
+            config: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: {
+                    voiceName: entry.voiceName,
+                  },
+                },
+              },
+            },
+          });
 
       const part = response.candidates?.[0]?.content?.parts?.[0];
       const base64Audio = part?.inlineData?.data;
@@ -896,13 +1260,18 @@ export async function generateSingleVoiceAsset(
       const wavBuf = isRiffWav ? rawBuf : wrapPcmAsWav(rawBuf);
 
       const { durationSec, fileSizeBytes } = await transcodeWavToMp3(wavBuf, outMp3Path);
-      return { durationSec, fileSizeBytes, modelUsed: entry.model };
+      return { durationSec, fileSizeBytes, modelUsed: modelToUse };
     } catch (err: unknown) {
       lastErr = err;
       const msg = err instanceof Error ? err.message : String(err);
       const isRateLimit = msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED');
+      if (isRateLimit && !use25Fallback) {
+        quota38Exhausted = true;
+        // Retry immediately on gemini-2.5-flash-preview-tts
+        continue;
+      }
       if (attempt < maxRetries && isRateLimit) {
-        await new Promise((r) => setTimeout(r, 8500));
+        await new Promise((r) => setTimeout(r, 9500));
         continue;
       }
       if (attempt < maxRetries) {

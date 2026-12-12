@@ -3,8 +3,8 @@ import { AnimatedFoliage } from '../assets/EnvironmentBuilder';
 import { ProceduralTextureSet } from '../assets/ProceduralTextures';
 import { CameraBounds } from '../game/CameraController';
 import { CollisionSystem } from '../game/CollisionSystem';
-import { WeatherConfig } from '../game/WeatherSystem';
-import { LocalizedText, StoryFlags } from '../game/types';
+import { RainExclusionZone, RoofDripZone, WeatherConfig } from '../game/WeatherSystem';
+import { EffectiveGraphicsQuality, LocalizedText, StoryFlags } from '../game/types';
 
 export interface LevelInteractable {
   id: string;
@@ -17,6 +17,7 @@ export interface LevelInteractable {
 
 export type AmbienceMode =
   | 'menu'
+  | 'river'
   | 'village'
   | 'house'
   | 'forest'
@@ -35,8 +36,12 @@ export interface LevelBuildResult {
   interactables: LevelInteractable[];
   safeZones: Array<{ minX: number; maxX: number }>;
   woodZones: Array<{ minX: number; maxX: number }>;
+  grassZones?: Array<{ minX: number; maxX: number }>;
+  concreteZones?: Array<{ minX: number; maxX: number }>;
   waterZones?: Array<{ minX: number; maxX: number }>;
   indoorZones?: Array<{ minX: number; maxX: number }>;
+  rainExclusionZones?: RainExclusionZone[];
+  roofDripZones?: RoofDripZone[];
   foliage: AnimatedFoliage | null;
   update?: (dt: number, time: number, playerPos: THREE.Vector3, flags: StoryFlags) => void;
   dynamicObjects?: Record<string, THREE.Object3D>;
@@ -47,4 +52,5 @@ export interface LevelBuilderDeps {
   textures: ProceduralTextureSet;
   collision: CollisionSystem;
   isLowGraphics: boolean;
+  quality?: EffectiveGraphicsQuality;
 }

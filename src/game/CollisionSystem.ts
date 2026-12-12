@@ -1,3 +1,5 @@
+import { HidingSpotType, LocalizedText } from './types';
+
 export interface ColliderBox {
   id: string;
   minX: number;
@@ -15,6 +17,21 @@ export interface HidingZone {
   maxX: number;
   minZ: number;
   maxZ: number;
+}
+
+export interface HidingSpot {
+  id: string;
+  label: LocalizedText;
+  type: HidingSpotType;
+  triggerX: number;
+  triggerZ: number;
+  triggerRadius: number;
+  hideX: number;
+  hideZ: number;
+  exitX: number;
+  exitZ: number;
+  /** Direction camera peeks toward (-1 = left, +1 = right, 0 = center) */
+  peekDir: -1 | 0 | 1;
 }
 
 export interface WalkableSurface {
@@ -35,6 +52,7 @@ export interface LevelBounds {
 export class CollisionSystem {
   public colliders: ColliderBox[] = [];
   public hidingZones: HidingZone[] = [];
+  public hidingSpots: HidingSpot[] = [];
   public surfaces: WalkableSurface[] = [];
   public bounds: LevelBounds = { minX: -40, maxX: 40, minZ: -3.5, maxZ: 3.5 };
   public groundHeightFn: (x: number, z: number) => number = () => 0;
@@ -42,6 +60,7 @@ export class CollisionSystem {
   public reset(bounds: LevelBounds, groundFn?: (x: number, z: number) => number): void {
     this.colliders = [];
     this.hidingZones = [];
+    this.hidingSpots = [];
     this.surfaces = [];
     this.bounds = { ...bounds };
     this.groundHeightFn = groundFn ?? (() => 0);
@@ -60,6 +79,36 @@ export class CollisionSystem {
     this.hidingZones.push(zone);
   }
 
+  public addHidingSpot(spot: HidingSpot): void {
+    this.hidingSpots.push(spot);
+    // Also register a compact stealth crouch cover zone around the hiding spot for seamless dual compatibility
+    const r = Math.max(1.15, spot.triggerRadius * 0.65);
+    this.hidingZones.push({
+      id: `${spot.id}_zone`,
+      minX: spot.hideX - r,
+      maxX: spot.hideX + r,
+      minZ: spot.hideZ - r,
+      maxZ: spot.hideZ + r,
+    });
+  }
+
+  public findNearestHidingSpot(x: number, z: number, maxExtraRange = 0): HidingSpot | null {
+    let best: HidingSpot | null = null;
+    let bestDist = Infinity;
+    for (const spot of this.hidingSpots) {
+      const dist = Math.hypot(spot.triggerX - x, spot.triggerZ - z);
+      if (dist <= spot.triggerRadius + maxExtraRange && dist < bestDist) {
+        bestDist = dist;
+        best = spot;
+      }
+    }
+    return best;
+  }
+
+  public getHidingSpotById(id: string): HidingSpot | null {
+    return this.hidingSpots.find((s) => s.id === id) ?? null;
+  }
+
   public addSurface(surface: WalkableSurface): void {
     this.surfaces.push(surface);
   }
@@ -71,6 +120,62 @@ export class CollisionSystem {
       }
     }
     return false;
+  }
+
+  /**
+   * 2D Line-of-Sight check (slab intersection) between two world points against tall solid colliders (walls/closed doors).
+   * Returns true if unobstructed, false if a solid tall barrier (topY >= 1.6 and non-jumpable) blocks sight.
+   */
+  public hasLineOfSight(x1: number, z1: number, x2: number, z2: number): boolean {
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    for (const c of this.colliders) {
+      if (!c.active || c.jumpable || c.topY < 1.6) continue;
+      if (this.segmentIntersectsAABB(x1, z1, dx, dz, c.minX, c.maxX, c.minZ, c.maxZ)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private segmentIntersectsAABB(
+    ox: number,
+    oz: number,
+    dx: number,
+    dz: number,
+    minX: number,
+    maxX: number,
+    minZ: number,
+    maxZ: number,
+  ): boolean {
+    let tmin = 0;
+    let tmax = 1;
+
+    if (Math.abs(dx) < 1e-6) {
+      if (ox < minX || ox > maxX) return false;
+    } else {
+      const invD = 1 / dx;
+      let t1 = (minX - ox) * invD;
+      let t2 = (maxX - ox) * invD;
+      if (t1 > t2) [t1, t2] = [t2, t1];
+      tmin = Math.max(tmin, t1);
+      tmax = Math.min(tmax, t2);
+      if (tmin > tmax) return false;
+    }
+
+    if (Math.abs(dz) < 1e-6) {
+      if (oz < minZ || oz > maxZ) return false;
+    } else {
+      const invD = 1 / dz;
+      let t1 = (minZ - oz) * invD;
+      let t2 = (maxZ - oz) * invD;
+      if (t1 > t2) [t1, t2] = [t2, t1];
+      tmin = Math.max(tmin, t1);
+      tmax = Math.min(tmax, t2);
+      if (tmin > tmax) return false;
+    }
+
+    return tmax >= 0 && tmin <= 1;
   }
 
   public getGroundHeight(x: number, z: number, currentY: number): number {

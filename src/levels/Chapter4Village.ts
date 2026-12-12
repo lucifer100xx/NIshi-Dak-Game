@@ -29,6 +29,7 @@ import {
   createTubeWell,
   createVillageTree,
 } from '../assets/ProceduralModels';
+import { createWaterAccents, createWaterSurface } from '../assets/WaterSurface';
 import { LevelBuildResult, LevelBuilderDeps, LevelInteractable } from './LevelTypes';
 
 /**
@@ -38,7 +39,8 @@ import { LevelBuildResult, LevelBuilderDeps, LevelInteractable } from './LevelTy
  * sequence against Nishi, and the 4-Photograph Chronology Puzzle unlocking the Zamindar Mansion road.
  */
 export function buildChapter4Level(deps: LevelBuilderDeps): LevelBuildResult {
-  const { scene, textures, collision, isLowGraphics } = deps;
+  const { scene, textures, collision, isLowGraphics, quality } = deps;
+  const effQuality = quality ?? (isLowGraphics ? 'low' : 'high');
   const group = new THREE.Group();
   scene.add(group);
 
@@ -55,6 +57,32 @@ export function buildChapter4Level(deps: LevelBuilderDeps): LevelBuildResult {
     segmentsZ: isLowGraphics ? 18 : 28,
   });
   group.add(ground);
+
+  // Rain-flooded lowland drainage ditch along the flooded paddy edge
+  const villageDitch = createWaterSurface(textures, {
+    width: 34,
+    depth: 8,
+    centerX: 19.5,
+    centerZ: -11.2,
+    waterY: -0.08,
+    style: 'creek',
+    quality: effQuality,
+    waveAmplitude: 0.02,
+    flowSpeed: 0.65,
+  });
+  group.add(villageDitch.mesh);
+
+  // Animated raindrop ripple accents across the flooded village lane puddles
+  const puddleRipples = createWaterAccents(textures, {
+    xMin: -26,
+    xMax: 86,
+    zMin: -0.9,
+    zMax: 1.0,
+    waterY: 0.024,
+    rippleCount: isLowGraphics ? 4 : 8,
+    debrisCount: 0,
+  });
+  group.add(puddleRipples.group);
 
   // Large flooded water patches on the village lane
   for (const [px, pz, rx, rz] of [
@@ -217,19 +245,39 @@ export function buildChapter4Level(deps: LevelBuilderDeps): LevelBuildResult {
   house4.position.set(76, 0, -6.0);
   group.add(house4);
 
-  // ===== MAJOR STEALTH HIDING SPOTS (5 Haystacks / Veranda Alcoves) =====
+  // ===== V5.2 MAJOR STEALTH INTERACTIVE HIDING SPOTS (5 Haystacks + School Veranda Pillar Alcove) =====
   for (const [idx, hx] of [-10, 14, 35, 65, 81].entries()) {
     const hay = createHaystack(0.95);
     hay.position.set(hx, 0, -2.55);
     group.add(hay);
-    collision.addHidingZone({
-      id: `ch4_hide_${idx}`,
-      minX: hx - 1.75,
-      maxX: hx + 1.75,
-      minZ: -3.4,
-      maxZ: -1.35,
+    collision.addHidingSpot({
+      id: `ch4_hide_hay_${idx}`,
+      label: { bn: 'খড়ের গাদার ভেতর লুকাও', en: 'Hide Inside Haystack' },
+      type: 'enclosed',
+      triggerX: hx,
+      triggerZ: -1.65,
+      triggerRadius: 2.25,
+      hideX: hx,
+      hideZ: -2.55,
+      exitX: hx,
+      exitZ: -0.85,
+      peekDir: idx % 2 === 0 ? 1 : -1,
     });
   }
+
+  collision.addHidingSpot({
+    id: 'ch4_hide_school_veranda',
+    label: { bn: 'স্কুলের বারান্দার থামের আড়ালে লুকাও', en: 'Hide Behind School Veranda Pillar' },
+    type: 'cover',
+    triggerX: 48.5,
+    triggerZ: -1.8,
+    triggerRadius: 2.1,
+    hideX: 48.5,
+    hideZ: -2.65,
+    exitX: 48.5,
+    exitZ: -0.95,
+    peekDir: 1,
+  });
 
   // ===== OVERGROWN MANSION ROAD GATE (x = 87.5) =====
   const gate = createForestGate(textures);
@@ -423,6 +471,9 @@ export function buildChapter4Level(deps: LevelBuilderDeps): LevelBuildResult {
       { minX: 62, maxX: 70 },
     ],
     indoorZones: [{ minX: 43, maxX: 61 }],
+    rainExclusionZones: [
+      { minX: 42.4, maxX: 61.6, minZ: -9.5, maxZ: -2.2, roofY: 4.6 },
+    ],
     foliage,
     dynamicObjects: {
       recordsMesh,
@@ -446,6 +497,8 @@ export function buildChapter4Level(deps: LevelBuilderDeps): LevelBuildResult {
 
       schoolLantern.light.intensity = 3.2 + Math.sin(time * 11) * 0.55;
       exitLantern.light.intensity = 6.0 + Math.sin(time * 6) * 0.4;
+      villageDitch.update(time, 1.35, 1.0, scene.background instanceof THREE.Color ? scene.background : undefined);
+      puddleRipples.update(dt, time, 0, 0);
     },
   };
 }

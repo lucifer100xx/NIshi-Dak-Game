@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { createBoatmanCharacter, createDadiCharacter } from '../assets/CharacterBuilder';
+import {
+  createAmbientVillager,
+  createBoatmanCharacter,
+  createDadiCharacter,
+  createStandaloneBackpack,
+} from '../assets/CharacterBuilder';
 import {
   buildDistantHorizon,
   buildFireflies,
@@ -23,30 +28,46 @@ import {
   createClayPots,
   createClayStove,
   createCoconutPalm,
+  createFishingNet,
+  createGhatSteps,
   createHangingClothes,
   createHaystack,
   createHurricaneLantern,
+  createKashfulClump,
   createPuddle,
+  createRestingVillageDog,
   createTeaStall,
   createTinHouse,
   createTubeWell,
+  createVillageDuck,
+  createVillageHen,
   createVillageTree,
   createWoodenBoat,
 } from '../assets/ProceduralModels';
+import {
+  BoatWavePose,
+  createBoatWakeSystem,
+  createWaterAccents,
+  createWaterSurface,
+  sampleBoatWavePose,
+  sampleWaterHeight,
+} from '../assets/WaterSurface';
 import { LevelBuildResult, LevelBuilderDeps, LevelInteractable } from './LevelTypes';
 
 /**
- * PROLOGUE — ফিরে আসা (Returning Home)
- * River pier with Boatman -> Muddy village road -> Tea Stall & Banyan Tree ->
- * Bamboo Bridge over Water-Hyacinth Pond -> Grandmother Dadi's Tin-Roof House.
+ * PROLOGUE — ফিরে আসা (Returning Home) — V5.3 Living River & Bangladeshi Village Arrival
+ * Warm hazy late-afternoon river journey aboard an authentic sculpted country wooden boat ->
+ * Monsoon dusk settling in as we dock at the village ghat -> Subtle lived-in village road
+ * with tea stall, banyan tree, bamboo bridge, ducks, hens, villagers -> Dadi's tin-roof house.
  */
 export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
-  const { scene, textures, collision, isLowGraphics } = deps;
+  const { scene, textures, collision, isLowGraphics, quality } = deps;
+  const effQuality = quality ?? (isLowGraphics ? 'low' : 'high');
   const group = new THREE.Group();
   scene.add(group);
 
   collision.reset(
-    { minX: -36, maxX: 46, minZ: -2.4, maxZ: 2.8 },
+    { minX: -36.6, maxX: 46, minZ: -2.4, maxZ: 2.8 },
     (x) => {
       // Gentle rise over the bamboo bridge (x: 4 to 15)
       if (x >= 3.5 && x <= 15.5) {
@@ -82,28 +103,224 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   });
   group.add(rightGround);
 
-  // Dark moonlit river on far left + village pond under the bamboo bridge
-  const waterMat = new THREE.MeshStandardMaterial({
-    map: textures.waterRipple,
-    normalMap: textures.waterNormal,
-    normalScale: new THREE.Vector2(0.75, 0.75),
-    color: 0x102233,
-    roughness: 0.14,
-    metalness: 0.62,
+  // V5.3 Realistic Animated Bengali Monsoon River & Village Pond (physical wave shader + Fresnel sky reflection)
+  const pondWater = createWaterSurface(textures, {
+    width: 24,
+    depth: 56,
+    centerX: 9.5,
+    centerZ: -6,
+    waterY: -0.62,
+    style: 'pond',
+    quality: effQuality,
+    waveAmplitude: 0.024,
+    flowSpeed: 0.24,
+    nearBankZ: 12,
+    farBankZ: -12,
   });
-  const pondWater = new THREE.Mesh(new THREE.PlaneGeometry(24, 56), waterMat);
-  pondWater.rotation.x = -Math.PI / 2;
-  pondWater.position.set(9.5, -0.62, -6);
-  pondWater.receiveShadow = true;
-  group.add(pondWater);
+  group.add(pondWater.mesh);
 
-  const riverWater = new THREE.Mesh(new THREE.PlaneGeometry(40, 62), waterMat);
-  riverWater.rotation.x = -Math.PI / 2;
-  riverWater.position.set(-54, -0.45, -4);
-  riverWater.receiveShadow = true;
-  group.add(riverWater);
+  const riverWater = createWaterSurface(textures, {
+    width: 108,
+    depth: 74,
+    centerX: -86,
+    centerZ: -6,
+    waterY: -0.46,
+    style: 'river',
+    quality: effQuality,
+    waveAmplitude: 0.082,
+    flowSpeed: 0.95,
+    nearBankZ: 12.2,
+    farBankZ: -14.0,
+    shoreX: -36.6,
+  });
+  group.add(riverWater.mesh);
 
-  // Weathered wooden landing pier on riverbank (x = -36 to -31) with timber planks & river pilings
+  // Living river water accents: fish surface ripples & drifting monsoon leaves
+  const riverAccents = createWaterAccents(textures, {
+    xMin: -102,
+    xMax: -40,
+    zMin: -11.5,
+    zMax: 6.5,
+    waterY: -0.46,
+    rippleCount: isLowGraphics ? 3 : 6,
+    debrisCount: isLowGraphics ? 6 : 14,
+  });
+  group.add(riverAccents.group);
+
+  // Sculpted far riverbank embankment (mud + grass + reed line + fishing nets + village silhouettes)
+  const farBankGeo = new THREE.PlaneGeometry(108, 24, isLowGraphics ? 24 : 44, 6);
+  farBankGeo.rotateX(-Math.PI / 2);
+  const fPos = farBankGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < fPos.count; i++) {
+    const fx = fPos.getX(i);
+    const fz = fPos.getZ(i);
+    // Gently slope from waterline (z = +12 local -> world -12) up to raised grassy bank (z = -12 local -> world -36)
+    const bankSlope = THREE.MathUtils.clamp((11.5 - fz) / 9.5, 0, 1);
+    const undulation = Math.sin(fx * 0.14) * 0.24 + Math.cos(fx * 0.31 + fz * 0.2) * 0.12;
+    fPos.setY(i, -0.56 + bankSlope * 0.92 + undulation * bankSlope);
+  }
+  farBankGeo.computeVertexNormals();
+  const farBank = new THREE.Mesh(
+    farBankGeo,
+    new THREE.MeshStandardMaterial({
+      map: textures.grassGround,
+      normalMap: textures.mudNormal,
+      color: 0x3b4936,
+      roughness: 0.94,
+    }),
+  );
+  farBank.position.set(-84, 0, -24);
+  farBank.receiveShadow = true;
+  group.add(farBank);
+
+  // Subtle near foreground riverbank along z = +11.5..+22 (kept low so camera sightlines stay 100% clear)
+  const nearBankGeo = new THREE.PlaneGeometry(86, 12, isLowGraphics ? 16 : 28, 4);
+  nearBankGeo.rotateX(-Math.PI / 2);
+  const nPos = nearBankGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < nPos.count; i++) {
+    const nx = nPos.getX(i);
+    const nz = nPos.getZ(i);
+    const rise = THREE.MathUtils.clamp((nz + 5.5) / 6.5, 0, 1);
+    nPos.setY(i, -0.58 + rise * 0.66 + Math.sin(nx * 0.19) * 0.12 * rise);
+  }
+  nearBankGeo.computeVertexNormals();
+  const nearBank = new THREE.Mesh(
+    nearBankGeo,
+    new THREE.MeshStandardMaterial({
+      map: textures.mudRoad,
+      color: 0x3a372a,
+      roughness: 0.95,
+    }),
+  );
+  nearBank.position.set(-78, 0, 15.8);
+  group.add(nearBank);
+
+  // Authentic Bengali Kashful (কাশফুল) white river-bank reed plumes framing both banks & ghat
+  const kashfulClumps: THREE.Group[] = [];
+  for (const [kx, ky, kz, sc] of [
+    [-98, -0.22, -13.6, 1.15],
+    [-90, -0.18, -13.9, 1.05],
+    [-81, -0.16, -13.4, 1.2],
+    [-73, -0.2, -13.8, 0.98],
+    [-65, -0.18, -13.2, 1.12],
+    [-56, -0.16, -13.5, 1.04],
+    [-47, -0.2, -12.9, 1.16],
+    [-41, -0.18, -11.4, 0.96],
+    // Subtle low foreground edge framing (x < -46, well below camera eye height)
+    [-92, -0.32, 11.4, 0.85],
+    [-76, -0.34, 11.8, 0.9],
+    [-60, -0.32, 11.2, 0.82],
+    [-48, -0.34, 10.9, 0.86],
+    // Pond bank kashful
+    [4.4, -0.25, -4.4, 0.82],
+    [14.8, -0.22, -4.8, 0.88],
+  ] as [number, number, number, number][]) {
+    const clump = createKashfulClump(sc);
+    clump.position.set(kx, ky, kz);
+    group.add(clump);
+    kashfulClumps.push(clump);
+  }
+
+  // Far riverbank village huts, banana clusters, fishing net & moored country boats
+  for (const [hx, hz, rot] of [
+    [-86, -16.8, 0.16],
+    [-67, -15.6, -0.12],
+    [-50, -15.0, 0.22],
+  ] as [number, number, number][]) {
+    const distantHut = createTinHouse(textures, {
+      width: 5.4,
+      depth: 4.0,
+      height: 2.6,
+      hasVeranda: false,
+      warmWindow: true,
+      abandoned: false,
+    });
+    distantHut.position.set(hx, -0.15, hz);
+    distantHut.rotation.y = rot;
+    group.add(distantHut);
+  }
+
+  const shoreNet = createFishingNet(textures);
+  shoreNet.position.set(-55.6, -0.26, -12.2);
+  shoreNet.rotation.y = 0.32;
+  group.add(shoreNet);
+
+  // Two idle moored wooden country boats along the riverbank & near the village ghat
+  const mooredBoats: Array<{ mesh: THREE.Group; baseX: number; baseZ: number; baseRotY: number }> = [];
+  for (const [bx, bz, ry] of [
+    [-74.5, -11.6, 0.34],
+    [-41.4, -4.4, -0.28],
+  ] as [number, number, number][]) {
+    const mb = createWoodenBoat(textures, false, true);
+    mb.scale.setScalar(0.86);
+    mb.position.set(bx, -0.46, bz);
+    mb.rotation.y = ry;
+    group.add(mb);
+    mooredBoats.push({ mesh: mb, baseX: bx, baseZ: bz, baseRotY: ry });
+  }
+
+  for (const [px, pz, h] of [
+    [-96, -16.2, 10.0],
+    [-82, -15.2, 10.6],
+    [-70, -16.4, 9.2],
+    [-58, -14.8, 10.4],
+    [-46, -14.0, 9.6],
+  ] as [number, number, number][]) {
+    const palm = createCoconutPalm(h, textures);
+    palm.position.set(px, -0.15, pz);
+    group.add(palm);
+  }
+
+  for (const [tx, tz, sc] of [
+    [-90, -14.8, 1.08],
+    [-74, -14.4, 0.96],
+    [-61, -14.0, 1.12],
+    [-44, -13.6, 0.94],
+  ] as [number, number, number][]) {
+    const shoreTree = createVillageTree(sc, textures);
+    shoreTree.position.set(tx, -0.16, tz);
+    group.add(shoreTree);
+  }
+
+  for (const [bx, bz, sc] of [
+    [-79, -14.6, 0.98],
+    [-53, -14.2, 1.04],
+  ] as [number, number, number][]) {
+    const shoreBanana = createBananaTree(sc, textures);
+    shoreBanana.position.set(bx, -0.18, bz);
+    group.add(shoreBanana);
+  }
+
+  // Lightweight animated river birds gliding across the hazy late-afternoon sky
+  const birdFlock = new THREE.Group();
+  const birdMat = new THREE.MeshBasicMaterial({ color: 0x1a212b, side: THREE.DoubleSide });
+  const birdEntries: Array<{ grp: THREE.Group; leftW: THREE.Mesh; rightW: THREE.Mesh; speed: number; phase: number }> = [];
+  const birdCount = isLowGraphics ? 6 : 11;
+  for (let i = 0; i < birdCount; i++) {
+    const bGrp = new THREE.Group();
+    const wingGeo = new THREE.PlaneGeometry(0.44, 0.12);
+    const leftW = new THREE.Mesh(wingGeo, birdMat);
+    leftW.position.x = -0.22;
+    const rightW = new THREE.Mesh(wingGeo, birdMat);
+    rightW.position.x = 0.22;
+    bGrp.add(leftW, rightW);
+    bGrp.position.set(-100 + i * 7.2, 6.8 + (i % 3) * 1.45, -13.5 - (i % 4) * 2.4);
+    birdFlock.add(bGrp);
+    birdEntries.push({
+      grp: bGrp,
+      leftW,
+      rightW,
+      speed: 2.15 + (i % 3) * 0.45,
+      phase: i * 1.15,
+    });
+  }
+  group.add(birdFlock);
+
+  // Weathered wooden landing pier + brick ghat steps leading into the river (x = -38 to -31)
+  const ghatSteps = createGhatSteps(textures);
+  ghatSteps.position.set(-36.4, 0.04, -2.55);
+  group.add(ghatSteps);
+
   const pierMat = new THREE.MeshStandardMaterial({
     map: textures.woodPlank,
     normalMap: textures.woodNormal,
@@ -137,17 +354,47 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   pierGroup.add(pierLantern.group);
   group.add(pierGroup);
 
-  // Country wooden boat gently bobbing beside pier
-  const boat = createWoodenBoat(textures, true);
-  boat.position.set(-39.6, -0.46, -1.2);
-  boat.rotation.y = 0.2;
+  // Hero Bangladeshi country wooden boat (sculpted hull, interior ribs, floorboards, canopy, no duplicate idle oar)
+  const boat = createWoodenBoat(textures, true, false);
+  boat.position.set(-39.8, -0.46, -0.45);
+  boat.rotation.y = 0.08;
   group.add(boat);
 
-  // Elderly Boatman standing near pier
+  // Exact bow bench seat anchor node so Arif moves 1:1 with wave buoyancy pitch/roll/heave
+  const seatAnchorNode = new THREE.Object3D();
+  seatAnchorNode.position.set(1.02, 0.5, 0.0);
+  boat.add(seatAnchorNode);
+  boat.userData.seatAnchorNode = seatAnchorNode;
+
+  // V5.3 Dynamic trailing V-wake + oar-entry splash droplet burst system
+  const boatWake = createBoatWakeSystem(textures);
+  group.add(boatWake.group);
+
+  // Standalone travel backpack resting beside Arif inside the boat (hidden once Arif picks it up!)
+  const boatBackpack = createStandaloneBackpack(textures);
+  boatBackpack.position.set(0.55, 0.16, 0.34);
+  boatBackpack.rotation.y = -0.45;
+  boatBackpack.visible = false;
+  boat.add(boatBackpack);
+
+  // Elderly Boatman (seated rowing inside boat during opening journey, standing at pier afterward)
   const boatman = createBoatmanCharacter(textures);
   boatman.position.set(-33.8, 0.1, -1.65);
   boatman.rotation.y = 0.55;
   group.add(boatman);
+
+  // Shared controller state on boat.userData so GameEngine drives the 6-shot river journey cleanly
+  const journeyState = {
+    active: false,
+    boatX: -39.8,
+    boatZ: -0.45,
+    speed: 0,
+    rowPhase: 0,
+    boatmanLookAtArif: 0,
+    showBoatBackpack: false,
+    splashPulse: 0,
+  };
+  boat.userData.journeyState = journeyState;
 
   // Rural Village Tea Stall (রহিমের চায়ের দোকান) & warm hanging tungsten light
   const teaStall = createTeaStall(textures);
@@ -156,6 +403,50 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   const teaLight = new THREE.PointLight(0xffb454, 4.2, 14, 1.6);
   teaLight.position.set(-16, 2.15, -3.4);
   group.add(teaLight);
+
+  // Subtle lived-in Prologue villagers & animals (strictly Prologue only — absent during midnight horror chapters)
+  const fisherman = createAmbientVillager(textures, 'fisherman');
+  fisherman.position.set(-54.2, -0.22, -12.6);
+  fisherman.rotation.y = 0.25;
+  group.add(fisherman);
+
+  const shopkeeper = createAmbientVillager(textures, 'shopkeeper');
+  shopkeeper.position.set(-15.7, 0.04, -5.05);
+  shopkeeper.rotation.y = 0.08;
+  group.add(shopkeeper);
+
+  const walkingVillager = createAmbientVillager(textures, 'villager');
+  walkingVillager.position.set(-22.0, 0.02, -5.2);
+  walkingVillager.rotation.y = Math.PI / 2;
+  group.add(walkingVillager);
+
+  const villageDog = createRestingVillageDog();
+  villageDog.position.set(-13.4, 0.02, -2.85);
+  villageDog.rotation.y = -0.5;
+  group.add(villageDog);
+
+  const ducks: Array<{ mesh: THREE.Group; cx: number; cz: number; rx: number; rz: number; speed: number; phase: number; waterY: number }> = [];
+  for (const [cx, cz, rx, rz, speed, phase, waterY] of [
+    [9.4, -3.8, 2.2, 1.1, 0.42, 0.0, -0.62],
+    [11.2, -4.5, 1.9, 0.9, 0.38, 2.1, -0.62],
+    [-46.5, -10.2, 2.4, 0.8, 0.35, 4.0, -0.46],
+  ] as [number, number, number, number, number, number, number][]) {
+    const duck = createVillageDuck();
+    duck.position.set(cx, waterY + 0.02, cz);
+    group.add(duck);
+    ducks.push({ mesh: duck, cx, cz, rx, rz, speed, phase, waterY });
+  }
+
+  const hens: Array<{ mesh: THREE.Group; baseX: number; baseZ: number; phase: number }> = [];
+  for (const [hx, hz, phase] of [
+    [29.2, -2.5, 0.4],
+    [30.9, -1.9, 2.3],
+  ] as [number, number, number][]) {
+    const hen = createVillageHen();
+    hen.position.set(hx, 0.01, hz);
+    group.add(hen);
+    hens.push({ mesh: hen, baseX: hx, baseZ: hz, phase });
+  }
 
   // Ancient Banyan Tree beside tea stall + Shady Village Mango/Neem Trees
   const banyan = createBanyanTree(1.08, textures);
@@ -210,9 +501,10 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
     active: true,
   });
 
-  // Water hyacinths floating in the pond
-  buildWaterHyacinths(scene, 9.5, -5.5, 11, 8, -0.62, isLowGraphics ? 14 : 28);
-  buildWaterHyacinths(scene, 9.5, 3.2, 9, 4, -0.62, isLowGraphics ? 8 : 16);
+  // Water hyacinths floating in the pond & along river bank
+  buildWaterHyacinths(scene, 9.5, -5.5, 11, 8, -0.61, isLowGraphics ? 14 : 28);
+  buildWaterHyacinths(scene, 9.5, 3.2, 9, 4, -0.61, isLowGraphics ? 8 : 16);
+  buildWaterHyacinths(scene, -56, -10.8, 30, 5.5, -0.44, isLowGraphics ? 10 : 22);
 
   // Distant village neighbor house in background
   const bgHouse = createTinHouse(textures, {
@@ -322,31 +614,34 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   // Path-edge stones & fallen damp leaves for rich ground storytelling
   buildGroundDetails(scene, textures, -33, 44, isLowGraphics ? 30 : 65, isLowGraphics ? 50 : 110);
 
-  // Distant moonlit Bangladeshi palm & village treeline skyline
-  buildDistantHorizon(scene, -46, 56, -26);
+  // Distant Bangladeshi palm & village treeline skyline (extended across river)
+  buildDistantHorizon(scene, -116, 56, -27);
 
   // Localized wispy ground mist over river, pond, bamboo edges & courtyard
   const mistPlanes = buildLocalizedMist(scene, textures, [
-    { x: -38, y: 1.0, z: -3.5, width: 16, height: 3.4, opacity: 0.32 },
-    { x: 9.5, y: 0.9, z: -4.2, width: 15, height: 3.2, opacity: 0.36 },
-    { x: -18, y: 1.4, z: -8.5, width: 18, height: 3.6, opacity: 0.28 },
-    { x: 26, y: 1.3, z: -8.0, width: 18, height: 3.5, opacity: 0.26 },
+    { x: -86, y: 0.95, z: -6.8, width: 24, height: 3.2, opacity: 0.28 },
+    { x: -60, y: 0.95, z: -5.5, width: 22, height: 3.1, opacity: 0.32 },
+    { x: -38, y: 1.0, z: -3.5, width: 16, height: 3.3, opacity: 0.3 },
+    { x: 9.5, y: 0.9, z: -4.2, width: 15, height: 3.2, opacity: 0.34 },
+    { x: -18, y: 1.4, z: -8.5, width: 18, height: 3.6, opacity: 0.26 },
+    { x: 26, y: 1.3, z: -8.0, width: 18, height: 3.5, opacity: 0.24 },
   ]);
 
   // Foreground parallax grass/bamboo silhouettes (auto-fade when Arif walks behind them)
   const foregroundMeshes = buildForegroundParallax(scene, textures, -30, 40, isLowGraphics ? 6 : 12);
 
-  // Background bamboo clusters & swaying roadside grass
+  // Background bamboo clusters (extended along river shoreline too!) & swaying roadside grass
   const bambooSpots: Array<{ x: number; z: number; height?: number }> = [];
-  for (let x = -34; x <= 48; x += 2.2) {
+  for (let x = -102; x <= 48; x += 2.6) {
     if (x > 3 && x < 16) continue; // pond opening
+    const zBase = x < -36 ? -15.8 : -12.5;
     bambooSpots.push({
       x: x + Math.sin(x) * 0.6,
-      z: -12.5 - (Math.abs(x) % 5),
+      z: zBase - (Math.abs(x) % 5),
       height: 8.5 + (Math.abs(x) % 4),
     });
     if (x > 20 || x < -14) {
-      bambooSpots.push({ x: x + 0.8, z: -15.5, height: 10.2 });
+      bambooSpots.push({ x: x + 0.8, z: zBase - 3.0, height: 10.2 });
     }
   }
   const bamboo = buildInstancedBambooGrove(scene, textures, bambooSpots);
@@ -363,6 +658,12 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
     fireflies.basePositions,
     { foregroundMeshes, mistPlanes },
   );
+
+  // Pre-allocated scratch helpers (zero per-frame heap allocations)
+  const boatPose: BoatWavePose = { y: -0.46, pitch: 0, roll: 0 };
+  const mooredPose: BoatWavePose = { y: -0.46, pitch: 0, roll: 0 };
+  const oarTipWorld = new THREE.Vector3();
+  let lastHandledSplashPulse = 0;
 
   const interactables: LevelInteractable[] = [
     {
@@ -390,9 +691,9 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
 
   return {
     group,
-    spawnPos: new THREE.Vector3(-31.5, 0, 0.3),
+    spawnPos: new THREE.Vector3(-34.2, 0, 0.2),
     cameraBounds: {
-      minX: -28,
+      minX: -32,
       maxX: 36,
       offsetY: 3.15,
       offsetZ: 10.0,
@@ -410,22 +711,201 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
     interactables,
     safeZones: [{ minX: -40, maxX: 50 }],
     woodZones: [
-      { minX: -38, maxX: -31 },
+      { minX: -38.5, maxX: -31 },
       { minX: 3.5, maxX: 15.5 },
     ],
+    grassZones: [
+      { minX: -29, maxX: -21 },
+      { minX: 17, maxX: 25 },
+    ],
+    concreteZones: [{ minX: 32, maxX: 40 }],
+    waterZones: [
+      { minX: -25.2, maxX: -22.8 },
+      { minX: -5.2, maxX: -2.8 },
+    ],
+    // Covered veranda & tea stall awning shelter zones so umbrella folds smoothly under roofs!
+    indoorZones: [{ minX: 31.8, maxX: 40.2 }],
+    rainExclusionZones: [
+      { minX: 31.6, maxX: 40.4, minZ: -7.6, maxZ: -0.6, roofY: 3.8 },
+      { minX: -18.8, maxX: -13.2, minZ: -6.8, maxZ: -2.4, roofY: 3.2 },
+    ],
+    roofDripZones: [
+      { minX: 31.8, maxX: 40.2, z: -0.7, roofY: 2.9 },
+      { minX: -18.5, maxX: -13.5, z: -2.5, roofY: 2.5 },
+    ],
     foliage,
-    update(_dt, time) {
-      boat.position.y = -0.46 + Math.sin(time * 1.4) * 0.05;
-      boat.rotation.z = Math.sin(time * 1.1) * 0.03;
+    dynamicObjects: {
+      riverBoat: boat,
+      boatman,
+      boatBackpack,
+      dadi,
+      verandaLantern: verandaLantern.group,
+      riverWaterMesh: riverWater.mesh,
+      pondWaterMesh: pondWater.mesh,
+    },
+    update(dt, time, playerPos) {
+      // Update realistic animated river & pond water shaders + accents
+      const skyBg = scene.background instanceof THREE.Color ? scene.background : undefined;
+      const activeRain = journeyState.active ? 0.05 : 0.36;
+      const activeWind = journeyState.active ? 0.35 : 0.58;
+      riverWater.update(time, activeWind, activeRain, skyBg);
+      pondWater.update(time, activeWind, activeRain, skyBg);
+      riverAccents.update(dt, time, 0.082, 0.95);
+
+      // Gentle breeze sway on Kashful white reed plumes
+      for (let i = 0; i < kashfulClumps.length; i++) {
+        kashfulClumps[i].rotation.z = Math.sin(time * 1.45 + i * 0.9) * 0.055;
+      }
+
+      // Animate gliding river birds across the hazy sky
+      for (const b of birdEntries) {
+        b.grp.position.x += b.speed * dt;
+        if (b.grp.position.x > 10) b.grp.position.x = -108;
+        const flap = Math.sin(time * 5.2 + b.phase) * 0.42;
+        b.leftW.rotation.z = flap;
+        b.rightW.rotation.z = -flap;
+        b.grp.position.y += Math.sin(time * 1.4 + b.phase) * 0.004;
+      }
+
+      // Moored background boats gently bob on the same wave function
+      for (let i = 0; i < mooredBoats.length; i++) {
+        const mb = mooredBoats[i];
+        sampleBoatWavePose(mb.baseX, mb.baseZ, time + i * 1.1, -0.46, 0.068, 0.95, 1.8, 0.72, mooredPose);
+        mb.mesh.position.y = mooredPose.y;
+        mb.mesh.rotation.z = mooredPose.pitch * 0.85;
+        mb.mesh.rotation.x = mooredPose.roll * 0.85;
+      }
+
+      // Boat buoyancy, trailing wake, oar splash bursts & Boatman animation
+      const boatmanRig = boatman.userData.boatmanRig as
+        | {
+            oarBladeTip?: THREE.Object3D;
+            setSeatedRowing: (seated: boolean, rowPhase?: number, lookAtArif?: number) => void;
+          }
+        | undefined;
+
+      if (journeyState.active) {
+        const driftZ = journeyState.boatZ + Math.sin(time * 0.65) * 0.09;
+        sampleBoatWavePose(journeyState.boatX, driftZ, time, -0.46, 0.082, 0.95, 2.2, 0.85, boatPose);
+        boat.position.set(journeyState.boatX, boatPose.y, driftZ);
+        boat.rotation.y = 0.02 + Math.sin(time * 0.6) * 0.015;
+        // Combine wave buoyancy pitch/roll with gentle rhythmic rowing heave
+        const rowHeave = Math.sin(journeyState.rowPhase) * 0.016;
+        boat.rotation.z = boatPose.pitch + rowHeave;
+        boat.rotation.x = boatPose.roll + Math.cos(journeyState.rowPhase) * 0.012;
+        boat.updateMatrixWorld(true);
+        boatBackpack.visible = journeyState.showBoatBackpack;
+
+        // Seat boatman in stern facing forward (+X), moving cleanly with the boat hull
+        boatman.position.set(boat.position.x - 1.28, boat.position.y + 0.16, boat.position.z - 0.02);
+        boatman.rotation.y = Math.PI / 2;
+        boatman.rotation.z = boat.rotation.z * 0.6;
+        boatmanRig?.setSeatedRowing(true, journeyState.rowPhase, journeyState.boatmanLookAtArif);
+
+        // Trigger physical oar-blade splash burst when GameEngine signals oar dip
+        if (journeyState.splashPulse !== lastHandledSplashPulse) {
+          lastHandledSplashPulse = journeyState.splashPulse;
+          if (boatmanRig?.oarBladeTip) {
+            boatman.updateMatrixWorld(true);
+            boatmanRig.oarBladeTip.getWorldPosition(oarTipWorld);
+            boatWake.triggerOarSplash(oarTipWorld.x, -0.44, oarTipWorld.z);
+          } else {
+            boatWake.triggerOarSplash(boat.position.x - 1.15, -0.44, boat.position.z + 0.85);
+          }
+        }
+        boatWake.update(dt, time, boat.position.x, boat.position.z, journeyState.speed, -0.46, 0.082, 0.95);
+      } else {
+        sampleBoatWavePose(-39.8, -0.65, time, -0.46, 0.068, 0.95, 2.2, 0.85, boatPose);
+        boat.position.set(-39.8, boatPose.y, -0.65);
+        boat.rotation.y = 0.14;
+        boat.rotation.z = boatPose.pitch;
+        boat.rotation.x = boatPose.roll;
+        boatBackpack.visible = false;
+        boatWake.update(dt, time, -39.8, -0.65, 0, -0.46, 0.068, 0.95);
+
+        // Boatman standing naturally at the pier gazing toward Arif when nearby
+        boatman.position.set(-33.8, 0.1, -1.65);
+        boatman.rotation.set(0, 0.55, 0);
+        const lookBoatman =
+          Math.abs(playerPos.x - -33.8) < 8
+            ? THREE.MathUtils.clamp((playerPos.x - -33.8) * 0.12, -0.45, 0.45)
+            : Math.sin(time * 0.5) * 0.12;
+        boatmanRig?.setSeatedRowing(false, 0, lookBoatman);
+      }
+
+      // Subtle lived-in village NPC & wildlife animation (Prologue only)
+      const fishRig = fisherman.userData.villagerRig as
+        | { torso: THREE.Group; leftArm: THREE.Group; rightArm: THREE.Group; head: THREE.Group }
+        | undefined;
+      if (fishRig) {
+        fishRig.torso.rotation.x = 0.22 + Math.sin(time * 1.4) * 0.06;
+        fishRig.leftArm.rotation.x = -0.48 + Math.sin(time * 2.1) * 0.18;
+        fishRig.rightArm.rotation.x = -0.42 + Math.cos(time * 2.1) * 0.16;
+      }
+
+      const shopRig = shopkeeper.userData.villagerRig as
+        | { head: THREE.Group; rightArm: THREE.Group }
+        | undefined;
+      if (shopRig) {
+        shopRig.rightArm.rotation.x = -0.45 + Math.sin(time * 2.4) * 0.14;
+        const lookShop = Math.abs(playerPos.x - -15.7) < 8 ? THREE.MathUtils.clamp((playerPos.x - -15.7) * 0.1, -0.5, 0.5) : Math.sin(time * 0.55) * 0.25;
+        shopRig.head.rotation.y = THREE.MathUtils.damp(shopRig.head.rotation.y, lookShop, 4, dt);
+      }
+
+      // Calm distant villager strolling slowly along the far background verge (-26 to -4)
+      const walkCycle = time * 0.16;
+      const walkPhase = (Math.sin(walkCycle) + 1) * 0.5;
+      const prevVX = walkingVillager.position.x;
+      const nextVX = THREE.MathUtils.lerp(-26.5, -5.0, walkPhase);
+      walkingVillager.position.x = nextVX;
+      const vDir = nextVX >= prevVX ? 1 : -1;
+      walkingVillager.rotation.y = vDir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      const walkRig = walkingVillager.userData.villagerRig as
+        | { leftArm: THREE.Group; rightArm: THREE.Group; leftLeg: THREE.Group; rightLeg: THREE.Group }
+        | undefined;
+      if (walkRig) {
+        const sw = Math.sin(time * 4.2) * 0.34;
+        walkRig.leftArm.rotation.x = sw;
+        walkRig.rightArm.rotation.x = -sw;
+        walkRig.leftLeg.rotation.x = -sw * 0.6;
+        walkRig.rightLeg.rotation.x = sw * 0.6;
+      }
+
+      // Village ducks gliding calmly on the pond & river edge
+      for (const d of ducks) {
+        const a = time * d.speed + d.phase;
+        const nx = d.cx + Math.cos(a) * d.rx;
+        const nz = d.cz + Math.sin(a) * d.rz;
+        const dx = -Math.sin(a) * d.rx;
+        const dz = Math.cos(a) * d.rz;
+        const wy = sampleWaterHeight(nx, nz, time, 0.025, 0.3);
+        d.mesh.position.set(nx, d.waterY + 0.02 + wy, nz);
+        d.mesh.rotation.y = Math.atan2(dx, dz);
+        d.mesh.rotation.x = Math.sin(time * 2.6 + d.phase) * 0.06;
+      }
+
+      // Village hens pecking gently near Dadi's courtyard
+      for (const h of hens) {
+        const peck = Math.max(0, Math.sin(time * 2.3 + h.phase) - 0.55) * 1.4;
+        h.mesh.position.x = h.baseX + Math.sin(time * 0.45 + h.phase) * 0.55;
+        h.mesh.position.z = h.baseZ + Math.cos(time * 0.38 + h.phase) * 0.35;
+        h.mesh.rotation.y = Math.cos(time * 0.45 + h.phase) > 0 ? 0.5 : -1.8;
+        h.mesh.rotation.x = peck * 0.5;
+      }
+
+      // Resting village dog breathing gently near tea stall
+      villageDog.scale.y = 1 + Math.sin(time * 1.9) * 0.03;
+
+      // Natural subtle village NPC routine for Dadi waiting on veranda
+      dadi.position.y = 0.45 + Math.sin(time * 1.8) * 0.012;
+      dadi.rotation.y =
+        Math.abs(playerPos.x - 35.2) < 9
+          ? THREE.MathUtils.damp(dadi.rotation.y, Math.atan2(playerPos.x - 35.2, playerPos.z - -1.6), 3.5, dt)
+          : -0.35 + Math.sin(time * 0.42) * 0.12;
+
       pierLantern.light.intensity = 4.0 + Math.sin(time * 6.4) * 0.3;
       teaLight.intensity = 4.0 + Math.sin(time * 9.5) * 0.25;
       verandaLantern.light.intensity = 5.4 + Math.sin(time * 7.2) * 0.38;
-      dadi.position.y = 0.45 + Math.sin(time * 1.8) * 0.012;
-      if (waterMat.map) waterMat.map.offset.x = time * 0.018;
-      if (waterMat.normalMap) {
-        waterMat.normalMap.offset.x = time * 0.024;
-        waterMat.normalMap.offset.y = time * 0.01;
-      }
     },
   };
 }

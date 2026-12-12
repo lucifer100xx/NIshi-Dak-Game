@@ -17,9 +17,54 @@ export type ChapterId =
   | 'chapter5'
   | 'chapter6';
 
-export type GraphicsQuality = 'low' | 'medium' | 'high' | 'auto';
+export type EffectiveGraphicsQuality = 'low' | 'medium' | 'high' | 'cinematic';
+export type GraphicsQuality = EffectiveGraphicsQuality | 'auto';
+export type DifficultyMode = 'story' | 'normal' | 'nightmare';
 export type Language = 'bn' | 'en';
 export type EndingType = 'good' | 'bad' | 'secret';
+
+// V5.1 Immersion & Realism Types
+export type ArifOutfitId = 'arrival' | 'indoor' | 'sleeping' | 'morning' | 'exploration';
+export type UmbrellaVisualState = 'stowed' | 'opening' | 'open' | 'closing' | 'parked_home';
+export type BackpackVisualState = 'worn' | 'boat_beside' | 'placed_home' | 'hidden';
+export type CharacterPostureState =
+  | 'standing'
+  | 'walking'
+  | 'running'
+  | 'crouching'
+  | 'hiding'
+  | 'sitting'
+  | 'sleeping'
+  | 'waking'
+  | 'boat_seated'
+  | 'pickup_backpack';
+export type CharacterEmotionState = 'calm' | 'fear' | 'sadness' | 'confusion' | 'exhaustion';
+export type FootstepSurface = 'mud' | 'grass' | 'wood' | 'concrete' | 'water' | 'bamboo' | 'stone';
+export type VoiceFallbackMode = 'auto' | 'mp3_only' | 'subtitles_only';
+export type HidingSpotType = 'enclosed' | 'cover';
+
+export interface VoiceDiagnosticsSnapshot {
+  manifestLoaded: boolean;
+  totalLines: number;
+  generatedMp3Count: number;
+  pendingCount: number;
+  fallbackMode: VoiceFallbackMode;
+  browserSpeechSupported: boolean;
+  bengaliSpeechVoiceAvailable: boolean;
+  bengaliSpeechVoiceName: string | null;
+  lastPlayedId: string | null;
+  lastPlaybackMode: 'mp3' | 'speech_fallback' | 'subtitle_only' | 'none';
+  lastFallbackReason: string | null;
+}
+
+export interface AppearanceSaveState {
+  outfit: ArifOutfitId;
+  wetness: number; // 0..1 rain-soaked intensity
+  dirtWear: number; // 0..1 post-encounter wear & mud
+  umbrellaAvailable: boolean;
+  umbrellaState: UmbrellaVisualState;
+  backpackState: BackpackVisualState;
+}
 
 export type EnemyState =
   | 'DORMANT'
@@ -42,6 +87,7 @@ export interface LocalizedText {
 
 export interface GameSettings {
   graphics: GraphicsQuality;
+  difficulty: DifficultyMode;
   resolutionScale: number; // 0.6 to 1.0
   brightness: number; // 0.7 to 1.5
   masterVolume: number; // 0 to 1
@@ -55,12 +101,16 @@ export interface GameSettings {
   subtitleSize: 'small' | 'normal' | 'large';
   subtitleBgOpacity: number; // 0.35 to 0.95
   directionalCues: boolean;
+  guidanceEnabled: boolean;
   cameraShake: boolean;
   reducedFlashing: boolean;
+  reducedLoudSounds: boolean;
+  reducedHorrorIntensity: boolean;
   touchSensitivity: number; // 0.5 to 1.5
   touchControlSize: 'compact' | 'normal' | 'large';
   touchSprintToggle: boolean;
   forceTouchControls: boolean;
+  voiceFallbackMode: VoiceFallbackMode;
 }
 
 export type ItemCategory =
@@ -114,9 +164,15 @@ export interface AchievementDef {
 }
 
 export interface StoryFlags {
-  // Prologue & Ch 1
+  // Prologue & Ch 1 (including V5.1 opening boat arrival & residence daily life)
+  boatArrivalCompleted: boolean;
   spokeToBoatman: boolean;
   spokeToDadi: boolean;
+  guidedSleepCompleted: boolean;
+  houseLampOn: boolean;
+  houseWindowOpen: boolean;
+  freshenedUp: boolean;
+  drankWater: boolean;
   gotLantern: boolean;
   gotMatches: boolean;
   gotKerosene: boolean;
@@ -180,9 +236,15 @@ export interface SaveData {
   fear: number;
   stamina: number;
   nightmareMode: boolean;
+  difficulty?: DifficultyMode;
   inventory: string[];
   clues: string[];
   unlockedChapters: ChapterId[];
+  failureCounts?: Record<string, number>;
+  assistedCompletions?: ChapterId[];
+  completedDialogueIds?: string[];
+  unlockedMemories?: string[];
+  appearance?: AppearanceSaveState;
   flags: StoryFlags;
 }
 
@@ -191,6 +253,8 @@ export interface ProfileProgress {
   achievements: AchievementId[];
   collectedPhotos: string[];
   collectedDiaries: string[];
+  unlockedMemories?: string[];
+  assistedChapters?: ChapterId[];
   nightmareUnlocked: boolean;
   chaptersCompleted: ChapterId[];
   totalPlaySessions: number;
@@ -202,18 +266,47 @@ export interface DialogueLine {
   text: LocalizedText;
   duration?: number;
   isWhisper?: boolean;
+  isInnerThought?: boolean;
+  blocking?: boolean;
   category?: VoiceCategory;
   pan?: number; // -1 left, 0 center, 1 right
   worldPos?: { x: number; y: number; z: number };
   audioSynced?: boolean;
 }
 
+export interface DialoguePlaybackHUD {
+  active: boolean;
+  blocking: boolean;
+  paused: boolean;
+  progress: number;
+  elapsedSec: number;
+  durationSec: number;
+  isInnerThought: boolean;
+  voiceId: string | null;
+  hasAudio: boolean;
+  usingFallbackSpeech?: boolean;
+}
+
+export interface ActiveFlashbackHUD {
+  id: string;
+  title: LocalizedText;
+  subtitle: LocalizedText;
+  speaker: LocalizedText;
+  narration: LocalizedText;
+  progress: number;
+  paused: boolean;
+  isReplay: boolean;
+}
+
 export interface SubtitleHistoryEntry {
   id: string;
+  voiceId?: string;
+  chapter?: ChapterId;
   speaker: LocalizedText;
   text: LocalizedText;
   timestamp: number;
   isWhisper?: boolean;
+  isInnerThought?: boolean;
 }
 
 export interface VoiceChoice {
@@ -225,6 +318,7 @@ export interface VoiceChoice {
 export interface ActiveVoiceEncounter {
   id: string;
   voiceLineId?: string;
+  callStage?: 1 | 2 | 3;
   caller: LocalizedText;
   line: LocalizedText;
   clueNote?: LocalizedText;
@@ -286,6 +380,7 @@ export interface EndingInfo {
 export interface HUDSnapshot {
   gameState: GameState;
   chapter: ChapterId;
+  difficulty: DifficultyMode;
   nightmareMode: boolean;
   objective: LocalizedText;
   fear: number;
@@ -303,10 +398,40 @@ export interface HUDSnapshot {
   enemyDistance: number;
   nearbyInteractable: InteractableHint | null;
   dialogue: DialogueLine | null;
+  dialogueState: DialoguePlaybackHUD;
   subtitleHistory: SubtitleHistoryEntry[];
   voiceEncounter: ActiveVoiceEncounter | null;
   activePuzzle: ActivePuzzle | null;
   cutscene: CutsceneData | null;
+  cinematicActive: boolean;
+  cinematicTitleCard: {
+    main: string;
+    sub: string;
+    bengali: string;
+    opacity: number;
+  } | null;
+  screenFade: {
+    opacity: number;
+    caption?: LocalizedText;
+  } | null;
+  umbrellaOpen: boolean;
+  currentOutfit: ArifOutfitId;
+  wetness: number;
+  backpackWorn: boolean;
+  isSitting: boolean;
+  activeHidingSpotLabel: LocalizedText | null;
+  nearbyHidingSpotLabel: LocalizedText | null;
+  voiceDiagnostics: VoiceDiagnosticsSnapshot;
+  activeFlashback: ActiveFlashbackHUD | null;
+  locationBanner: LocalizedText | null;
+  currentChapterFailures: number;
+  assistActive: boolean;
+  canSkipLevel: boolean;
+  chapterHint: LocalizedText | null;
+  photoMode: boolean;
+  autoSaveNotice: boolean;
+  unlockedMemories: string[];
+  assistedCompletions: ChapterId[];
   inventory: InventoryItem[];
   clues: LocalizedText[];
   journal: JournalEntry[];
@@ -319,8 +444,17 @@ export interface HUDSnapshot {
     ignoredCalls: number;
     cluesFound: number;
     nextChapter: ChapterId | null;
+    assisted?: boolean;
   } | null;
   ending: EndingInfo | null;
+  perfStats: {
+    fps: number;
+    drawCalls: number;
+    triangles: number;
+    geometries: number;
+    activeVoices: number;
+    missingAudioCount: number;
+  };
   fpsLowWarning: boolean;
   webglError: string | null;
 }
