@@ -125,7 +125,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
           <button
             type="button"
-            onClick={() => setConfirmSkipScene(true)}
+            onClick={onSkipCinematic}
             className={`min-h-[44px] px-3.5 rounded-lg bg-[#080C12]/82 hover:bg-[#131C26]/92 border border-white/20 hover:border-[#FFB65C]/60 text-xs sm:text-sm text-[#E5ECF2] hover:text-[#FFB65C] flex items-center gap-1.5 transition-colors cursor-pointer ${
               lang === 'bn' ? 'font-bengali' : ''
             }`}

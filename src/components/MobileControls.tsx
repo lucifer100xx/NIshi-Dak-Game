@@ -45,7 +45,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   const language = settings.language;
   const leftHanded = Boolean(settings.leftHandedMode);
   const floatingJoy = settings.floatingJoystick !== false;
-  const deadZone = Math.max(0.05, Math.min(0.35, settings.touchDeadZone ?? 0.14));
+  const deadZone = Math.max(0.05, Math.min(0.35, settings.touchDeadZone ?? 0.08));
   const opacity = Math.max(0.3, Math.min(1.0, settings.touchOpacity ?? 0.78));
   const offsets = settings.touchLayoutOffsets ?? DEFAULT_OFFSETS;
 
@@ -151,7 +151,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
       input.touchMoveZ = 0;
       return;
     }
-    const scaled = (norm - deadZone) / (1 - deadZone);
+    const scaled = Math.pow((norm - deadZone) / (1 - deadZone), 0.72); // handy: quick response, still fine at low tilt
     input.touchMoveX = Math.cos(angle) * scaled;
     input.touchMoveZ = Math.sin(angle) * scaled;
   };

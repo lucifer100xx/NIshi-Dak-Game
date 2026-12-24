@@ -223,7 +223,7 @@ export const Dialogue: React.FC<DialogueProps> = ({
       {/* Compact Bottom-Anchored Subtitle Dock (Never obscures characters on mobile landscape!) */}
       {settings.subtitles && dialogue && !voiceEncounter && (
         <div
-          className={`fixed left-1/2 -translate-x-1/2 z-20 ${subtitleContainerClass} pointer-events-none text-center`}
+          className={`fixed left-1/2 -translate-x-1/2 z-50 ${subtitleContainerClass} pointer-events-none text-center`}
           style={{
             bottom: touchControlsActive && viewport.isPortrait
               ? 'max(140px, var(--sab))'
@@ -309,7 +309,7 @@ export const Dialogue: React.FC<DialogueProps> = ({
                     onClick={onSkipDialogue}
                     title={language === 'bn' ? 'সংলাপ এড়িয়ে যান' : 'Skip Dialogue'}
                     className={`${
-                      isCompact ? 'min-h-[34px] px-2.5 text-[11px]' : 'min-h-[28px] px-2.5 text-[11px]'
+                      isCompact ? 'min-h-[44px] px-3.5 text-[12px]' : 'min-h-[40px] px-3.5 text-[12px]'
                     } rounded border border-white/18 bg-white/5 hover:border-[#FFB65C]/65 hover:text-[#FFB65C] cursor-pointer flex items-center gap-1 transition-colors`}
                   >
                     <SkipForward className="w-3 h-3 shrink-0" />

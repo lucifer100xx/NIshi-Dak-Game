@@ -436,6 +436,11 @@ export class PlayerController {
     const resolved = collision.resolveHorizontal(prevX, prevZ, nextX, nextZ, this.position.y, 0.34);
     this.position.x = resolved.x;
     this.position.z = resolved.z;
+    // Bridge assist: on raised walkway ground, gently centre on the path so
+    // small joystick drift never wedges the player against the rails
+    if (Math.abs(this.velocity.x) > 0.3 && collision.getGroundHeight(this.position.x, this.position.z, this.position.y) > 0.1) {
+      this.position.z += (0 - this.position.z) * Math.min(1, dt * 2.2);
+    }
 
     // Actual physical ground distance traversed (couples leg stride to real world displacement -> zero foot sliding!)
     const actualDist = Math.hypot(this.position.x - prevX, this.position.z - prevZ);

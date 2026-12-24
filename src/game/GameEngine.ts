@@ -1015,7 +1015,8 @@ export class GameEngine {
       return;
     }
     if (this.dialogueController.isActive()) {
-      this.dialogueController.skipLine();
+      // Skip means skip: end the whole dialogue sequence in one tap
+      this.dialogueController.skipSequence();
       this.emitHUD();
     }
   }
@@ -3020,12 +3021,20 @@ export class GameEngine {
       case 'prologue_teastall': {
         this.queueDialogue([
           {
-            speaker: { bn: 'আরিফ', en: 'Arif' },
+            speaker: { bn: 'রহিম চাচা (চা দোকানি)', en: 'Rahim Uncle (Tea Stall Keeper)' },
             text: {
-              bn: 'রহিম চাচার চায়ের দোকান... আগে সন্ধ্যায় কত ভিড় থাকত। আজ পুরো গ্রাম কেমন থমথমে।',
-              en: 'Rahim uncle’s tea stall... it used to bustle at dusk. Tonight the entire village feels eerily empty.',
+              bn: 'আরে আরিফ বাবা! কত বছর পর আইলা। বসো, এক কাপ গরম চা দেই—রাস্তার ধকলটা কাটুক।',
+              en: 'Arif, my boy! After so many years. Sit, let me pour you a hot cup of tea for the journey.',
             },
-            duration: 4.5,
+            duration: 5.0,
+          },
+          {
+            speaker: { bn: 'রহিম চাচা (চা দোকানি)', en: 'Rahim Uncle (Tea Stall Keeper)' },
+            text: {
+              bn: 'তবে বাবা, চা খাইয়াই দাদির বাড়ি যাইও। সন্ধ্যার পর এই রাস্তায় আর কেউ থাকে না... দোকানও বন্ধ কইরা দিমু।',
+              en: 'But finish your tea and head to your grandmother’s house. After dusk nobody stays on this road... I will close the stall too.',
+            },
+            duration: 5.5,
           },
         ]);
         break;

@@ -512,7 +512,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
     minX: 3.5,
     maxX: 15.5,
     minZ: -3.2,
-    maxZ: -0.9,
+    maxZ: -1.35,
     topY: 3,
     active: true,
   });
@@ -520,7 +520,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
     id: 'pond_guard_front',
     minX: 3.5,
     maxX: 15.5,
-    minZ: 0.9,
+    minZ: 1.35,
     maxZ: 3.2,
     topY: 3,
     active: true,
@@ -702,7 +702,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
       id: 'prologue_teastall',
       position: new THREE.Vector3(-16, 1.0, -2.2),
       radius: 2.8,
-      label: { bn: 'চায়ের দোকানের সাইনবোর্ড দেখো', en: 'Inspect the Tea Stall' },
+      label: { bn: 'রহিম চাচার সাথে কথা বলো (চায়ের দোকান)', en: 'Talk to Rahim Uncle (Tea Stall)' },
       isAvailable: () => true,
     },
     {
