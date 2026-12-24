@@ -225,9 +225,11 @@ export const Dialogue: React.FC<DialogueProps> = ({
         <div
           className={`fixed left-1/2 -translate-x-1/2 z-20 ${subtitleContainerClass} pointer-events-none text-center`}
           style={{
-            bottom: isCompact
-              ? 'max(6px, var(--sab))'
-              : 'max(18px, var(--sab))',
+            bottom: touchControlsActive && viewport.isPortrait
+              ? 'max(140px, var(--sab))'
+              : isCompact
+                ? 'max(6px, var(--sab))'
+                : 'max(18px, var(--sab))',
           }}
         >
           <div

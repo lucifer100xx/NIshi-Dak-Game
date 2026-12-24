@@ -105,8 +105,8 @@ const STYLE_DEFAULTS: Record<
     deepColor: 0x162a31,
     skyReflect: 0x8ea3b0,
     foamColor: 0xc2cbc4,
-    roughness: 0.14,
-    metalness: 0.28,
+    roughness: 0.22,
+    metalness: 0,
     waveAmp: 0.058,
     flowSpeed: 0.82,
     rippleScale: 0.24,
@@ -117,8 +117,8 @@ const STYLE_DEFAULTS: Record<
     deepColor: 0x0a1c26,
     skyReflect: 0x5c7c96,
     foamColor: 0x8fa8ad,
-    roughness: 0.08,
-    metalness: 0.42,
+    roughness: 0.18,
+    metalness: 0,
     waveAmp: 0.022,
     flowSpeed: 0.38,
     rippleScale: 0.34,
@@ -129,8 +129,8 @@ const STYLE_DEFAULTS: Record<
     deepColor: 0x0c1e2a,
     skyReflect: 0x4c6b86,
     foamColor: 0xa4bbc7,
-    roughness: 0.13,
-    metalness: 0.36,
+    roughness: 0.20,
+    metalness: 0,
     waveAmp: 0.072,
     flowSpeed: 1.35,
     rippleScale: 0.30,
@@ -141,8 +141,8 @@ const STYLE_DEFAULTS: Record<
     deepColor: 0x07111a,
     skyReflect: 0x3b5266,
     foamColor: 0x627785,
-    roughness: 0.07,
-    metalness: 0.52,
+    roughness: 0.16,
+    metalness: 0,
     waveAmp: 0.008,
     flowSpeed: 0.22,
     rippleScale: 0.45,
@@ -214,9 +214,10 @@ export function createWaterSurface(
   };
 
   const material = new THREE.MeshStandardMaterial({
-    map: isLow ? waterRipple : null,
+    map: null,
     normalMap: waterNormal,
-    normalScale: new THREE.Vector2(isLow ? 0.55 : 0.72, isLow ? 0.55 : 0.72),
+    normalScale: new THREE.Vector2(0.22, 0.22),
+    envMapIntensity: 0.45,
     color: preset.deepColor,
     roughness: preset.roughness,
     metalness: preset.metalness,
@@ -339,7 +340,7 @@ export function createWaterSurface(
               foamMask += rainSpark;
             }
 
-            waterCol = mix(waterCol, uFoamColor, clamp(foamMask * 0.52, 0.0, 0.55));
+            waterCol = mix(waterCol, uFoamColor, clamp(foamMask * 0.25, 0.0, 0.3));
             diffuseColor.rgb = waterCol;
             `,
           )
@@ -358,7 +359,7 @@ export function createWaterSurface(
             // Soft cloud shimmer across reflected sky
             float cloudRefl = wNoise(vWaterWorld.xz * 0.08 + vec2(uTime * 0.04, 0.0));
             vec3 reflCol = uSkyReflect * (0.78 + cloudRefl * 0.42);
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, reflCol, clamp(fresnel * 0.62, 0.0, 0.65));
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, reflCol, clamp(fresnel * 0.34, 0.0, 0.38));
             #include <dithering_fragment>
             `,
           );

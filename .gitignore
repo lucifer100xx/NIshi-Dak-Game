@@ -8,3 +8,5 @@ coverage/
 !.env.example
 .voice-studio-admin.json
 
+
+firebase-applet-config.json

@@ -646,13 +646,13 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
   // Articulated Legs (Thigh -> Knee Joint -> Calf/Shin -> Ankle -> Sculpted Worn Shoe)
   const makeArticulatedLeg = (side: -1 | 1): { leg: THREE.Group; shin: THREE.Group } => {
     const leg = new THREE.Group();
-    leg.position.set(side * 0.1, 0.82, 0);
+    leg.position.set(side * 0.115, 0.82, 0);
 
     const thighGeo = createContouredLathe(
       [
-        [0.064, -0.41],
-        [0.072, -0.24],
-        [0.088, -0.05],
+        [0.056, -0.41],
+        [0.064, -0.24],
+        [0.076, -0.05],
         [0.082, 0.01],
       ],
       10,
@@ -673,9 +673,9 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
 
     const calfGeo = createContouredLathe(
       [
-        [0.048, -0.37],
-        [0.056, -0.22],
-        [0.068, -0.09],
+        [0.042, -0.37],
+        [0.050, -0.22],
+        [0.058, -0.09],
         [0.062, 0.0],
       ],
       10,
@@ -944,7 +944,8 @@ function createArticulatedUmbrella(textures: ProceduralTextureSet): UmbrellaRig 
   const handleMat = new THREE.MeshStandardMaterial({ color: 0x3b2414, roughness: 0.56, metalness: 0.08 });
   const metalMat = new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.34, metalness: 0.8 });
   const canopyMat = new THREE.MeshStandardMaterial({
-    color: 0x161d24,
+    color: 0x3a2027,
+    envMapIntensity: 0.5,
     normalMap: textures.clothNormal,
     normalScale: new THREE.Vector2(0.32, 0.32),
     roughness: 0.32, // wet waterproof cloth canopy sheen
@@ -963,7 +964,7 @@ function createArticulatedUmbrella(textures: ProceduralTextureSet): UmbrellaRig 
   group.add(handle);
 
   // Main slender metal shaft extending 1.18m upward from palm so canopy rim clears Arif's hair by ~28cm
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.009, 1.16, 8), metalMat);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.012, 1.16, 8), metalMat);
   shaft.position.y = 0.62;
   shaft.castShadow = true;
   group.add(shaft);
@@ -981,8 +982,8 @@ function createArticulatedUmbrella(textures: ProceduralTextureSet): UmbrellaRig 
   canopyPivot.position.y = 1.18;
   group.add(canopyPivot);
 
-  const domeRadius = 0.78;
-  const phiLength = Math.PI * 0.25; // 45° => wide 0.55m rim radius with shallow 0.22m dome drop (never covers head!)
+  const domeRadius = 0.92;
+  const phiLength = Math.PI * 0.30; // 45° => wide 0.55m rim radius with shallow 0.22m dome drop (never covers head!)
   const canopyGeo = new THREE.SphereGeometry(domeRadius, 18, 9, 0, Math.PI * 2, 0, phiLength);
   const canopyMesh = new THREE.Mesh(canopyGeo, canopyMat);
   // Shift down by exact domeRadius so the apex sits right at canopyPivot (y = 0) and rim sits at y = -0.228
@@ -997,7 +998,7 @@ function createArticulatedUmbrella(textures: ProceduralTextureSet): UmbrellaRig 
   const ribLen = Math.hypot(rimR, rimDrop);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
-    const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.0032, 0.0032, ribLen, 5), metalMat);
+    const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, ribLen, 5), metalMat);
     const midX = Math.cos(a) * rimR * 0.5;
     const midZ = Math.sin(a) * rimR * 0.5;
     const midY = -rimDrop * 0.5 - 0.012;
@@ -1071,8 +1072,8 @@ function createArticulatedUmbrella(textures: ProceduralTextureSet): UmbrellaRig 
       const clamped = THREE.MathUtils.clamp(t, 0, 1);
       rig.openProgress = clamped;
       // Hide cleanly when stowed so no closed cone hovers near Arif's shoulder/head
-      group.visible = clamped > 0.2;
-      const radial = 0.52 + clamped * 0.48;
+      group.visible = clamped > 0.05;
+      const radial = 0.35 + clamped * 0.65;
       const vertical = 1.02 - clamped * 0.02;
       canopyPivot.scale.set(radial, vertical, radial);
       runner.position.y = 0.58 + clamped * 0.36;
@@ -1422,15 +1423,15 @@ export function createBoatmanCharacter(textures: ProceduralTextureSet): THREE.Gr
 
   // Long segmented bamboo punting pole (visible when standing at the ghat)
   const pole = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.026, 0.034, 3.65, 8),
+    new THREE.CylinderGeometry(0.026, 0.034, 3.3, 8),
     new THREE.MeshStandardMaterial({
       map: textures.bambooCulm,
       normalMap: textures.bambooCulmNormal,
       roughness: 0.62,
     }),
   );
-  pole.position.set(-0.32, 1.52, 0.24);
-  pole.rotation.z = 0.1;
+  pole.position.set(-0.42, 1.62, 0.10);
+  pole.rotation.z = 0.06;
   pole.castShadow = true;
   group.add(pole);
 

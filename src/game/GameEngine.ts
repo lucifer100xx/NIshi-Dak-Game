@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { AssetManager } from '../assets/AssetManager';
 import { createArifCharacter, createMayaCharacter, createNishiCharacter } from '../assets/CharacterBuilder';
 import { setSharedFoliageTextures } from '../assets/EnvironmentBuilder';
@@ -371,6 +372,7 @@ export class GameEngine {
 
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      this.scene.environmentIntensity = 0.18;
       pmrem.dispose();
 
       if (!this.isSoftwareGl) {
@@ -522,7 +524,7 @@ export class GameEngine {
     if (!this.renderer || this.isSoftwareGl) return;
     try {
       const effQuality = this.resolveEffectiveQuality();
-      this.composer = new EffectComposer(this.renderer);
+      this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(w, h, { samples: effQuality === 'low' ? 0 : 4, type: THREE.HalfFloatType }));
       this.composer.addPass(new RenderPass(this.scene, this.cameraCtrl.camera));
       this.bloomPass = new UnrealBloomPass(
         new THREE.Vector2(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2))),
@@ -532,6 +534,7 @@ export class GameEngine {
       );
       this.bloomPass.enabled = effQuality !== 'low';
       this.composer.addPass(this.bloomPass);
+      this.composer.addPass(new OutputPass());
     } catch {
       this.composer = null;
       this.bloomPass = null;
@@ -978,6 +981,8 @@ export class GameEngine {
     }
     this.emitHUD();
   }
+
+  public addLookDelta(dx: number, dy: number): void { this.input.addTouchLook(dx, dy); }
 
   public pauseGame(): void {
     if (this.gameState === 'PLAYING') {
@@ -2126,7 +2131,6 @@ export class GameEngine {
       },
     };
     SaveManager.saveGame(data);
-    this.autoSaveNoticeTimer = 2.6;
     this.showNotification({ bn: 'চেকপয়েন্ট সংরক্ষিত হয়েছে', en: 'Checkpoint Saved' });
   }
 
@@ -4962,6 +4966,10 @@ export class GameEngine {
     this.lastViewportW = w;
     this.lastViewportH = h;
     this.cameraCtrl.setAspect(w / h);
+    if (this.skyUniforms) {
+      if (w / h < 1) this.skyUniforms.uMoonDir.value.set(-0.16, 0.30, -0.94).normalize();
+      else this.skyUniforms.uMoonDir.value.set(-0.36, 0.34, -0.87).normalize();
+    }
     this.renderer.setSize(w, h, false);
     this.applyPixelRatio();
     if (this.composer) this.composer.setSize(w, h);

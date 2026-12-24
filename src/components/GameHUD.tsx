@@ -91,7 +91,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
     const barPx = computeLetterboxHeightPx(settings.cinematicLetterbox ?? 'auto', viewport);
 
     return (
-      <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between">
+      <div className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between">
         {barPx > 0 && <div className="bg-[#040608] w-full shrink-0" style={{ height: `${barPx}px` }} />}
 
         {/* Floating Safe-Area Top-Right Cinematic Controls (Fullscreen + Scene Skip) */}
@@ -262,7 +262,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         }}
       >
         <div
-          className={`${isCompactHud ? 'max-w-[58vw] space-y-1' : 'max-w-xs sm:max-w-md space-y-1'}`}
+          className={`${isCompactHud ? 'max-w-[58vw] space-y-1' : 'max-w-xs sm:max-w-md space-y-1'} bg-[#080C11]/55 rounded-lg px-2.5 py-1.5`}
           style={
             isCompactHud && hudScale !== 1
               ? { transform: `scale(${hudScale})`, transformOrigin: 'top left' }

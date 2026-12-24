@@ -421,7 +421,28 @@ export default function App() {
       className="relative w-full h-[100dvh] overflow-hidden bg-[#080A0C]"
     >
       {/* Isolated WebGL Viewport Container */}
-      <div ref={canvasMountRef} className="absolute inset-0 w-full h-full nishi-play-surface" />
+      <div
+        ref={canvasMountRef}
+        className="absolute inset-0 w-full h-full nishi-play-surface"
+        onPointerDown={(e) => {
+          if (e.pointerType !== 'mouse' || e.button !== 0) return;
+          const el = e.currentTarget;
+          el.setPointerCapture(e.pointerId);
+          let lx = e.clientX; let ly = e.clientY;
+          const move = (ev: PointerEvent) => {
+            engineRef.current?.addLookDelta(ev.clientX - lx, ev.clientY - ly);
+            lx = ev.clientX; ly = ev.clientY;
+          };
+          const up = () => {
+            el.removeEventListener('pointermove', move);
+            el.removeEventListener('pointerup', up);
+            el.removeEventListener('pointercancel', up);
+          };
+          el.addEventListener('pointermove', move);
+          el.addEventListener('pointerup', up);
+          el.addEventListener('pointercancel', up);
+        }}
+      />
 
       {/* Subtle atmospheric film grain layer */}
       <div className="film-grain fixed inset-0 z-[5]" />

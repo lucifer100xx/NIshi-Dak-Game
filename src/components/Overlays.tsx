@@ -335,7 +335,7 @@ export const PhotoModeOverlay: React.FC<{
       </div>
 
       {savedMsg && (
-        <div className="self-center px-4 py-2 rounded-lg bg-[#0A0F15]/92 border border-[#82B89A]/50 text-xs text-[#C8E8D4]">
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 px-4 py-2 rounded-lg bg-[#0A0F15]/92 border border-[#82B89A]/50 text-xs text-[#C8E8D4]">
           <span className={language === 'bn' ? 'font-bengali' : ''}>
             {language === 'bn' ? 'ছবি সংরক্ষিত হয়েছে (PNG ডাউনলোড)।' : 'Screenshot captured (PNG downloaded).'}
           </span>

@@ -342,27 +342,27 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   });
   const pierGroup = new THREE.Group();
   for (let p = 0; p < 12; p++) {
-    const plank = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 3.1 + (p % 2) * 0.12), pierMat);
-    plank.position.set(-37.8 + p * 0.54, 0.04, 0);
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.12, 3.15), pierMat);
+    plank.position.set(-37.8 + p * 0.54, 0.10, 0);
     plank.receiveShadow = true;
     plank.castShadow = true;
     pierGroup.add(plank);
   }
   for (const px of [-37.6, -35.2, -32.6]) {
     for (const pz of [-1.45, 1.45]) {
-      const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.45, 7), pierMat);
-      piling.position.set(px, -0.42, pz);
+      const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.3, 7), pierMat);
+      piling.position.set(px, -0.55, pz);
       piling.castShadow = true;
       pierGroup.add(piling);
     }
   }
   // Pier mooring post with warm welcoming river lantern
   const pierPost = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.35, 7), pierMat);
-  pierPost.position.set(-35.4, 1.05, -1.55);
+  pierPost.position.set(-35.4, 1.335, -1.55);
   pierPost.castShadow = true;
   pierGroup.add(pierPost);
   const pierLantern = createHurricaneLantern(true, textures);
-  pierLantern.group.position.set(-35.4, 2.05, -1.3);
+  pierLantern.group.position.set(-35.4, 2.25, -1.3);
   pierLantern.light.intensity = 4.2;
   pierLantern.light.distance = 15;
   pierGroup.add(pierLantern.group);
@@ -653,7 +653,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   ]);
 
   // Foreground parallax grass/bamboo silhouettes (auto-fade when Arif walks behind them)
-  const foregroundMeshes = buildForegroundParallax(scene, textures, -30, 40, isLowGraphics ? 6 : 12);
+  const foregroundMeshes = buildForegroundParallax(scene, textures, -30, 40, isLowGraphics ? 3 : 6);
 
   // Background bamboo clusters (extended along river shoreline too!) & swaying roadside grass
   const bambooSpots: Array<{ x: number; z: number; height?: number }> = [];
@@ -742,9 +742,9 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
     cameraBounds: {
       minX: -32,
       maxX: 36,
-      offsetY: 3.15,
-      offsetZ: 10.0,
-      lookOffsetY: 1.5,
+      offsetY: 2.55,
+      offsetZ: 11.0,
+      lookOffsetY: 1.35,
     },
     weather: {
       rainIntensity: 0.36,

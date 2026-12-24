@@ -271,6 +271,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                     {t(UI_STRINGS.continueGame, lang)}
                   </span>
                 </span>
+                {!savedGame && (
+                  <span className={`${isShort ? 'text-[10px]' : 'pl-8 pt-0.5 text-[11px]'} text-[#8FA5B8] ${lang === 'bn' ? 'font-bengali' : ''}`}>
+                    {lang === 'bn' ? 'কোনো সেভ নেই — নতুন খেলা শুরু করুন' : 'No save yet — start a New Game'}
+                  </span>
+                )}
                 {savedGame && (
                   <span
                     className={`${isShort ? 'text-[10px]' : 'pl-8 pt-0.5 text-[11px]'} text-[#8FA5B8] truncate max-w-full ${
@@ -345,9 +350,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   : 'Using “Replay” on completed chapters keeps your primary campaign save untouched.'}
               </p>
 
-              {ALL_CHAPTERS.map((cid) => {
+              {ALL_CHAPTERS.map((cid, idx) => {
                 const meta = CHAPTER_META[cid];
                 const completed = profile.chaptersCompleted.includes(cid);
+                const prev = idx > 0 ? ALL_CHAPTERS[idx - 1] : null;
+                const unlocked = idx === 0 || completed || (prev ? profile.chaptersCompleted.includes(prev) : false) || (savedGame?.unlockedChapters?.includes(cid) ?? false);
                 return (
                   <div
                     key={cid}
@@ -355,13 +362,17 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   >
                     <button
                       type="button"
-                      onClick={() => onSelectChapter(cid, nightmareSelected)}
-                      className="flex-1 text-left cursor-pointer space-y-0.5"
+                      onClick={() => unlocked && onSelectChapter(cid, nightmareSelected)}
+                      disabled={!unlocked}
+                      className={`flex-1 text-left space-y-0.5 ${unlocked ? 'cursor-pointer' : 'cursor-not-allowed opacity-55'}`}
                     >
                       <div className="flex items-center gap-2">
                         <span className={`text-sm sm:text-base text-[#F0EAE0] hover:text-[#FFB65C] ${lang === 'bn' ? 'font-bengali font-medium' : 'font-display'}`}>
                           {meta.number}. {t(meta.title, lang)}
                         </span>
+                        {!unlocked && (
+                          <span className="text-[11px] text-[#8FA2B2]">{lang === 'bn' ? '🔒 আগের অধ্যায় শেষ করুন' : '🔒 Finish previous chapter'}</span>
+                        )}
                         {completed && (
                           <span className="text-[11px] text-[#82B89A]">
                             {lang === 'bn' ? 'সমাপ্ত ✓' : 'Completed ✓'}
@@ -384,6 +395,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                           {lang === 'bn' ? 'পুনরায় খেলুন' : 'Replay'}
                         </button>
                       )}
+                      {unlocked && !completed && (
                       <button
                         type="button"
                         onClick={() => onSelectChapter(cid, nightmareSelected)}
@@ -393,6 +405,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                       >
                         {lang === 'bn' ? 'খেলুন' : 'Play'}
                       </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -613,7 +626,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   : 'Guide Arif across all 6 chapters through rural Bangladesh at night, uncover Maya’s clues, and survive Nishi.'}
               </p>
 
-              {isTouch ? (
+              {true ? (
                 <div className="grid grid-cols-2 gap-y-2 gap-x-4 text-xs pt-2 border-t border-white/10">
                   <span className="text-[#FFB65C] font-semibold">
                     {lang === 'bn' ? 'বাম পাশ স্পর্শ' : 'Left Side Touch'}
@@ -640,7 +653,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   </span>
                   <span>{lang === 'bn' ? 'বাটন সাইজ ও অবস্থান বদলান' : 'Customize size, opacity & layout'}</span>
                 </div>
-              ) : (
+              ) : null}
+              {(
                 <div className="grid grid-cols-2 gap-y-2 gap-x-4 text-xs pt-2 border-t border-white/10">
                   <span className="text-[#FFB65C] font-mono-num">A / D / ← →</span>
                   <span>{lang === 'bn' ? 'সামনে-পেছনে হাঁটা' : 'Walk left / right'}</span>
@@ -660,6 +674,8 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   <span>{lang === 'bn' ? 'হারিকেন জ্বালানো / নেভানো' : 'Toggle Hurricane Lantern'}</span>
                   <span className="text-[#FFB65C] font-mono-num">Tab</span>
                   <span>{lang === 'bn' ? 'জিনিসপত্র, ডায়েরি ও প্রমাণ বোর্ড' : 'Inventory, Journal & Board'}</span>
+                  <span className="text-[#FFB65C] font-mono-num">Mouse Drag</span>
+                  <span>{lang === 'bn' ? 'ক্যামেরা ঘোরানো' : 'Look around & pan camera'}</span>
                 </div>
               )}
 

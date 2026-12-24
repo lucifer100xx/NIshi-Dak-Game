@@ -441,8 +441,8 @@ export function buildOrganicTerrain(
 
   const pos = geo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
-  const cMud = new THREE.Color(0x887662);
-  const cWetMud = new THREE.Color(0x4b443c);
+  const cMud = new THREE.Color(0x6b5a48);
+  const cWetMud = new THREE.Color(0x3a342c);
   const cGrass = new THREE.Color(0x4a633b);
   const cDeepGrass = new THREE.Color(0x283a24);
   const cTmp = new THREE.Color();
@@ -500,13 +500,26 @@ export function buildOrganicTerrain(
   geo.computeVertexNormals();
 
   // Scale texture repeat proportionally to world meters so texel density stays consistent
+  const mudMap = textures.mudRoad.clone();
+  mudMap.needsUpdate = true;
+  mudMap.wrapS = THREE.RepeatWrapping; mudMap.wrapT = THREE.RepeatWrapping;
+  mudMap.repeat.set(Math.max(2, width / 3.5), Math.max(2, depth / 3.5));
+  const mudNrm = textures.mudNormal.clone();
+  mudNrm.needsUpdate = true;
+  mudNrm.wrapS = THREE.RepeatWrapping; mudNrm.wrapT = THREE.RepeatWrapping;
+  mudNrm.repeat.copy(mudMap.repeat);
+  const mudRgh = textures.mudRoughness.clone();
+  mudRgh.needsUpdate = true;
+  mudRgh.wrapS = THREE.RepeatWrapping; mudRgh.wrapT = THREE.RepeatWrapping;
+  mudRgh.repeat.copy(mudMap.repeat);
   const mat = new THREE.MeshStandardMaterial({
-    map: textures.mudRoad,
-    normalMap: textures.mudNormal,
-    normalScale: new THREE.Vector2(1.15, 1.15),
-    roughnessMap: textures.mudRoughness,
-    roughness: Math.max(0.45, 0.88 - wetness * 0.24),
-    metalness: 0.04,
+    map: mudMap,
+    normalMap: mudNrm,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: mudRgh,
+    roughness: Math.max(0.82, 0.95 - wetness * 0.13),
+    metalness: 0,
+    envMapIntensity: 0.12,
     vertexColors: true,
   });
 
@@ -553,24 +566,26 @@ export function buildGroundDetails(
   // Scattered mossy path stones
   const stoneGeo = new THREE.DodecahedronGeometry(0.11, 0);
   const stoneMat = new THREE.MeshStandardMaterial({
-    color: 0x525654,
-    roughness: 0.88,
-    metalness: 0.05,
+    color: 0x3a4038,
+    roughness: 1,
+    metalness: 0,
+    flatShading: true,
+    envMapIntensity: 0.1,
   });
   const stones = new THREE.InstancedMesh(stoneGeo, stoneMat, stoneCount);
   stones.frustumCulled = false;
   for (let i = 0; i < stoneCount; i++) {
     const x = xMin + hash1(i, 21) * (xMax - xMin);
     const side = i % 2 === 0 ? -1 : 1;
-    const z = side * (1.55 + hash1(i, 22) * 2.4);
-    const sx = 0.65 + hash1(i, 23) * 1.1;
+    const z = side < 0 ? -(1.55 + hash1(i, 22) * 2.4) : (1.55 + hash1(i, 22) * 1.05);
+    const sx = 0.5 + hash1(i, 23) * 0.5;
     const sy = 0.35 + hash1(i, 24) * 0.45;
     _dummy.position.set(x, sy * 0.05, z);
     _dummy.rotation.set(hash1(i, 25), hash1(i, 26) * 3, hash1(i, 27));
     _dummy.scale.set(sx, sy, sx * (0.7 + hash1(i, 28) * 0.5));
     _dummy.updateMatrix();
     stones.setMatrixAt(i, _dummy.matrix);
-    _color.setHSL(0.14, 0.08, 0.28 + hash1(i, 29) * 0.14);
+    _color.setHSL(0.25, 0.18, 0.16 + hash1(i, 29) * 0.10);
     stones.setColorAt(i, _color);
   }
   stones.instanceMatrix.needsUpdate = true;
@@ -785,14 +800,14 @@ export function buildForegroundParallax(
       color: 0x132018, // dark foreground framing silhouette
       alphaTest: 0.28,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.55,
       side: THREE.DoubleSide,
       roughness: 0.9,
     });
     applyWindShader(mat, 0.2, 1.45);
     const m = new THREE.Mesh(geo, mat);
-    const s = 0.85 + hash1(i, 83) * 0.55;
-    m.position.set(x, -0.18, z);
+    const s = 0.5 + hash1(i, 83) * 0.25;
+    m.position.set(x, -0.35, z);
     m.rotation.y = hash1(i, 84) * Math.PI;
     m.scale.set(s, s * 1.1, s);
     m.userData.fgX = x;

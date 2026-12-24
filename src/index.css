@@ -102,7 +102,7 @@
 
 /* Subtle film grain overlay (pure CSS, no backdrop-filter) */
 .film-grain {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.032) 1px, transparent 0);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.014) 1px, transparent 0);
   background-size: 4px 4px;
   pointer-events: none;
 }

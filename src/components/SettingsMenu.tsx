@@ -37,7 +37,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
   onStartCustomizeTouchLayout,
   onClose,
 }) => {
-  const [tab, setTab] = useState<SettingsTab>(viewport.isTouchDevice ? 'controls' : 'display');
+  const [tab, setTab] = useState<SettingsTab>('display');
   const lang = settings.language;
 
   const setField = <K extends keyof GameSettings>(key: K, value: GameSettings[K]) => {
@@ -88,13 +88,13 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
           </div>
 
           {/* Horizontal Scrollable Tab Strip */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <div className="grid grid-cols-4 gap-1.5 pb-0.5">
             {tabs.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`shrink-0 min-h-[38px] px-3 rounded-lg text-xs border transition-colors cursor-pointer ${
+                className={`min-h-[38px] px-1 rounded-lg text-[11px] sm:text-xs truncate border transition-colors cursor-pointer ${
                   tab === item.id
                     ? 'bg-[#FFB65C] text-[#080A0C] border-[#FFB65C] font-semibold'
                     : 'bg-[#101822] text-[#B8C4CE] border-white/10 hover:border-white/30'

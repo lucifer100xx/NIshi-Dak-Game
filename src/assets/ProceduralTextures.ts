@@ -638,7 +638,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     mudCtx.fillRect(px - rad, py - rad, rad * 2, rad * 2);
 
     const rGrad = mudRCtx.createRadialGradient(px * 0.5, py * 0.5, 2, px * 0.5, py * 0.5, rad * 0.5);
-    rGrad.addColorStop(0, 'rgba(42, 42, 42, 0.85)');
+    rGrad.addColorStop(0, 'rgba(120, 120, 120, 0.85)');
     rGrad.addColorStop(1, 'rgba(200, 200, 200, 0)');
     mudRCtx.fillStyle = rGrad;
     mudRCtx.fillRect(px * 0.5 - rad * 0.5, py * 0.5 - rad * 0.5, rad, rad);
@@ -989,21 +989,23 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     const y = (i * 113) % 256;
     const rx = 14 + (i % 20);
     const ry = 3.5 + (i % 6);
-    watCtx.strokeStyle = 'rgba(130, 168, 194, 0.22)';
-    watCtx.lineWidth = 1.4;
+    watCtx.strokeStyle = 'rgba(130, 168, 194, 0.05)';
+    watCtx.lineWidth = 2.5;
     watCtx.beginPath();
-    watCtx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    watCtx.moveTo(x - rx, y);
+    watCtx.quadraticCurveTo(x, y - ry, x + rx, y);
     watCtx.stroke();
 
-    watBCtx.strokeStyle = i % 2 === 0 ? '#bcbcbc' : '#4a4a4a';
-    watBCtx.lineWidth = 2.2;
+    watBCtx.strokeStyle = i % 2 === 0 ? '#929292' : '#6e6e6e';
+    watBCtx.lineWidth = 3;
     watBCtx.beginPath();
-    watBCtx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    watBCtx.moveTo(x - rx, y);
+    watBCtx.quadraticCurveTo(x, y - ry, x + rx, y);
     watBCtx.stroke();
   }
   const waterRipple = reg(configureTexture(watC, true, maxAnisotropy, 5, 5));
   const waterBump = reg(configureTexture(watBC, false, maxAnisotropy, 5, 5));
-  const waterNormal = reg(configureTexture(heightCanvasToNormalCanvas(watBC, 2.0), false, maxAnisotropy, 5, 5));
+  const waterNormal = reg(configureTexture(heightCanvasToNormalCanvas(watBC, 0.9), false, maxAnisotropy, 5, 5));
 
   // 10. Alpha-Tested Foliage Textures
   const bambooLeafCluster = reg(configureTexture(createBambooLeafClusterCanvas(), true, maxAnisotropy, 1, 1, true));

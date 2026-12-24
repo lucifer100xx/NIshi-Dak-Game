@@ -101,7 +101,7 @@ export function buildMenuScene(
 
   // Torn-leaf banana trees framing edges
   const b1 = createBananaTree(1.12, textures);
-  b1.position.set(-4.6, 0, -2.6);
+  b1.position.set(-7.5, 0, -3.5);
   group.add(b1);
   const b2 = createBananaTree(0.98, textures);
   b2.position.set(8.4, 0, -2.2);
@@ -114,7 +114,7 @@ export function buildMenuScene(
     { x: -3.5, y: 1.15, z: -6.8, width: 16, height: 3.4, opacity: 0.34 },
     { x: 5.0, y: 1.35, z: -9.5, width: 18, height: 3.6, opacity: 0.3 },
   ]);
-  const foregroundMeshes = buildForegroundParallax(scene, textures, -14, 14, isLowGraphics ? 4 : 8);
+  const foregroundMeshes: THREE.Object3D[] = [];
 
   // Dense instanced bamboo forest flanking the muddy midnight road
   const bambooSpots: Array<{ x: number; z: number; height?: number; lean?: number }> = [];
@@ -122,7 +122,7 @@ export function buildMenuScene(
   for (let i = 0; i < bambooCount; i++) {
     const side = i % 2 === 0 ? -1 : 1;
     const x = -22 + ((i * 7.3) % 44);
-    let z = side < 0 ? -5.5 - ((i * 3.1) % 14) : 3.2 + ((i * 2.7) % 6);
+    let z = -5.5 - ((i * 3.1) % 14);
     if (Math.abs(x - 4.6) < 4.5 && z < -1.5 && z > -7.5) {
       z -= 5.2;
     }
@@ -186,11 +186,11 @@ export function buildMenuScene(
     update(dt: number, time: number) {
       // Gentle cinematic camera breathing drift
       menuCameraPos.set(
-        -2.2 + Math.sin(time * 0.16) * 1.1,
-        2.05 + Math.sin(time * 0.28) * 0.12,
-        6.4 + Math.cos(time * 0.14) * 0.55,
+        -2.6 + Math.sin(time * 0.16) * 0.35,
+        2.5 + Math.sin(time * 0.28) * 0.08,
+        9.2,
       );
-      menuCameraLook.set(1.4 + Math.cos(time * 0.12) * 0.5, 1.55, -4.2);
+      menuCameraLook.set(0.8, 1.45, -4.5);
 
       // Flicker hanging hurricane lantern & halo
       const flick = 1 + Math.sin(time * 7.5) * 0.08 + Math.sin(time * 16.3) * 0.04;

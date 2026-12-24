@@ -49,7 +49,7 @@ function readViewport(): ViewportState {
   const maxDim = Math.max(width, height);
   const isMobile =
     (isTouchDevice && minDim <= 560) ||
-    (isPortrait && width <= 540) ||
+    (isTouchDevice && isPortrait && width <= 540) ||
     (isLandscape && height <= 460 && maxDim <= 1024);
   const isTablet = isTouchDevice && !isMobile && minDim > 560;
   const isShortLandscape = isLandscape && height <= 460;
