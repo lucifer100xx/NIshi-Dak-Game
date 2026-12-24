@@ -1,15 +1,15 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-13T09:14:46.345Z",
+  "generatedAt": "2026-12-24T15:04:54.233Z",
   "gameTitle": "NISHI: The Midnight Call",
   "language": "bn-BD",
   "stats": {
     "totalLines": 102,
-    "generatedCount": 68,
-    "pendingCount": 34,
+    "generatedCount": 102,
+    "pendingCount": 0,
     "failedCount": 0,
-    "totalBytes": 4471092,
-    "totalDurationSec": 556.84
+    "totalBytes": 7213614,
+    "totalDurationSec": 898.65
   },
   "entries": [
     {
@@ -917,10 +917,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/arif/arif_amb_03.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 6.31,
+      "fileSizeBytes": 50733,
       "contentHash": "a50d81cb21f3d739",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:59:13.667Z"
     },
     {
       "id": "arif_ch1_05",
@@ -1350,10 +1351,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/maya/maya_ch5_01.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 22.13,
+      "fileSizeBytes": 177261,
       "contentHash": "3b1d1b65395c94e6",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:52:42.021Z"
     },
     {
       "id": "arif_ch5_05",
@@ -1380,10 +1382,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/arif/arif_ch5_05.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 14.16,
+      "fileSizeBytes": 113517,
       "contentHash": "a2084269d0f1781e",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:52:45.952Z"
     },
     {
       "id": "arif_ch3_06",
@@ -1509,10 +1512,11 @@
         "distance": 6.5
       },
       "audioPath": "/audio/voices/nishi/nishi_ch2_02.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 4.73,
+      "fileSizeBytes": 38061,
       "contentHash": "0d50c839592183c9",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:51:21.837Z"
     },
     {
       "id": "maya_ch3_01",
@@ -1697,10 +1701,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/narrator/narrator_ch6_03.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 25.78,
+      "fileSizeBytes": 206445,
       "contentHash": "42b9591862f62440",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:53:07.834Z"
     },
     {
       "id": "narrator_ch6_04",
@@ -1727,10 +1732,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/narrator/narrator_ch6_04.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 15.89,
+      "fileSizeBytes": 127341,
       "contentHash": "58eaaa1c31857fbf",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:53:12.118Z"
     },
     {
       "id": "narrator_ch6_05",
@@ -1757,10 +1763,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/narrator/narrator_ch6_05.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 18.31,
+      "fileSizeBytes": 146733,
       "contentHash": "2185568855e400ab",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:53:16.366Z"
     },
     {
       "id": "narrator_ch6_06",
@@ -1787,10 +1794,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/narrator/narrator_ch6_06.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 10.1,
+      "fileSizeBytes": 81069,
       "contentHash": "92210bd99811fdb4",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:54:17.656Z"
     },
     {
       "id": "nishi_amb_02",
@@ -1820,10 +1828,11 @@
         "distance": 6.5
       },
       "audioPath": "/audio/voices/nishi/nishi_amb_02.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 2.4,
+      "fileSizeBytes": 19437,
       "contentHash": "aedbd8c6018d2000",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:52:25.441Z"
     },
     {
       "id": "nishi_amb_03",
@@ -1853,10 +1862,11 @@
         "distance": 6.5
       },
       "audioPath": "/audio/voices/nishi/nishi_amb_03.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 3.89,
+      "fileSizeBytes": 31341,
       "contentHash": "47137612c07e1b56",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:52:28.774Z"
     },
     {
       "id": "nishi_ch2_03",
@@ -1886,10 +1896,11 @@
         "distance": 6.5
       },
       "audioPath": "/audio/voices/nishi/nishi_ch2_03.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 4.39,
+      "fileSizeBytes": 35373,
       "contentHash": "b0fccbcaf14e5b50",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:52:18.292Z"
     },
     {
       "id": "nishi_ch6_02",
@@ -1919,10 +1930,11 @@
         "distance": 6.5
       },
       "audioPath": "/audio/voices/nishi/nishi_ch6_02.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 4.73,
+      "fileSizeBytes": 38061,
       "contentHash": "590f0de93be8af4d",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:52:22.072Z"
     },
     {
       "id": "nishi_amb_04",
@@ -1952,10 +1964,11 @@
         "distance": 6.5
       },
       "audioPath": "/audio/voices/nishi/nishi_amb_04.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 3.48,
+      "fileSizeBytes": 28077,
       "contentHash": "dc7fae598a0abf59",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:59:23.618Z"
     },
     {
       "id": "nishi_amb_05",
@@ -1985,10 +1998,11 @@
         "distance": 6.5
       },
       "audioPath": "/audio/voices/nishi/nishi_amb_05.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 4.51,
+      "fileSizeBytes": 36333,
       "contentHash": "f989510362555a65",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:59:36.868Z"
     },
     {
       "id": "nishi_amb_06",
@@ -2018,10 +2032,11 @@
         "distance": 6.5
       },
       "audioPath": "/audio/voices/nishi/nishi_amb_06.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 3.19,
+      "fileSizeBytes": 25773,
       "contentHash": "7747e67d632de51c",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:59:43.195Z"
     },
     {
       "id": "nishi_amb_07",
@@ -2051,10 +2066,11 @@
         "distance": 6.5
       },
       "audioPath": "/audio/voices/nishi/nishi_amb_07.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 4.2,
+      "fileSizeBytes": 33837,
       "contentHash": "d9fd544cf99c5ec3",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:59:52.713Z"
     },
     {
       "id": "nishi_amb_08",
@@ -2084,10 +2100,11 @@
         "distance": 6.5
       },
       "audioPath": "/audio/voices/nishi/nishi_amb_08.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 2.47,
+      "fileSizeBytes": 20013,
       "contentHash": "2f12726661bc28e7",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T15:00:00.571Z"
     },
     {
       "id": "nishi_amb_09",
@@ -2117,10 +2134,11 @@
         "distance": 6.5
       },
       "audioPath": "/audio/voices/nishi/nishi_amb_09.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 2.54,
+      "fileSizeBytes": 20589,
       "contentHash": "b71a039f767d3eda",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T15:00:07.540Z"
     },
     {
       "id": "nishi_amb_10",
@@ -2150,10 +2168,11 @@
         "distance": 6.5
       },
       "audioPath": "/audio/voices/nishi/nishi_amb_10.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 1.78,
+      "fileSizeBytes": 14445,
       "contentHash": "2863614618bc4271",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T15:01:56.483Z"
     },
     {
       "id": "maya_amb_02",
@@ -2211,10 +2230,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/narrator/narrator_pro_02.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 13.34,
+      "fileSizeBytes": 106989,
       "contentHash": "1c3bc416028900cc",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:54:23.385Z"
     },
     {
       "id": "narrator_ch1_01",
@@ -2241,10 +2261,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/narrator/narrator_ch1_01.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 16.97,
+      "fileSizeBytes": 135981,
       "contentHash": "c8b7fd6e76697410",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:54:44.106Z"
     },
     {
       "id": "narrator_ch2_01",
@@ -2271,10 +2292,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/narrator/narrator_ch2_01.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 16.56,
+      "fileSizeBytes": 132717,
       "contentHash": "49b7f079ca7c3b07",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:54:50.319Z"
     },
     {
       "id": "narrator_ch3_01",
@@ -2301,10 +2323,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/narrator/narrator_ch3_01.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 14.47,
+      "fileSizeBytes": 116013,
       "contentHash": "95e864b5cbe5a380",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:55:06.077Z"
     },
     {
       "id": "narrator_ch4_01",
@@ -2331,10 +2354,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/narrator/narrator_ch4_01.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 15.53,
+      "fileSizeBytes": 124461,
       "contentHash": "3f39272b88b5e464",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:55:10.296Z"
     },
     {
       "id": "narrator_ch5_01",
@@ -2361,10 +2385,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/narrator/narrator_ch5_01.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 18.41,
+      "fileSizeBytes": 147501,
       "contentHash": "4ed4b29d77117782",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:55:14.664Z"
     },
     {
       "id": "narrator_ch6_07",
@@ -2391,10 +2416,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/narrator/narrator_ch6_07.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 16.25,
+      "fileSizeBytes": 130221,
       "contentHash": "2fef3d199e8faa1b",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:55:19.314Z"
     },
     {
       "id": "arif_ch1_06",
@@ -2638,10 +2664,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/narrator/narrator_ch5_02.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 21.22,
+      "fileSizeBytes": 169965,
       "contentHash": "f7d1062242db65ba",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:52:53.286Z"
     },
     {
       "id": "boatman_pro_open_01",
@@ -3009,10 +3036,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/arif/arif_ch1_res_water.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 5.3,
+      "fileSizeBytes": 42669,
       "contentHash": "dcdbee537b64ecf1",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:55:42.164Z"
     },
     {
       "id": "arif_ch1_res_wash",
@@ -3039,10 +3067,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/arif/arif_ch1_res_wash.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 4.9,
+      "fileSizeBytes": 39405,
       "contentHash": "742f9bd5d6ee94d2",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:56:44.963Z"
     },
     {
       "id": "arif_ch1_res_chair",
@@ -3069,10 +3098,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/arif/arif_ch1_res_chair.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 7.82,
+      "fileSizeBytes": 62829,
       "contentHash": "c3902dd2dfb8bd77",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:57:22.196Z"
     },
     {
       "id": "arif_ch1_res_wake",
@@ -3099,10 +3129,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/arif/arif_ch1_res_wake.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 8.06,
+      "fileSizeBytes": 64749,
       "contentHash": "da1ad0e4ece74088",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:58:02.800Z"
     },
     {
       "id": "villager_pro_male_01",
@@ -3129,10 +3160,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/villager_male/villager_pro_male_01.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 8.4,
+      "fileSizeBytes": 67437,
       "contentHash": "86effb09ba7761ba",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:54:26.810Z"
     },
     {
       "id": "villager_pro_female_01",
@@ -3159,10 +3191,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/villager_female/villager_pro_female_01.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 7.25,
+      "fileSizeBytes": 58221,
       "contentHash": "6bfc0b7a92e441b8",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:54:30.037Z"
     },
     {
       "id": "villager_pro_elder_01",
@@ -3189,10 +3222,11 @@
         "distance": 1.5
       },
       "audioPath": "/audio/voices/villager_elder/villager_pro_elder_01.mp3",
-      "durationSec": 0,
-      "fileSizeBytes": 0,
+      "durationSec": 12.34,
+      "fileSizeBytes": 98925,
       "contentHash": "4c1e5dedf04870d5",
-      "status": "pending"
+      "status": "generated",
+      "updatedAt": "2026-12-24T14:54:33.490Z"
     }
   ]
 }
