@@ -1,23 +1,33 @@
 import crypto from 'node:crypto';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import express, { NextFunction, Request, Response } from 'express';
-import JSZip from 'jszip';
+import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import 'dotenv/config';
 import type { ChapterId } from './src/game/types.ts';
 import type { VoiceCharacterId } from './src/voice/voiceTypes.ts';
-import {
-  loadManifest,
-  MANIFEST_PATH,
-  PROJECT_ROOT,
-  PUBLIC_AUDIO_DIR,
-  resolveSafeVoiceFilePath,
-  runVoiceGenerationBatch,
-  scanAndSyncManifest,
-} from './scripts/voicePipeline.ts';
 
-const PORT = 3000;
+const PROJECT_ROOT = process.cwd();
+const DIST_DIR = path.resolve(PROJECT_ROOT, 'dist');
+const PUBLIC_DIR = path.resolve(PROJECT_ROOT, 'public');
+const PUBLIC_AUDIO_DIR = path.resolve(PUBLIC_DIR, 'audio');
+const DIST_AUDIO_DIR = path.resolve(DIST_DIR, 'audio');
 const ADMIN_HASH_FILE = path.resolve(PROJECT_ROOT, '.voice-studio-admin.json');
+
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+const PARSED_PORT = Number(process.env.PORT);
+const PORT = Number.isInteger(PARSED_PORT) && PARSED_PORT > 0 ? PARSED_PORT : 3000;
+
+type VoicePipelineModule = typeof import('./scripts/voicePipeline.ts');
+let voicePipelinePromise: Promise<VoicePipelineModule> | null = null;
+
+function loadVoicePipeline(): Promise<VoicePipelineModule> {
+  if (!voicePipelinePromise) {
+    voicePipelinePromise = import('./scripts/voicePipeline.ts');
+  }
+  return voicePipelinePromise;
+}
 
 interface ActiveBatchState {
   running: boolean;
@@ -54,6 +64,20 @@ const SESSION_TTL_MS = 4 * 60 * 60 * 1000;
 // Basic per-IP login throttle
 const authAttempts = new Map<string, { count: number; resetAt: number }>();
 
+function getEnvVoiceStudioSecret(): string | null {
+  const raw = process.env.VOICE_STUDIO_PASSCODE ?? process.env.VOICE_STUDIO_PASSWORD ?? '';
+  const trimmed = raw.trim();
+  return trimmed.length >= 4 ? trimmed : null;
+}
+
+function isVoiceStudioEnabled(): boolean {
+  // In production (e.g. Cloud Run), Voice Studio is disabled by default unless explicitly configured.
+  if (IS_PRODUCTION) {
+    return getEnvVoiceStudioSecret() !== null;
+  }
+  return true;
+}
+
 function hashPasscode(passcode: string, saltHex: string): string {
   return crypto.scryptSync(passcode, saltHex, 64).toString('hex');
 }
@@ -66,6 +90,7 @@ function safeHexEqual(aHex: string, bHex: string): boolean {
 }
 
 async function getStoredAdminHash(): Promise<{ salt: string; hash: string } | null> {
+  if (IS_PRODUCTION) return null;
   try {
     const raw = await fs.readFile(ADMIN_HASH_FILE, 'utf-8');
     const parsed = JSON.parse(raw) as { salt?: string; hash?: string };
@@ -77,7 +102,7 @@ async function getStoredAdminHash(): Promise<{ salt: string; hash: string } | nu
 }
 
 async function isPasscodeConfigured(): Promise<boolean> {
-  if (process.env.VOICE_STUDIO_PASSCODE && process.env.VOICE_STUDIO_PASSCODE.trim().length >= 4) {
+  if (getEnvVoiceStudioSecret() !== null) {
     return true;
   }
   const stored = await getStoredAdminHash();
@@ -85,8 +110,8 @@ async function isPasscodeConfigured(): Promise<boolean> {
 }
 
 async function verifyPasscode(passcode: string): Promise<boolean> {
-  const envPass = process.env.VOICE_STUDIO_PASSCODE?.trim();
-  if (envPass && envPass.length >= 4) {
+  const envPass = getEnvVoiceStudioSecret();
+  if (envPass) {
     const a = crypto.createHash('sha256').update(passcode).digest();
     const b = crypto.createHash('sha256').update(envPass).digest();
     return crypto.timingSafeEqual(a, b);
@@ -115,7 +140,21 @@ function checkRateLimit(req: Request): boolean {
   return entry.count <= 15;
 }
 
+function requireVoiceStudioEnabled(_req: Request, res: Response, next: NextFunction): void {
+  if (!isVoiceStudioEnabled()) {
+    res.status(503).json({
+      error: 'Voice Studio is disabled in this deployment.',
+    });
+    return;
+  }
+  next();
+}
+
 function requireDevAuth(req: Request, res: Response, next: NextFunction): void {
+  if (!isVoiceStudioEnabled()) {
+    res.status(503).json({ error: 'Voice Studio is disabled in this deployment.' });
+    return;
+  }
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) {
     res.status(401).json({ error: 'Developer authentication required.' });
@@ -142,31 +181,71 @@ const VALID_CHAPTERS = new Set<string>([
   'global',
 ]);
 
-const VALID_CHARACTERS = new Set<string>(['arif', 'maya', 'dadi', 'boatman', 'nishi', 'narrator']);
+const VALID_CHARACTERS = new Set<string>([
+  'arif',
+  'maya',
+  'dadi',
+  'boatman',
+  'nishi',
+  'narrator',
+  'villager_male',
+  'villager_female',
+  'villager_elder',
+]);
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '512kb' }));
 
-  // Serve generated Bengali voice assets & voice-manifest.json directly with clean headers
-  app.use(
-    '/audio',
-    express.static(PUBLIC_AUDIO_DIR, {
-      etag: true,
-      maxAge: '1h',
-    }),
-  );
+  // Lightweight unauthenticated health check for Cloud Run / container probes
+  app.get('/health', (_req, res) => {
+    res.status(200).json({ status: 'ok' });
+  });
 
-  // --- Developer-Only Voice Studio Auth & Status ---
+  // Serve pre-generated Bengali voice assets & voice-manifest.json
+  const audioStaticDirs = IS_PRODUCTION
+    ? [DIST_AUDIO_DIR, PUBLIC_AUDIO_DIR]
+    : [PUBLIC_AUDIO_DIR, DIST_AUDIO_DIR];
+
+  for (const dir of audioStaticDirs) {
+    if (fsSync.existsSync(dir)) {
+      app.use(
+        '/audio',
+        express.static(dir, {
+          etag: true,
+          maxAge: '1h',
+        }),
+      );
+    }
+  }
+
+  // --- Optional Developer-Only Voice Studio Auth & Status ---
   app.get('/api/dev/voices/auth-status', async (_req, res) => {
+    const enabled = isVoiceStudioEnabled();
+    if (!enabled) {
+      res.json({
+        enabled: false,
+        passcodeConfigured: false,
+        hasGeminiKey: false,
+      });
+      return;
+    }
     const configured = await isPasscodeConfigured();
     res.json({
+      enabled: true,
       passcodeConfigured: configured,
       hasGeminiKey: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 0),
     });
   });
 
-  app.post('/api/dev/voices/auth/claim', async (req, res) => {
+  app.post('/api/dev/voices/auth/claim', requireVoiceStudioEnabled, async (req, res) => {
+    if (IS_PRODUCTION) {
+      res.status(403).json({
+        error: 'One-time passcode claim is disabled in production. Set VOICE_STUDIO_PASSCODE in server environment variables.',
+      });
+      return;
+    }
     if (!checkRateLimit(req)) {
       res.status(429).json({ error: 'Too many authentication attempts. Try again shortly.' });
       return;
@@ -189,7 +268,7 @@ async function startServer() {
     res.json({ token });
   });
 
-  app.post('/api/dev/voices/auth/login', async (req, res) => {
+  app.post('/api/dev/voices/auth/login', requireVoiceStudioEnabled, async (req, res) => {
     if (!checkRateLimit(req)) {
       res.status(429).json({ error: 'Too many authentication attempts. Try again shortly.' });
       return;
@@ -203,21 +282,28 @@ async function startServer() {
     res.json({ token });
   });
 
-  // --- Protected Developer Voice Studio Endpoints ---
+  // --- Protected Developer Voice Studio Endpoints (lazy-loaded on demand) ---
   app.get('/api/dev/voices/status', requireDevAuth, async (_req, res) => {
-    let manifest = await loadManifest();
-    if (!manifest) {
-      manifest = await scanAndSyncManifest();
+    try {
+      const { loadManifest, scanAndSyncManifest } = await loadVoicePipeline();
+      let manifest = await loadManifest();
+      if (!manifest) {
+        manifest = await scanAndSyncManifest();
+      }
+      res.json({
+        hasGeminiKey: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 0),
+        batch: batchState,
+        manifest,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to load Voice Studio status.';
+      res.status(500).json({ error: msg });
     }
-    res.json({
-      hasGeminiKey: Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 0),
-      batch: batchState,
-      manifest,
-    });
   });
 
   app.post('/api/dev/voices/scan', requireDevAuth, async (_req, res) => {
     try {
+      const { scanAndSyncManifest } = await loadVoicePipeline();
       const manifest = await scanAndSyncManifest();
       res.json({ ok: true, manifest });
     } catch (err) {
@@ -242,68 +328,84 @@ async function startServer() {
       return;
     }
 
-    const chapter = typeof body.chapter === 'string' && VALID_CHAPTERS.has(body.chapter) ? (body.chapter as ChapterId | 'global') : undefined;
-    const character = typeof body.character === 'string' && VALID_CHARACTERS.has(body.character) ? (body.character as VoiceCharacterId) : undefined;
+    const chapter =
+      typeof body.chapter === 'string' && VALID_CHAPTERS.has(body.chapter)
+        ? (body.chapter as ChapterId | 'global')
+        : undefined;
+    const character =
+      typeof body.character === 'string' && VALID_CHARACTERS.has(body.character)
+        ? (body.character as VoiceCharacterId)
+        : undefined;
     const force = body.force === true;
-    const limit = typeof body.limit === 'number' && Number.isFinite(body.limit) ? Math.max(1, Math.min(80, Math.floor(body.limit))) : undefined;
+    const limit =
+      typeof body.limit === 'number' && Number.isFinite(body.limit)
+        ? Math.max(1, Math.min(80, Math.floor(body.limit)))
+        : undefined;
 
-    // Validate requested IDs strictly against discovered manifest allowlist
-    const manifest = await scanAndSyncManifest();
-    const validIds = new Set(manifest.entries.map((e) => e.id));
-    let ids: string[] | undefined;
-    if (Array.isArray(body.ids) && body.ids.length > 0) {
-      ids = body.ids.filter((id): id is string => typeof id === 'string' && validIds.has(id));
-      if (ids.length === 0) {
-        res.status(400).json({ error: 'No valid manifest dialogue IDs were provided.' });
-        return;
-      }
-    }
+    try {
+      const { scanAndSyncManifest, runVoiceGenerationBatch } = await loadVoicePipeline();
 
-    batchState.running = true;
-    batchState.cancelRequested = false;
-    batchState.startedAt = new Date().toISOString();
-    batchState.finishedAt = null;
-    batchState.totalInBatch = 0;
-    batchState.completedInBatch = 0;
-    batchState.generatedNow = 0;
-    batchState.failedNow = 0;
-    batchState.requestsMade = 0;
-    batchState.currentId = null;
-    batchState.lastError = null;
-
-    // Run generation asynchronously so status polling reflects live progress
-    void runVoiceGenerationBatch({
-      chapter,
-      character,
-      ids,
-      force,
-      limit,
-      concurrency: 2,
-      shouldCancel: () => batchState.cancelRequested,
-      onProgress: (p) => {
-        batchState.totalInBatch = p.totalInBatch;
-        batchState.completedInBatch = p.completedInBatch;
-        batchState.currentId = p.currentId;
-        if (p.status === 'generated') batchState.generatedNow++;
-        if (p.status === 'failed') {
-          batchState.failedNow++;
-          batchState.lastError = p.error ?? 'Generation failed';
+      // Validate requested IDs strictly against discovered manifest allowlist
+      const manifest = await scanAndSyncManifest();
+      const validIds = new Set(manifest.entries.map((e) => e.id));
+      let ids: string[] | undefined;
+      if (Array.isArray(body.ids) && body.ids.length > 0) {
+        ids = body.ids.filter((id): id is string => typeof id === 'string' && validIds.has(id));
+        if (ids.length === 0) {
+          res.status(400).json({ error: 'No valid manifest dialogue IDs were provided.' });
+          return;
         }
-      },
-    })
-      .then((result) => {
-        batchState.requestsMade = result.requestsMade;
-        batchState.totalInBatch = result.totalTargeted;
-      })
-      .catch((err) => {
-        batchState.lastError = err instanceof Error ? err.message : String(err);
-      })
-      .finally(() => {
-        batchState.running = false;
-        batchState.finishedAt = new Date().toISOString();
-      });
+      }
 
-    res.json({ started: true, batch: batchState });
+      batchState.running = true;
+      batchState.cancelRequested = false;
+      batchState.startedAt = new Date().toISOString();
+      batchState.finishedAt = null;
+      batchState.totalInBatch = 0;
+      batchState.completedInBatch = 0;
+      batchState.generatedNow = 0;
+      batchState.failedNow = 0;
+      batchState.requestsMade = 0;
+      batchState.currentId = null;
+      batchState.lastError = null;
+
+      // Run generation asynchronously so status polling reflects live progress
+      void runVoiceGenerationBatch({
+        chapter,
+        character,
+        ids,
+        force,
+        limit,
+        concurrency: 2,
+        shouldCancel: () => batchState.cancelRequested,
+        onProgress: (p) => {
+          batchState.totalInBatch = p.totalInBatch;
+          batchState.completedInBatch = p.completedInBatch;
+          batchState.currentId = p.currentId;
+          if (p.status === 'generated') batchState.generatedNow++;
+          if (p.status === 'failed') {
+            batchState.failedNow++;
+            batchState.lastError = p.error ?? 'Generation failed';
+          }
+        },
+      })
+        .then((result) => {
+          batchState.requestsMade = result.requestsMade;
+          batchState.totalInBatch = result.totalTargeted;
+        })
+        .catch((err) => {
+          batchState.lastError = err instanceof Error ? err.message : String(err);
+        })
+        .finally(() => {
+          batchState.running = false;
+          batchState.finishedAt = new Date().toISOString();
+        });
+
+      res.json({ started: true, batch: batchState });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to initialize voice generation pipeline.';
+      res.status(500).json({ error: msg });
+    }
   });
 
   app.post('/api/dev/voices/stop', requireDevAuth, (_req, res) => {
@@ -315,6 +417,9 @@ async function startServer() {
 
   app.get('/api/dev/voices/export-zip', requireDevAuth, async (_req, res) => {
     try {
+      const [{ loadManifest, scanAndSyncManifest, MANIFEST_PATH, resolveSafeVoiceFilePath }, { default: JSZip }] =
+        await Promise.all([loadVoicePipeline(), import('jszip')]);
+
       const manifest = (await loadManifest()) ?? (await scanAndSyncManifest());
       const zip = new JSZip();
       const manifestRaw = await fs.readFile(MANIFEST_PATH, 'utf-8');
@@ -343,7 +448,7 @@ async function startServer() {
   });
 
   // --- Vite Dev Middleware / Production Static Serving ---
-  if (process.env.NODE_ENV !== 'production') {
+  if (!IS_PRODUCTION) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -351,16 +456,54 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(PROJECT_ROOT, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    app.use(
+      express.static(DIST_DIR, {
+        etag: true,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=3600');
+          }
+        },
+      }),
+    );
+
+    const indexHtmlPath = path.join(DIST_DIR, 'index.html');
+    app.get('*', (req, res) => {
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'API route not found.' });
+        return;
+      }
+      if (
+        req.path.startsWith('/audio/') ||
+        req.path.startsWith('/assets/') ||
+        req.path.startsWith('/src/assets/')
+      ) {
+        res.status(404).send('Asset not found');
+        return;
+      }
+      if (!fsSync.existsSync(indexHtmlPath)) {
+        res.status(500).send('Production build not found. Run npm run build first.');
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(indexHtmlPath);
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[NISHI Server] Listening on http://0.0.0.0:${PORT}`);
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(
+      `[NISHI Server] Listening on http://0.0.0.0:${PORT} (env=${process.env.NODE_ENV || 'development'}, voiceStudio=${isVoiceStudioEnabled() ? 'enabled' : 'disabled'})`,
+    );
   });
+
+  const shutdown = (signal: string) => {
+    console.log(`[NISHI Server] Received ${signal}, shutting down gracefully...`);
+    server.close(() => process.exit(0));
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 startServer().catch((err) => {

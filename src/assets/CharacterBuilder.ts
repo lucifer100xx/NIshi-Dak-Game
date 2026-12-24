@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { AssetManager } from './AssetManager';
+import { AssetManager, MorphTargetBinding } from './AssetManager';
 import { createHurricaneLantern, LanternRig } from './ProceduralModels';
 import { ProceduralTextureSet } from './ProceduralTextures';
 
-import type { ArifOutfitId } from '../game/types';
+import type { ArifOutfitId, CharacterEmotionState, FearTier, NishiForm } from '../game/types';
 
 export interface UmbrellaRig {
   group: THREE.Group;
@@ -40,16 +40,31 @@ export interface ArifRig {
   rightShin: THREE.Group;
   leftHandSocket: THREE.Group;
   setLeftHandGrip: (gripAmount: number) => void;
+  setEmotionExpression: (emotion: CharacterEmotionState, fearTier: FearTier) => void;
+  updateMouthOpen: (amplitude: number) => void;
   lanternRig: LanternRig;
   umbrellaRig: UmbrellaRig;
   backpackGroup: THREE.Group;
   wardrobe: ArifWardrobeController;
   setBackpackWorn: (worn: boolean) => void;
   shadowPlane: THREE.Mesh;
-  // Optional GLB skeletal animation bindings when an external rigged arif.glb is imported
+  // Optional GLB skeletal & morph bindings when external rigged arif GLB is imported
   mixer?: THREE.AnimationMixer | null;
   actions?: Record<string, THREE.AnimationAction>;
+  mouthMorphs?: MorphTargetBinding[];
   activeAction?: string;
+}
+
+export interface NishiFormSubRig {
+  group: THREE.Group;
+  torso: THREE.Group;
+  head: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  leftLeg: THREE.Group;
+  rightLeg: THREE.Group;
+  eyes: THREE.Mesh[];
+  hairStrands: THREE.Mesh[];
 }
 
 export interface NishiRig {
@@ -61,8 +76,13 @@ export interface NishiRig {
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
   smokeGroup: THREE.Group;
+  transitionVeil: THREE.Group;
   eyes: THREE.Mesh[];
   hairStrands: THREE.Mesh[];
+  activeForm: NishiForm;
+  forms: Record<NishiForm, NishiFormSubRig>;
+  setForm: (form: NishiForm) => void;
+  setTransitionVeil: (intensity: number, timeSec: number) => void;
   mixer?: THREE.AnimationMixer | null;
 }
 
@@ -112,6 +132,8 @@ function buildSculptedHead(
   options: {
     jawWidth?: number;
     hasBeard?: boolean;
+    hasStubble?: boolean;
+    isElderly?: boolean;
     beardMat?: THREE.MeshStandardMaterial;
     eyeColor?: number;
   } = {},
@@ -169,31 +191,41 @@ function buildSculptedHead(
   nose.rotation.x = 0.18;
   head.add(nose);
 
-  // Subtle brow ridge, sculpted eyes (sclera + dark iris), and articulated eyelids for blinking
-  const scleraMat = new THREE.MeshStandardMaterial({ color: 0xd6d2ca, roughness: 0.25 });
-  const irisMat = new THREE.MeshStandardMaterial({ color: options.eyeColor ?? 0x161210, roughness: 0.15 });
+  // Subtle brow ridge, sculpted eyes (sclera + dark iris + subtle catchlight), and articulated eyelids for blinking
+  const scleraMat = new THREE.MeshStandardMaterial({ color: 0xd6d2ca, roughness: 0.3 });
+  const irisMat = new THREE.MeshStandardMaterial({ color: options.eyeColor ?? 0x161210, roughness: 0.14 });
+  const catchlightMat = new THREE.MeshBasicMaterial({ color: 0xe6e0d4 });
   const eyelids: THREE.Mesh[] = [];
+  const brows: THREE.Mesh[] = [];
   for (const side of [-1, 1]) {
-    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), scleraMat);
-    sclera.scale.set(1.15, 0.72, 0.65);
+    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.0135, 8, 6), scleraMat);
+    sclera.scale.set(1.15, 0.7, 0.65);
     sclera.position.set(side * 0.04, 0.205, 0.103);
     head.add(sclera);
 
-    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.008, 7, 6), irisMat);
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.0076, 7, 6), irisMat);
     iris.position.set(side * 0.04, 0.205, 0.111);
     head.add(iris);
+
+    const catchlight = new THREE.Mesh(new THREE.SphereGeometry(0.002, 5, 4), catchlightMat);
+    catchlight.position.set(side * 0.04 + 0.0025, 0.207, 0.1175);
+    head.add(catchlight);
 
     const eyelid = new THREE.Mesh(new THREE.SphereGeometry(0.0155, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), skinMat);
     eyelid.scale.set(1.18, 0.78, 0.72);
     eyelid.position.set(side * 0.04, 0.206, 0.104);
-    eyelid.rotation.x = -0.78; // Open by default; rotates toward +0.18 when blinking
+    eyelid.rotation.x = -0.78;
     head.add(eyelid);
     eyelids.push(eyelid);
 
-    const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.0055, 0.026, 4, 6), hairMat);
+    const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.0052, 0.026, 4, 6), hairMat);
     brow.rotation.z = Math.PI / 2 + side * -0.09;
     brow.position.set(side * 0.041, 0.226, 0.11);
+    brow.userData.baseRotZ = Math.PI / 2 + side * -0.09;
+    brow.userData.baseY = 0.226;
+    brow.userData.side = side;
     head.add(brow);
+    brows.push(brow);
 
     // Sculpted ear
     const ear = new THREE.Mesh(new THREE.SphereGeometry(0.024, 7, 6), skinMat);
@@ -202,25 +234,46 @@ function buildSculptedHead(
     head.add(ear);
   }
 
+  // Subtle elderly age creases (nasolabial / forehead lines) for older characters
+  if (options.isElderly) {
+    const creaseMat = new THREE.MeshStandardMaterial({
+      color: 0x5c3e2b,
+      roughness: 0.9,
+      transparent: true,
+      opacity: 0.45,
+    });
+    for (const side of [-1, 1]) {
+      const nasolabial = new THREE.Mesh(new THREE.CapsuleGeometry(0.0022, 0.032, 3, 4), creaseMat);
+      nasolabial.position.set(side * 0.032, 0.15, 0.106);
+      nasolabial.rotation.z = side * 0.32;
+      head.add(nasolabial);
+    }
+    const browLine = new THREE.Mesh(new THREE.CapsuleGeometry(0.0018, 0.048, 3, 4), creaseMat);
+    browLine.rotation.z = Math.PI / 2;
+    browLine.position.set(0, 0.244, 0.112);
+    head.add(browLine);
+  }
+
   // Subtle mouth shadow crease (scales vertically with real-time spoken voice amplitude — stays closed during inner thoughts)
-  const lipMat = new THREE.MeshStandardMaterial({ color: 0x5c362a, roughness: 0.75 });
+  const lipMat = new THREE.MeshStandardMaterial({ color: 0x5c362a, roughness: 0.8 });
   const mouth = new THREE.Mesh(new THREE.CapsuleGeometry(0.0045, 0.032, 4, 6), lipMat);
   mouth.rotation.z = Math.PI / 2;
   mouth.position.set(0, 0.132, 0.104);
   head.add(mouth);
 
   head.userData.eyelids = eyelids;
+  head.userData.brows = brows;
   head.userData.mouth = mouth;
 
   if (options.hasBeard) {
     const bMat = options.beardMat ?? hairMat;
     const beardGeo = createContouredLathe(
       [
-        [0.002, 0.058],
-        [0.056, 0.078],
-        [0.088, 0.118],
-        [0.094, 0.15],
-        [0.068, 0.16],
+        [0.002, 0.056],
+        [0.058, 0.078],
+        [0.09, 0.118],
+        [0.096, 0.152],
+        [0.07, 0.162],
       ],
       12,
       0.95,
@@ -234,6 +287,37 @@ function buildSculptedHead(
     moustache.rotation.z = Math.PI / 2;
     moustache.position.set(0, 0.144, 0.108);
     head.add(moustache);
+  } else if (options.hasStubble) {
+    // Light trimmed stubble & neat moustache (Arif & Male Villager reference match)
+    const stubbleMat = new THREE.MeshStandardMaterial({
+      color: 0x241d19,
+      roughness: 0.92,
+      transparent: true,
+      opacity: 0.42,
+    });
+    const jawShadowGeo = createContouredLathe(
+      [
+        [0.002, 0.073],
+        [0.05 * jawW, 0.087],
+        [0.085 * jawW, 0.123],
+        [0.095, 0.15],
+        [0.066, 0.156],
+      ],
+      14,
+      0.93,
+      1.05,
+    );
+    const jawStubble = new THREE.Mesh(jawShadowGeo, stubbleMat);
+    jawStubble.position.set(0, 0.0, 0.011);
+    head.add(jawStubble);
+
+    const trimmedMoustache = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.0052, 0.036, 4, 5),
+      new THREE.MeshStandardMaterial({ color: 0x1d1714, roughness: 0.88, transparent: true, opacity: 0.72 }),
+    );
+    trimmedMoustache.rotation.z = Math.PI / 2;
+    trimmedMoustache.position.set(0, 0.143, 0.108);
+    head.add(trimmedMoustache);
   }
 
   return head;
@@ -263,33 +347,39 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
   shadowPlane.userData.keepWithGLB = true;
   root.add(shadowPlane);
 
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xb0805c, roughness: 0.58, metalness: 0.02 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x111317, roughness: 0.62, metalness: 0.06 });
-  const shirtMat = new THREE.MeshStandardMaterial({
-    color: 0x33432c, // Dark olive-green rain-damp shirt
-    normalMap: textures.clothNormal,
-    normalScale: new THREE.Vector2(0.45, 0.45),
-    roughness: 0.58,
-    metalness: 0.04,
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: 0xa67754, // Warm South Asian skin matching Arif reference
+    normalMap: textures.skinDetailNormal,
+    normalScale: new THREE.Vector2(0.28, 0.28),
+    roughness: 0.66,
+    metalness: 0.02,
   });
-  const shirtTrimMat = new THREE.MeshStandardMaterial({ color: 0x24301f, roughness: 0.68 });
-  const trouserMat = new THREE.MeshStandardMaterial({
-    color: 0x32261d, // Dark brown trousers
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x111317, roughness: 0.72, metalness: 0.04 });
+  const shirtMat = new THREE.MeshStandardMaterial({
+    color: 0x8b7a62, // Weathered khaki-tan cotton collared shirt matching Arif reference
     normalMap: textures.clothNormal,
-    normalScale: new THREE.Vector2(0.5, 0.5),
-    roughness: 0.72,
+    normalScale: new THREE.Vector2(0.48, 0.48),
+    roughness: 0.76,
     metalness: 0.03,
   });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x1a1512, roughness: 0.48, metalness: 0.08 });
-  const soleMat = new THREE.MeshStandardMaterial({ color: 0x2b241d, roughness: 0.9 });
-  const bagMat = new THREE.MeshStandardMaterial({
-    color: 0x4b3422,
+  const shirtTrimMat = new THREE.MeshStandardMaterial({ color: 0x6f5f4b, roughness: 0.8 });
+  const trouserMat = new THREE.MeshStandardMaterial({
+    color: 0x44352b, // Dark espresso-brown textured trousers matching Arif reference
     normalMap: textures.clothNormal,
-    normalScale: new THREE.Vector2(0.65, 0.65),
-    roughness: 0.74,
+    normalScale: new THREE.Vector2(0.54, 0.54),
+    roughness: 0.8,
+    metalness: 0.02,
   });
-  const strapMat = new THREE.MeshStandardMaterial({ color: 0x221810, roughness: 0.82 });
-  const buckleMat = new THREE.MeshStandardMaterial({ color: 0x8c7344, roughness: 0.35, metalness: 0.8 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x4b392c, roughness: 0.62, metalness: 0.06 });
+  const soleMat = new THREE.MeshStandardMaterial({ color: 0x241d17, roughness: 0.92 });
+  const bagMat = new THREE.MeshStandardMaterial({
+    color: 0x4c3728,
+    normalMap: textures.clothNormal,
+    normalScale: new THREE.Vector2(0.68, 0.68),
+    roughness: 0.78,
+  });
+  const strapMat = new THREE.MeshStandardMaterial({ color: 0x2d2017, roughness: 0.8 });
+  const buckleMat = new THREE.MeshStandardMaterial({ color: 0x947b4c, roughness: 0.36, metalness: 0.78 });
 
   const bodyPivot = new THREE.Group();
   root.add(bodyPivot);
@@ -425,8 +515,8 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
     backpackRoot.add(strap);
   }
 
-  // Sculpted Head + Layered Tousled Hair Volume
-  const head = buildSculptedHead(skinMat, hairMat);
+  // Sculpted Head with Light Trimmed Stubble & Layered Textured Hair Volume (matching Arif reference)
+  const head = buildSculptedHead(skinMat, hairMat, { hasStubble: true });
   head.position.set(0, 0.56, 0.005);
   torso.add(head);
 
@@ -440,11 +530,11 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
   head.add(hairCrown);
 
   // Layered curved hair locks across forehead & nape (no box fringe!)
-  const lockGeo = createHairLockGeometry(0.11, 0.046, 0.025);
-  for (let l = 0; l < 7; l++) {
+  const lockGeo = createHairLockGeometry(0.108, 0.044, 0.024);
+  for (let l = 0; l < 8; l++) {
     const lock = new THREE.Mesh(lockGeo, hairMat);
-    const a = -0.75 + (l / 6) * 1.5;
-    lock.position.set(Math.sin(a) * 0.082, 0.295, Math.cos(a) * 0.095);
+    const a = -0.82 + (l / 7) * 1.64;
+    lock.position.set(Math.sin(a) * 0.082, 0.294, Math.cos(a) * 0.095);
     lock.rotation.set(-0.22, a, (l % 2 === 0 ? -0.14 : 0.1));
     head.add(lock);
   }
@@ -516,10 +606,12 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
     forearm.add(thumb);
 
     const fingerMeshes: THREE.Mesh[] = [];
-    for (let f = -1; f <= 1; f++) {
-      const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.0075, 0.04, 4, 5), skinMat);
-      finger.position.set(f * 0.016, -0.326, 0.016);
-      finger.rotation.x = 0.25;
+    for (let f = 0; f < 4; f++) {
+      const offset = (f - 1.5) * 0.0135;
+      const len = f === 1 || f === 2 ? 0.043 : 0.036;
+      const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.0068, len, 4, 5), skinMat);
+      finger.position.set(offset, -0.326, 0.016);
+      finger.rotation.x = 0.24;
       forearm.add(finger);
       fingerMeshes.push(finger);
     }
@@ -544,9 +636,9 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
   umbrellaRig.group.userData.keepWithGLB = true;
   leftArmParts.handSocket.add(umbrellaRig.group);
 
-  // Hurricane lantern attached cleanly to Arif's articulated right hand
+  // Hurricane lantern attached cleanly to Arif's articulated right palm grip (no floating bail gap)
   const lanternRig = createHurricaneLantern(true, textures);
-  lanternRig.group.position.set(0.01, -0.66, 0.04);
+  lanternRig.group.position.set(0.008, -0.605, 0.036);
   lanternRig.group.scale.setScalar(0.92);
   lanternRig.group.userData.keepWithGLB = true;
   rightArmParts.forearm.add(lanternRig.group);
@@ -645,32 +737,32 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
     }
   > = {
     arrival: {
-      shirt: 0x415666, // muted slate-blue Dhaka travel button-down shirt
-      trim: 0x2d3d4a,
-      trouser: 0x352c24,
-      shoe: 0x1b1512,
-      shirtRough: 0.66,
-      trouserRough: 0.74,
+      shirt: 0x8b7a62, // Weathered khaki/tan-olive collared shirt matching Arif reference
+      trim: 0x6f5f4b,
+      trouser: 0x44352b, // Dark espresso-brown textured trousers
+      shoe: 0x4b392c, // Rugged dark brown leather boots
+      shirtRough: 0.76,
+      trouserRough: 0.8,
       showCollar: true,
       showBelt: true,
       barefoot: false,
     },
     indoor: {
-      shirt: 0x7c7465, // comfortable soft home cotton T-shirt / casual shirt
-      trim: 0x625a4e,
-      trouser: 0x363b42,
-      shoe: 0x2a241f,
-      shirtRough: 0.82,
-      trouserRough: 0.84,
+      shirt: 0x7a7467, // Relaxed home cotton casual shirt
+      trim: 0x60594d,
+      trouser: 0x353b42,
+      shoe: 0x362b22,
+      shirtRough: 0.84,
+      trouserRough: 0.86,
       showCollar: false,
       showBelt: false,
       barefoot: true,
     },
     sleeping: {
-      shirt: 0x9aa4ae, // simple soft cotton nightwear kurta/tee
+      shirt: 0x9aa4ae, // Soft cotton nightwear kurta/tee
       trim: 0x7f8a94,
-      trouser: 0x2b3644, // comfortable dark cotton pyjama/lounge trouser
-      shoe: 0xb0805c,
+      trouser: 0x2b3644,
+      shoe: 0xa67754,
       shirtRough: 0.88,
       trouserRough: 0.88,
       showCollar: false,
@@ -678,23 +770,23 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
       barefoot: true,
     },
     morning: {
-      shirt: 0x95a18c, // fresh light sage casual morning shirt
-      trim: 0x76836e,
-      trouser: 0x3a322a,
-      shoe: 0x241d18,
-      shirtRough: 0.72,
-      trouserRough: 0.76,
+      shirt: 0x8d9782, // Fresh light sage-khaki morning cotton shirt
+      trim: 0x6f7965,
+      trouser: 0x42352c,
+      shoe: 0x463529,
+      shirtRough: 0.76,
+      trouserRough: 0.78,
       showCollar: true,
       showBelt: true,
       barefoot: false,
     },
     exploration: {
-      shirt: 0x33432c, // practical dark olive-green rural exploration shirt
-      trim: 0x24301f,
-      trouser: 0x32261d,
-      shoe: 0x1a1512,
-      shirtRough: 0.62,
-      trouserRough: 0.72,
+      shirt: 0x5c5b48, // Practical rain-darkened olive-khaki exploration shirt
+      trim: 0x454435,
+      trouser: 0x3b2e25,
+      shoe: 0x3f2f24,
+      shirtRough: 0.68,
+      trouserRough: 0.76,
       showCollar: true,
       showBelt: true,
       barefoot: false,
@@ -774,6 +866,45 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
       leftArmParts.thumb.rotation.x = -0.6 - g * 0.42;
       leftArmParts.thumb.rotation.z = g * 0.35;
     },
+    setEmotionExpression(emotion: CharacterEmotionState, fearTier: FearTier) {
+      const brows = (head.userData.brows as THREE.Mesh[] | undefined) || [];
+      const fearWeight = fearTier === 'extreme' ? 1 : fearTier === 'high' ? 0.68 : fearTier === 'moderate' ? 0.32 : 0;
+      const browTilt =
+        emotion === 'fear' || fearWeight > 0.5
+          ? 0.22 * Math.max(0.6, fearWeight)
+          : emotion === 'sadness'
+            ? 0.18
+            : emotion === 'confusion'
+              ? 0.12
+              : 0;
+      const browLift =
+        emotion === 'fear' || fearTier === 'extreme'
+          ? 0.0065
+          : emotion === 'exhaustion'
+            ? -0.003
+            : 0;
+      for (const brow of brows) {
+        const side = (brow.userData.side as number) ?? 1;
+        const baseZ = (brow.userData.baseRotZ as number) ?? Math.PI / 2;
+        const baseY = (brow.userData.baseY as number) ?? 0.226;
+        brow.rotation.z = baseZ + side * browTilt;
+        brow.position.y = baseY + browLift;
+      }
+    },
+    updateMouthOpen(amplitude: number) {
+      const amp = THREE.MathUtils.clamp(amplitude, 0, 1);
+      const mouth = head.userData.mouth as THREE.Mesh | undefined;
+      if (mouth) {
+        mouth.scale.set(1 + amp * 1.45, 1 + amp * 0.18, 1);
+      }
+      if (rig.mouthMorphs && rig.mouthMorphs.length > 0) {
+        for (const binding of rig.mouthMorphs) {
+          if (binding.mesh.morphTargetInfluences) {
+            binding.mesh.morphTargetInfluences[binding.index] = amp * 0.85;
+          }
+        }
+      }
+    },
     lanternRig,
     umbrellaRig,
     backpackGroup: backpackRoot,
@@ -784,14 +915,18 @@ export function createArifCharacter(textures: ProceduralTextureSet): ArifRig {
     shadowPlane,
     mixer: null,
     actions: {},
+    mouthMorphs: [],
   };
 
-  // Automatic GLB swap hook when an externally rigged arif.glb is imported
-  AssetManager.getInstance().attachImportedReplacement('char_arif', bodyPivot, {
-    targetHeight: 1.76,
+  // Automatic GLB swap hook when an externally rigged arif GLB is imported (V5.4 or legacy manifest)
+  const assetMgr = AssetManager.getInstance();
+  const arifAssetId = assetMgr.hasImportedAsset('arif_travel') ? 'arif_travel' : 'char_arif';
+  assetMgr.attachImportedReplacement(arifAssetId, bodyPivot, {
+    targetHeight: 1.75,
     onLoaded: (loaded) => {
       rig.mixer = loaded.mixer;
       rig.actions = loaded.actions;
+      rig.mouthMorphs = loaded.mouthMorphs;
     },
   });
 
@@ -827,9 +962,9 @@ function createArticulatedUmbrella(textures: ProceduralTextureSet): UmbrellaRig 
   const handle = new THREE.Mesh(new THREE.TubeGeometry(handleCurve, 12, 0.0135, 7, false), handleMat);
   group.add(handle);
 
-  // Main slender metal shaft extending 0.98m upward from palm so canopy clears Arif's hair by ~35cm
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.009, 0.96, 8), metalMat);
-  shaft.position.y = 0.52;
+  // Main slender metal shaft extending 1.18m upward from palm so canopy rim clears Arif's hair by ~28cm
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.009, 1.16, 8), metalMat);
+  shaft.position.y = 0.62;
   shaft.castShadow = true;
   group.add(shaft);
 
@@ -838,19 +973,19 @@ function createArticulatedUmbrella(textures: ProceduralTextureSet): UmbrellaRig 
     new THREE.CylinderGeometry(0.017, 0.017, 0.044, 8),
     new THREE.MeshStandardMaterial({ color: 0xa28852, roughness: 0.34, metalness: 0.84 }),
   );
-  runner.position.y = 0.62;
+  runner.position.y = 0.82;
   group.add(runner);
 
-  // Collapsible canopy dome + 8 underside structural ribs (exact sphere geometry math prevents any clipping!)
+  // Collapsible canopy dome + 8 underside structural ribs (shallow realistic umbrella profile clears head cleanly!)
   const canopyPivot = new THREE.Group();
-  canopyPivot.position.y = 0.98;
+  canopyPivot.position.y = 1.18;
   group.add(canopyPivot);
 
-  const domeRadius = 0.66;
-  const phiLength = Math.PI * 0.33; // ~59.4° => rim radius ~0.568m, dome drop ~0.325m
+  const domeRadius = 0.78;
+  const phiLength = Math.PI * 0.25; // 45° => wide 0.55m rim radius with shallow 0.22m dome drop (never covers head!)
   const canopyGeo = new THREE.SphereGeometry(domeRadius, 18, 9, 0, Math.PI * 2, 0, phiLength);
   const canopyMesh = new THREE.Mesh(canopyGeo, canopyMat);
-  // Shift down by exact domeRadius so the apex sits right at canopyPivot (y = 0) and rim sits at y = -0.325
+  // Shift down by exact domeRadius so the apex sits right at canopyPivot (y = 0) and rim sits at y = -0.228
   canopyMesh.position.y = -domeRadius;
   canopyMesh.castShadow = true;
   canopyMesh.receiveShadow = true;
@@ -935,11 +1070,12 @@ function createArticulatedUmbrella(textures: ProceduralTextureSet): UmbrellaRig 
     setOpenAmount(t: number, rainIntensity: number, dt: number) {
       const clamped = THREE.MathUtils.clamp(t, 0, 1);
       rig.openProgress = clamped;
-      group.visible = clamped > 0.015;
-      const radial = 0.12 + clamped * 0.88;
-      const vertical = 1.42 - clamped * 0.42;
+      // Hide cleanly when stowed so no closed cone hovers near Arif's shoulder/head
+      group.visible = clamped > 0.2;
+      const radial = 0.52 + clamped * 0.48;
+      const vertical = 1.02 - clamped * 0.02;
       canopyPivot.scale.set(radial, vertical, radial);
-      runner.position.y = 0.38 + clamped * 0.4;
+      runner.position.y = 0.58 + clamped * 0.36;
       canopyMat.roughness = 0.44 - Math.min(1, rainIntensity) * 0.2;
 
       const showDrips = clamped > 0.78 && rainIntensity > 0.08;
@@ -1100,16 +1236,23 @@ export function createBoatmanCharacter(textures: ProceduralTextureSet): THREE.Gr
   shadow.userData.keepWithGLB = true;
   group.add(shadow);
 
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0x916443, roughness: 0.72, metalness: 0.02 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x5c6066, roughness: 0.85 });
-  const shirtMat = new THREE.MeshStandardMaterial({
-    color: 0x7a7160,
-    normalMap: textures.clothNormal,
-    normalScale: new THREE.Vector2(0.5, 0.5),
-    roughness: 0.86,
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: 0x8c5d3c, // Sun-darkened weathered skin matching Boatman reference
+    normalMap: textures.skinDetailNormal,
+    normalScale: new THREE.Vector2(0.35, 0.35),
+    roughness: 0.76,
+    metalness: 0.02,
   });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x9fa3a8, roughness: 0.86 });
+  const shirtMat = new THREE.MeshStandardMaterial({
+    color: 0xa28d71, // Sweat-weathered sand-beige short-sleeve cotton shirt
+    normalMap: textures.clothNormal,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughness: 0.88,
+  });
+  const shirtTrimMat = new THREE.MeshStandardMaterial({ color: 0x867258, roughness: 0.9 });
   const lungiMat = new THREE.MeshStandardMaterial({
-    map: textures.lungiCloth,
+    map: textures.boatmanLungiTex,
     normalMap: textures.clothNormal,
     normalScale: new THREE.Vector2(0.6, 0.6),
     roughness: 0.88,
@@ -1121,8 +1264,9 @@ export function createBoatmanCharacter(textures: ProceduralTextureSet): THREE.Gr
     roughness: 0.88,
     side: THREE.DoubleSide,
   });
+  const sandalMat = new THREE.MeshStandardMaterial({ color: 0x3f2d21, roughness: 0.86 });
 
-  // Bare ankles & weathered feet
+  // Weathered ankles, feet & dark brown flip-flop sandals (matching reference)
   for (const sx of [-0.09, 0.09]) {
     const ankle = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.038, 0.14, 8), skinMat);
     ankle.position.set(sx, 0.08, 0);
@@ -1130,8 +1274,16 @@ export function createBoatmanCharacter(textures: ProceduralTextureSet): THREE.Gr
 
     const foot = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6), skinMat);
     foot.scale.set(0.85, 0.45, 1.75);
-    foot.position.set(sx, 0.024, 0.042);
+    foot.position.set(sx, 0.032, 0.042);
     group.add(foot);
+
+    const sandalSole = new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.018, 0.21), sandalMat);
+    sandalSole.position.set(sx, 0.012, 0.044);
+    group.add(sandalSole);
+
+    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.007, 5, 8, Math.PI), sandalMat);
+    strap.position.set(sx, 0.026, 0.068);
+    group.add(strap);
   }
 
   // Draped pleated traditional Bangladeshi Lungi (LatheGeometry with natural waist fold & hem)
@@ -1141,7 +1293,7 @@ export function createBoatmanCharacter(textures: ProceduralTextureSet): THREE.Gr
       [0.23, 0.25],
       [0.215, 0.52],
       [0.205, 0.78],
-      [0.22, 0.88], // tucked waist knot roll
+      [0.22, 0.88],
       [0.19, 0.94],
     ],
     16,
@@ -1153,10 +1305,10 @@ export function createBoatmanCharacter(textures: ProceduralTextureSet): THREE.Gr
   lungi.receiveShadow = true;
   group.add(lungi);
 
-  // Slightly stooped elderly torso
+  // Slightly stooped weathered torso
   const torso = new THREE.Group();
   torso.position.set(0, 0.92, 0);
-  torso.rotation.x = 0.06;
+  torso.rotation.x = 0.05;
   group.add(torso);
 
   const chestGeo = createContouredLathe(
@@ -1177,52 +1329,75 @@ export function createBoatmanCharacter(textures: ProceduralTextureSet): THREE.Gr
   chest.receiveShadow = true;
   torso.add(chest);
 
-  // Draped Checkered Gamcha cloth curving naturally over his right shoulder & chest
+  // Shirt half-placket, left chest pocket & weathered collar
+  const placket = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.28, 0.016), shirtTrimMat);
+  placket.position.set(0, 0.38, 0.144);
+  torso.add(placket);
+  const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.09, 0.014), shirtTrimMat);
+  pocket.position.set(0.08, 0.35, 0.138);
+  torso.add(pocket);
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.02, 6, 12, Math.PI * 1.5), shirtTrimMat);
+  collar.rotation.x = Math.PI / 2;
+  collar.rotation.z = Math.PI * 0.74;
+  collar.position.set(0, 0.552, -0.005);
+  torso.add(collar);
+
+  // Draped Red-and-Cream Checkered Gamcha curving over Boatman's LEFT shoulder (matching reference!)
   const gamchaCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.14, 0.08, -0.15),
-    new THREE.Vector3(0.16, 0.38, -0.13),
-    new THREE.Vector3(0.15, 0.54, 0.01),
-    new THREE.Vector3(0.12, 0.36, 0.155),
-    new THREE.Vector3(0.08, 0.06, 0.16),
+    new THREE.Vector3(-0.14, 0.08, -0.14),
+    new THREE.Vector3(-0.155, 0.38, -0.125),
+    new THREE.Vector3(-0.15, 0.545, 0.01),
+    new THREE.Vector3(-0.12, 0.37, 0.155),
+    new THREE.Vector3(-0.09, 0.16, 0.158),
   ]);
-  const gamchaMesh = new THREE.Mesh(new THREE.TubeGeometry(gamchaCurve, 16, 0.048, 6, false), gamchaMat);
-  gamchaMesh.scale.set(1.35, 1.0, 0.55);
+  const gamchaMesh = new THREE.Mesh(new THREE.TubeGeometry(gamchaCurve, 16, 0.052, 6, false), gamchaMat);
+  gamchaMesh.scale.set(1.38, 1.0, 0.52);
   gamchaMesh.castShadow = true;
   torso.add(gamchaMesh);
 
-  // Sculpted weathered head with grey-streaked beard & hair
-  const head = buildSculptedHead(skinMat, hairMat, { hasBeard: true, beardMat: hairMat });
+  // Sculpted weathered head with thick wavy silver-grey hair & full weathered beard
+  const head = buildSculptedHead(skinMat, hairMat, { hasBeard: true, isElderly: true, beardMat: hairMat });
   head.position.set(0, 0.55, 0.01);
   torso.add(head);
 
   const hairCap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.118, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    new THREE.SphereGeometry(0.121, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.6),
     hairMat,
   );
-  hairCap.scale.set(0.95, 1.04, 1.06);
-  hairCap.position.set(0, 0.228, -0.01);
+  hairCap.scale.set(0.97, 1.06, 1.08);
+  hairCap.position.set(0, 0.23, -0.01);
   head.add(hairCap);
 
-  // Articulated arms: left hand gripping long bamboo punting pole, right hand relaxed
+  // Wavy silver-grey hair locks across brow & temples matching Boatman reference
+  const waveLockGeo = createHairLockGeometry(0.095, 0.044, 0.025);
+  for (let i = 0; i < 6; i++) {
+    const lock = new THREE.Mesh(waveLockGeo, hairMat);
+    const a = -0.78 + (i / 5) * 1.56;
+    lock.position.set(Math.sin(a) * 0.084, 0.295, Math.cos(a) * 0.095);
+    lock.rotation.set(-0.26, a, (i % 2 === 0 ? -0.16 : 0.14));
+    head.add(lock);
+  }
+
+  // Articulated arms: left hand gripping bamboo pole when standing; both hands gripping oar when rowing
   const makeBoatmanArm = (side: -1 | 1, holdingPole: boolean) => {
     const arm = new THREE.Group();
     arm.position.set(side * 0.22, 0.47, 0);
 
     const sleeve = new THREE.Mesh(
-      createContouredLathe([[0.048, -0.24], [0.056, -0.06], [0.052, 0]], 9),
+      createContouredLathe([[0.05, -0.22], [0.058, -0.06], [0.054, 0]], 9),
       shirtMat,
     );
     sleeve.castShadow = true;
     arm.add(sleeve);
 
     const forearm = new THREE.Group();
-    forearm.position.set(0, -0.24, 0);
+    forearm.position.set(0, -0.22, 0);
     forearm.rotation.x = holdingPole ? -0.95 : -0.28;
     forearm.rotation.z = holdingPole ? 0.22 : -side * 0.08;
     arm.add(forearm);
 
     const lower = new THREE.Mesh(
-      createContouredLathe([[0.032, -0.24], [0.044, -0.02], [0.04, 0]], 9),
+      createContouredLathe([[0.032, -0.26], [0.044, -0.02], [0.04, 0]], 9),
       skinMat,
     );
     lower.castShadow = true;
@@ -1230,18 +1405,18 @@ export function createBoatmanCharacter(textures: ProceduralTextureSet): THREE.Gr
 
     const hand = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 6), skinMat);
     hand.scale.set(0.82, 1.12, 0.95);
-    hand.position.y = -0.265;
+    hand.position.y = -0.285;
     forearm.add(hand);
 
     arm.rotation.x = holdingPole ? -0.35 : 0.08;
     arm.rotation.z = side * 0.14;
-    return arm;
+    return { arm, forearm };
   };
 
   const leftArmParts = makeBoatmanArm(-1, true);
   const rightArmParts = makeBoatmanArm(1, false);
-  const leftArm = leftArmParts;
-  const rightArm = rightArmParts;
+  const leftArm = leftArmParts.arm;
+  const rightArm = rightArmParts.arm;
   torso.add(leftArm);
   torso.add(rightArm);
 
@@ -1259,9 +1434,9 @@ export function createBoatmanCharacter(textures: ProceduralTextureSet): THREE.Gr
   pole.castShadow = true;
   group.add(pole);
 
-  // Traditional Bangladeshi wooden oar (বৈঠা) held cleanly in both hands while seated & rowing
+  // Traditional Bangladeshi wooden oar (বৈঠা) aligned cleanly between both hands while seated & rowing
   const oarGroup = new THREE.Group();
-  oarGroup.position.set(0.24, 0.88, 0.28);
+  oarGroup.position.set(0.22, 0.78, 0.34);
   const oarWoodMat = new THREE.MeshStandardMaterial({
     map: textures.woodPlank,
     normalMap: textures.woodNormal,
@@ -1301,25 +1476,28 @@ export function createBoatmanCharacter(textures: ProceduralTextureSet): THREE.Gr
         lungi.position.y = 0.16;
         torso.position.y = 0.52;
         const stroke = Math.sin(rowPhase);
-        const dip = Math.cos(rowPhase); // +1 = blade deep in water pull; -1 = blade lifted on recovery
-        // Torso leans forward into the catch and pulls smoothly back through the water
-        torso.rotation.x = 0.16 + stroke * 0.16;
-        torso.rotation.y = -0.14 + stroke * 0.08;
-        // Both hands grip & sweep the oar shaft cleanly on the starboard gunwale side
-        leftArm.rotation.set(-0.78 + stroke * 0.36, 0.24, -0.34);
-        rightArm.rotation.set(-0.72 + stroke * 0.42, -0.18, 0.18);
-        oarGroup.position.set(0.26, 0.8 + dip * 0.08, 0.34 + stroke * 0.16);
-        oarGroup.rotation.set(-0.34 + stroke * 0.52, 0.14, -0.44 + dip * 0.18);
+        const dip = Math.cos(rowPhase);
+        torso.rotation.x = 0.14 + stroke * 0.15;
+        torso.rotation.y = -0.14 + stroke * 0.07;
+        // Both hands reach across & grip the wooden oar shaft cleanly during the rowing stroke
+        leftArm.rotation.set(-0.76 + stroke * 0.34, 0.34, -0.32);
+        leftArmParts.forearm.rotation.set(-0.78, 0, 0.32);
+        rightArm.rotation.set(-0.68 + stroke * 0.38, -0.14, 0.16);
+        rightArmParts.forearm.rotation.set(-0.84, 0, -0.14);
+        oarGroup.position.set(0.22, 0.78 + dip * 0.07, 0.36 + stroke * 0.15);
+        oarGroup.rotation.set(-0.3 + stroke * 0.48, 0.12, -0.42 + dip * 0.16);
         head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, lookAtArif, 0.12);
-        head.rotation.x = 0.05 - stroke * 0.05;
+        head.rotation.x = 0.04 - stroke * 0.04;
       } else {
         lungi.scale.set(1, 1, 1);
         lungi.position.y = 0;
         torso.position.y = 0.92;
-        torso.rotation.x = 0.06;
+        torso.rotation.x = 0.05;
         torso.rotation.y = 0;
         leftArm.rotation.set(-0.35, 0, -0.14);
+        leftArmParts.forearm.rotation.set(-0.95, 0, 0.22);
         rightArm.rotation.set(0.08, 0, 0.14);
+        rightArmParts.forearm.rotation.set(-0.28, 0, -0.08);
         head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, lookAtArif, 0.12);
         head.rotation.x = 0;
       }
@@ -1352,26 +1530,52 @@ export function createDadiCharacter(textures: ProceduralTextureSet): THREE.Group
   group.add(shadow);
 
   const sareeMat = new THREE.MeshStandardMaterial({
-    color: 0xcbc0ae,
+    map: textures.dadiSareeTex, // Charcoal-taupe handloom saree with broad oatmeal-beige hem matching Dadi reference
+    normalMap: textures.clothNormal,
+    normalScale: new THREE.Vector2(0.5, 0.5),
+    roughness: 0.9,
+    side: THREE.DoubleSide,
+  });
+  const borderMat = new THREE.MeshStandardMaterial({
+    color: 0xa58e6d, // Broad warm oatmeal-beige woven saree border
     normalMap: textures.clothNormal,
     normalScale: new THREE.Vector2(0.45, 0.45),
     roughness: 0.88,
+    side: THREE.DoubleSide,
   });
-  const borderMat = new THREE.MeshStandardMaterial({
-    color: 0x6c2125,
+  const blouseMat = new THREE.MeshStandardMaterial({
+    color: 0x4b3835, // Muted dark plum-brown cotton half-sleeve blouse
     normalMap: textures.clothNormal,
-    roughness: 0.84,
+    roughness: 0.88,
   });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xa47a5b, roughness: 0.74 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0xadb1b7, roughness: 0.82 });
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: 0x9b6d4a,
+    normalMap: textures.skinDetailNormal,
+    normalScale: new THREE.Vector2(0.35, 0.35),
+    roughness: 0.78,
+  });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0xb6b8bc, roughness: 0.86 });
+  const bangleMat = new THREE.MeshStandardMaterial({ color: 0xa6894b, roughness: 0.34, metalness: 0.78 });
+  const sandalMat = new THREE.MeshStandardMaterial({ color: 0x3b2a20, roughness: 0.85 });
+
+  // Feet & simple dark brown flat leather sandals
+  for (const sx of [-0.075, 0.075]) {
+    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 6), skinMat);
+    foot.scale.set(0.84, 0.42, 1.65);
+    foot.position.set(sx, 0.026, 0.038);
+    group.add(foot);
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.084, 0.015, 0.19), sandalMat);
+    sole.position.set(sx, 0.01, 0.04);
+    group.add(sole);
+  }
 
   // Draped saree lower skirt with pleated flare
   const skirtGeo = createContouredLathe(
     [
-      [0.33, 0.02],
-      [0.31, 0.12],
-      [0.26, 0.42],
-      [0.22, 0.72],
+      [0.32, 0.04],
+      [0.305, 0.14],
+      [0.255, 0.44],
+      [0.215, 0.72],
       [0.19, 0.94],
     ],
     16,
@@ -1383,21 +1587,18 @@ export function createDadiCharacter(textures: ProceduralTextureSet): THREE.Group
   skirt.receiveShadow = true;
   group.add(skirt);
 
-  const hem = new THREE.Mesh(createContouredLathe([[0.336, 0.02], [0.318, 0.11]], 16, 1.04, 0.92), borderMat);
-  group.add(hem);
-
-  // Gently bowed torso wrapped in saree pallu
+  // Gently bowed elderly torso wrapped in blouse & diagonal saree pallu
   const torso = new THREE.Group();
   torso.position.set(0, 0.92, 0.01);
-  torso.rotation.x = 0.08;
+  torso.rotation.x = 0.07;
   group.add(torso);
 
   const bodice = new THREE.Mesh(
     createContouredLathe(
       [
         [0.185, 0],
-        [0.195, 0.2],
-        [0.185, 0.4],
+        [0.192, 0.2],
+        [0.184, 0.4],
         [0.145, 0.48],
         [0.085, 0.52],
       ],
@@ -1410,19 +1611,19 @@ export function createDadiCharacter(textures: ProceduralTextureSet): THREE.Group
   bodice.castShadow = true;
   torso.add(bodice);
 
-  // Curved saree pallu (আঁচল) draping diagonally across chest over left shoulder
+  // Broad diagonal oatmeal-beige saree border draped across chest (matching Dadi reference)
   const palluCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.16, 0.04, 0.13),
-    new THREE.Vector3(0.02, 0.25, 0.155),
-    new THREE.Vector3(-0.13, 0.47, 0.05),
+    new THREE.Vector3(0.15, 0.02, 0.135),
+    new THREE.Vector3(0.02, 0.26, 0.158),
+    new THREE.Vector3(-0.125, 0.47, 0.055),
     new THREE.Vector3(-0.14, 0.34, -0.14),
     new THREE.Vector3(-0.12, -0.02, -0.17),
   ]);
-  const pallu = new THREE.Mesh(new THREE.TubeGeometry(palluCurve, 16, 0.05, 6, false), borderMat);
-  pallu.scale.set(1.2, 1.0, 0.5);
+  const pallu = new THREE.Mesh(new THREE.TubeGeometry(palluCurve, 16, 0.055, 6, false), borderMat);
+  pallu.scale.set(1.25, 1.0, 0.48);
   torso.add(pallu);
 
-  const head = buildSculptedHead(skinMat, hairMat, { jawWidth: 0.92 });
+  const head = buildSculptedHead(skinMat, hairMat, { jawWidth: 0.92, isElderly: true });
   head.position.set(0, 0.51, 0.02);
   torso.add(head);
 
@@ -1434,282 +1635,769 @@ export function createDadiCharacter(textures: ProceduralTextureSet): THREE.Group
   hairCrown.position.set(0, 0.224, -0.01);
   head.add(hairCrown);
 
-  // Traditional khopa (silver hair bun) at back of head
-  const bun = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), hairMat);
-  bun.scale.set(1.0, 0.88, 0.9);
-  bun.position.set(0, 0.18, -0.125);
-  head.add(bun);
+  // Traditional modest saree ghomta (head drape) framing Dadi's silver-grey hair (matching reference!)
+  const ghomtaHood = new THREE.Mesh(
+    new THREE.SphereGeometry(0.134, 14, 10, -Math.PI * 0.15, Math.PI * 1.3, 0, Math.PI * 0.68),
+    sareeMat,
+  );
+  ghomtaHood.scale.set(1.02, 1.08, 1.12);
+  ghomtaHood.position.set(0, 0.224, -0.018);
+  ghomtaHood.rotation.y = Math.PI * 0.5;
+  ghomtaHood.castShadow = true;
+  head.add(ghomtaHood);
 
-  // Articulated arms resting warmly in front
+  const ghomtaRim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.128, 0.016, 6, 14, Math.PI * 1.15),
+    borderMat,
+  );
+  ghomtaRim.position.set(0, 0.215, 0.048);
+  ghomtaRim.rotation.z = -Math.PI * 0.075;
+  head.add(ghomtaRim);
+
+  // Draped ghomta cloth falling behind right shoulder into back saree fold
+  const ghomtaBack = new THREE.Mesh(createHairLockGeometry(0.46, 0.24, 0.05), sareeMat);
+  ghomtaBack.position.set(0.06, 0.22, -0.12);
+  ghomtaBack.rotation.y = Math.PI;
+  head.add(ghomtaBack);
+
+  // Articulated arms with dark plum-brown half-sleeve blouse & thin brass/gold wrist bangles
+  const dadiArms: THREE.Group[] = [];
   for (const s of [-1, 1] as const) {
     const arm = new THREE.Group();
     arm.position.set(s * 0.2, 0.43, 0.01);
-    arm.rotation.set(-0.34, 0, s * 0.15);
-    const upper = new THREE.Mesh(createContouredLathe([[0.044, -0.22], [0.05, 0]], 9), sareeMat);
+    arm.rotation.set(-0.24, 0, s * 0.14);
+    const upper = new THREE.Mesh(createContouredLathe([[0.044, -0.22], [0.052, 0]], 9), blouseMat);
+    upper.castShadow = true;
     arm.add(upper);
+
+    const cuffTrim = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.045, 0.022, 9), borderMat);
+    cuffTrim.position.y = -0.215;
+    arm.add(cuffTrim);
 
     const forearm = new THREE.Group();
     forearm.position.y = -0.22;
-    forearm.rotation.set(-0.62, 0, -s * 0.25);
+    forearm.rotation.set(-0.46, 0, -s * 0.2);
     arm.add(forearm);
-    const lower = new THREE.Mesh(createContouredLathe([[0.028, -0.2], [0.038, 0]], 8), skinMat);
+    const lower = new THREE.Mesh(createContouredLathe([[0.028, -0.21], [0.038, 0]], 8), skinMat);
     forearm.add(lower);
+    const bangle = new THREE.Mesh(new THREE.TorusGeometry(0.031, 0.0045, 6, 12), bangleMat);
+    bangle.rotation.x = Math.PI / 2;
+    bangle.position.y = -0.175;
+    forearm.add(bangle);
     const hand = new THREE.Mesh(new THREE.SphereGeometry(0.032, 7, 6), skinMat);
-    hand.position.y = -0.21;
+    hand.position.y = -0.22;
     forearm.add(hand);
 
     torso.add(arm);
+    dadiArms.push(arm);
   }
+
+  group.userData.dadiRig = { torso, head, leftArm: dadiArms[0], rightArm: dadiArms[1] };
 
   AssetManager.getInstance().attachImportedReplacement('char_dadi', group, { targetHeight: 1.56 });
   return group;
 }
 
 /**
- * MAYA — Arif's missing sister in pale moonlit salwar kameez & draped orna (for flashbacks & endings).
+ * MAYA RAHMAN — Arif's beloved missing sister / childhood friend (1.65m):
+ * Matched to realistic Maya reference: warm golden-tan skin, long wavy loose black hair flowing past shoulders,
+ * muted forest-teal embroidered salwar kameez, draped sand-beige cotton dupatta down both shoulders with fringe,
+ * dark taupe salwar trousers, brown slip-on juttis, and silver wrist bangle.
  */
 export function createMayaCharacter(textures: ProceduralTextureSet): THREE.Group {
   const group = new THREE.Group();
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xb68a6a, roughness: 0.58 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x0e1014, roughness: 0.55 });
-  const kameezMat = new THREE.MeshStandardMaterial({
-    color: 0x708394,
-    normalMap: textures.clothNormal,
-    roughness: 0.78,
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.05, 1.05),
+    new THREE.MeshBasicMaterial({
+      map: textures.contactShadow,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.56,
+    }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.02;
+  shadow.userData.keepWithGLB = true;
+  group.add(shadow);
+
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: 0xa37552, // Warm golden-tan skin matching Maya reference
+    normalMap: textures.skinDetailNormal,
+    normalScale: new THREE.Vector2(0.24, 0.24),
+    roughness: 0.64,
+    metalness: 0.02,
   });
-  const ornaMat = new THREE.MeshStandardMaterial({
-    color: 0xc2b8a3,
-    normalMap: textures.clothNormal,
-    roughness: 0.85,
+  const hairMat = new THREE.MeshStandardMaterial({
+    color: 0x101216,
+    roughness: 0.56,
+    metalness: 0.05,
     side: THREE.DoubleSide,
   });
+  const kameezMat = new THREE.MeshStandardMaterial({
+    map: textures.mayaKameezTex, // Muted forest-teal embroidered cotton kameez
+    normalMap: textures.clothNormal,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughness: 0.84,
+  });
+  const embroideryMat = new THREE.MeshStandardMaterial({ color: 0xb89c74, roughness: 0.86 });
+  const dupattaMat = new THREE.MeshStandardMaterial({
+    map: textures.mayaDupattaTex, // Warm sand-beige woven cotton dupatta
+    normalMap: textures.clothNormal,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughness: 0.88,
+    side: THREE.DoubleSide,
+  });
+  const salwarMat = new THREE.MeshStandardMaterial({
+    color: 0x473e3a, // Dark taupe-brown salwar trousers
+    normalMap: textures.clothNormal,
+    roughness: 0.86,
+  });
+  const juttiMat = new THREE.MeshStandardMaterial({ color: 0x563e31, roughness: 0.72 });
 
+  // Flowing long teal kameez skirt (mid-calf length with side slits look)
   const lower = new THREE.Mesh(
-    createContouredLathe([[0.28, 0.16], [0.22, 0.55], [0.16, 0.94]], 14, 1.0, 0.85),
+    createContouredLathe([[0.275, 0.32], [0.235, 0.62], [0.165, 0.94]], 16, 1.02, 0.86),
     kameezMat,
   );
   lower.castShadow = true;
+  lower.receiveShadow = true;
   group.add(lower);
 
-  for (const sx of [-0.075, 0.075]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.036, 0.26, 8), ornaMat);
-    leg.position.set(sx, 0.13, 0);
+  // Dark taupe salwar trousers & brown slip-on juttis
+  for (const sx of [-0.08, 0.08]) {
+    const leg = new THREE.Mesh(
+      createContouredLathe([[0.042, 0.06], [0.062, 0.2], [0.072, 0.36]], 10),
+      salwarMat,
+    );
+    leg.position.set(sx, 0.0, 0);
+    leg.castShadow = true;
     group.add(leg);
+    const jutti = new THREE.Mesh(new THREE.SphereGeometry(0.044, 8, 6), juttiMat);
+    jutti.scale.set(0.84, 0.44, 1.72);
+    jutti.position.set(sx, 0.022, 0.04);
+    group.add(jutti);
   }
 
-  const torso = new THREE.Mesh(
-    createContouredLathe([[0.155, 0.92], [0.175, 1.15], [0.165, 1.32], [0.08, 1.41]], 14, 1.0, 0.72),
-    kameezMat,
-  );
-  torso.castShadow = true;
+  const torso = new THREE.Group();
+  torso.position.y = 0.92;
   group.add(torso);
 
-  const ornaCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.14, 1.02, -0.12),
-    new THREE.Vector3(-0.14, 1.38, 0.02),
-    new THREE.Vector3(0, 1.24, 0.14),
-    new THREE.Vector3(0.14, 1.38, 0.02),
-    new THREE.Vector3(0.14, 0.98, -0.14),
-  ]);
-  const orna = new THREE.Mesh(new THREE.TubeGeometry(ornaCurve, 16, 0.04, 6, false), ornaMat);
-  orna.scale.set(1.1, 1.0, 0.55);
-  group.add(orna);
+  const chest = new THREE.Mesh(
+    createContouredLathe([[0.155, 0], [0.176, 0.24], [0.166, 0.41], [0.082, 0.49]], 14, 1.0, 0.74),
+    kameezMat,
+  );
+  chest.castShadow = true;
+  torso.add(chest);
 
-  const head = buildSculptedHead(skinMat, hairMat, { jawWidth: 0.86 });
-  head.position.set(0, 1.4, 0);
-  group.add(head);
+  // Fine sand-beige vertical embroidered neckline placket matching Maya reference
+  const necklineTrim = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.22, 0.015), embroideryMat);
+  necklineTrim.position.set(0, 0.34, 0.126);
+  torso.add(necklineTrim);
+
+  // Warm sand-beige woven dupatta draped neatly over BOTH shoulders hanging straight down front with tasseled ends
+  for (const side of [-1, 1] as const) {
+    const drapeCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.115, 0.26, -0.11),
+      new THREE.Vector3(side * 0.132, 0.465, 0.0),
+      new THREE.Vector3(side * 0.11, 0.32, 0.145),
+      new THREE.Vector3(side * 0.105, 0.06, 0.152),
+      new THREE.Vector3(side * 0.108, -0.14, 0.145),
+    ]);
+    const drape = new THREE.Mesh(new THREE.TubeGeometry(drapeCurve, 16, 0.042, 6, false), dupattaMat);
+    drape.scale.set(1.25, 1.0, 0.38);
+    drape.castShadow = true;
+    torso.add(drape);
+  }
+
+  // Articulated arms (3/4 teal sleeves with beige embroidered cuff trim + hands + silver wrist bangle)
+  const leftArm = new THREE.Group();
+  const rightArm = new THREE.Group();
+  const bangleMat = new THREE.MeshStandardMaterial({ color: 0xc9ced6, roughness: 0.28, metalness: 0.85 });
+  for (const [arm, side] of [
+    [leftArm, -1],
+    [rightArm, 1],
+  ] as const) {
+    arm.position.set(side * 0.19, 0.42, 0);
+    arm.rotation.set(-0.08, 0, side * 0.1);
+    const sleeve = new THREE.Mesh(createContouredLathe([[0.036, -0.29], [0.046, 0]], 9), kameezMat);
+    sleeve.castShadow = true;
+    arm.add(sleeve);
+    const sleeveTrim = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.037, 0.022, 9), embroideryMat);
+    sleeveTrim.position.y = -0.285;
+    arm.add(sleeveTrim);
+    const forearm = new THREE.Mesh(createContouredLathe([[0.025, -0.45], [0.034, -0.29]], 9), skinMat);
+    arm.add(forearm);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.03, 7, 6), skinMat);
+    hand.scale.set(0.8, 1.12, 0.9);
+    hand.position.y = -0.47;
+    arm.add(hand);
+    if (side === -1) {
+      const bangle = new THREE.Mesh(new THREE.TorusGeometry(0.031, 0.005, 6, 12), bangleMat);
+      bangle.rotation.x = Math.PI / 2;
+      bangle.position.y = -0.42;
+      arm.add(bangle);
+    }
+    torso.add(arm);
+  }
+
+  const head = buildSculptedHead(skinMat, hairMat, { jawWidth: 0.85 });
+  head.position.set(0, 0.49, 0);
+  torso.add(head);
 
   const hair = new THREE.Mesh(
-    new THREE.SphereGeometry(0.118, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.64),
+    new THREE.SphereGeometry(0.119, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.65),
     hairMat,
   );
   hair.position.set(0, 0.226, -0.01);
   head.add(hair);
 
-  // Long dark braid hanging down back
-  const braidCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0.17, -0.11),
-    new THREE.Vector3(0.02, -0.08, -0.14),
-    new THREE.Vector3(-0.01, -0.34, -0.13),
-  ]);
-  const braid = new THREE.Mesh(new THREE.TubeGeometry(braidCurve, 12, 0.032, 7, false), hairMat);
-  head.add(braid);
+  // Long wavy loose black hair framing cheeks & cascading past shoulders (matching Maya reference!)
+  const frontWaveGeo = createHairLockGeometry(0.42, 0.068, 0.042);
+  const backWaveGeo = createHairLockGeometry(0.56, 0.095, 0.048);
+  for (const side of [-1, 1]) {
+    const frontLock = new THREE.Mesh(frontWaveGeo, hairMat);
+    frontLock.position.set(side * 0.098, 0.245, 0.042);
+    frontLock.rotation.set(0.04, side * 0.72, -side * 0.08);
+    head.add(frontLock);
 
-  AssetManager.getInstance().attachImportedReplacement('char_maya', group, { targetHeight: 1.62 });
+    const midLock = new THREE.Mesh(frontWaveGeo, hairMat);
+    midLock.position.set(side * 0.104, 0.235, -0.025);
+    midLock.rotation.set(0.08, side * 1.48, -side * 0.06);
+    head.add(midLock);
+  }
+  for (let b = -2; b <= 2; b++) {
+    const backLock = new THREE.Mesh(backWaveGeo, hairMat);
+    backLock.position.set(b * 0.042, 0.23, -0.102);
+    backLock.rotation.y = Math.PI + b * 0.22;
+    head.add(backLock);
+  }
+
+  group.userData.mayaRig = { torso, head, leftArm, rightArm };
+
+  const assetMgr = AssetManager.getInstance();
+  assetMgr.attachImportedReplacement(assetMgr.hasImportedAsset('maya') ? 'maya' : 'char_maya', group, {
+    targetHeight: 1.65,
+  });
   return group;
 }
 
 /**
- * NISHI — Reconstructed unsettling Bengali folklore supernatural entity:
- * Unnaturally elongated gaunt ~2.55m figure draped in layered tattered wet shroud,
- * sculpted hollow-cheeked pale face, curved tapering wet hair locks (zero cones/boxes!),
- * elongated crooked arms with skeletal fingers, faint reflective eyes, and wispy mist tendrils.
+ * Helper: Builds a single complete Nishi visual form sub-rig:
+ * - 'mimic': Almost human (~1.72m) eerie village silhouette in dark cotton saree, uncanny stillness
+ * - 'stalker': Concept-matched (~1.98m) cadaverous grey skin, hollow pale dark-ringed eyes, wide eerie smile,
+ *              wet clinging dark hair, soiled off-white/cream cotton saree, barefoot, elongated dark-nailed claws
+ * - 'wraith': Concept-matched (~2.45m) gaunt emaciated silhouette, glowing hollow white eyes, gaping dark mouth,
+ *             wild waist-length black hair, torn tattered cream saree with frayed hem, long clawed limbs
  */
-export function createNishiCharacter(textures?: ProceduralTextureSet): NishiRig {
-  const root = new THREE.Group();
+function buildNishiFormSubRig(
+  form: NishiForm,
+  textures?: ProceduralTextureSet,
+): NishiFormSubRig {
+  const group = new THREE.Group();
+  const isMimic = form === 'mimic';
+  const isStalker = form === 'stalker';
+  const isWraith = form === 'wraith';
 
-  const shroudMat = new THREE.MeshStandardMaterial({
-    color: 0x090c11,
+  const clothMat = new THREE.MeshStandardMaterial({
+    map: isMimic
+      ? textures?.nishiMimicSareeTex ?? null
+      : isStalker
+        ? textures?.nishiStalkerSareeTex ?? null
+        : textures?.nishiWraithSareeTex ?? null,
+    color: isMimic ? 0xd2cbc0 : isStalker ? 0xd8d0c2 : 0xd0c6b8,
     normalMap: textures?.clothNormal ?? null,
-    roughness: 0.78,
-    metalness: 0.08,
+    normalScale: new THREE.Vector2(isWraith ? 0.78 : 0.54, isWraith ? 0.78 : 0.54),
+    roughness: isMimic ? 0.88 : isStalker ? 0.9 : 0.94,
+    metalness: 0.03,
     side: THREE.DoubleSide,
   });
-  const paleSkinMat = new THREE.MeshStandardMaterial({
-    color: 0x8d979f,
-    emissive: 0x131d25,
-    emissiveIntensity: 0.34,
-    roughness: 0.48,
+  const blouseMat = new THREE.MeshStandardMaterial({
+    color: isMimic ? 0x412927 : isStalker ? 0x766c5f : 0x5c534a,
+    normalMap: textures?.clothNormal ?? null,
+    roughness: 0.9,
   });
+  const borderMat = new THREE.MeshStandardMaterial({
+    color: isMimic ? 0x5e342d : isStalker ? 0x522b28 : 0x482220,
+    roughness: 0.9,
+    side: THREE.DoubleSide,
+  });
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: isMimic ? 0x9a9993 : isStalker ? 0x8c8a82 : 0x82807a,
+    normalMap: textures?.skinDetailNormal ?? null,
+    normalScale: new THREE.Vector2(isWraith ? 0.55 : 0.35, isWraith ? 0.55 : 0.35),
+    emissive: isWraith ? 0x151a20 : isStalker ? 0x0a0d0e : 0x000000,
+    emissiveIntensity: isWraith ? 0.2 : isStalker ? 0.08 : 0,
+    roughness: isMimic ? 0.72 : 0.66,
+    metalness: 0.03,
+  });
+  const socketMat = new THREE.MeshStandardMaterial({ color: 0x141112, roughness: 0.96 });
   const hairMat = new THREE.MeshStandardMaterial({
-    color: 0x050608,
-    roughness: 0.36, // wet glossy dark hair
-    metalness: 0.14,
+    color: 0x07080a,
+    roughness: isMimic ? 0.66 : isStalker ? 0.34 : 0.44,
+    metalness: isStalker ? 0.14 : 0.06,
     side: THREE.DoubleSide,
   });
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xdff1ff });
+  const eyeMat = isMimic
+    ? new THREE.MeshStandardMaterial({ color: 0xc2b292, emissive: 0x2a2216, emissiveIntensity: 0.28, roughness: 0.22 })
+    : isStalker
+      ? new THREE.MeshBasicMaterial({ color: 0xd9e1e2 })
+      : new THREE.MeshBasicMaterial({ color: 0xf4faff });
+  const clawMat = new THREE.MeshStandardMaterial({ color: 0x191514, roughness: 0.42, metalness: 0.14 });
 
-  // Gaunt elongated legs hidden beneath tattered wet shroud
+  const hipY = isMimic ? 0.88 : isStalker ? 1.0 : 1.24;
+  const torsoH = isMimic ? 0.52 : isStalker ? 0.62 : 0.82;
+
+  // Barefoot articulated legs (Wraith exposes gaunt legs & clawed toes)
   const makeLeg = (side: -1 | 1) => {
     const leg = new THREE.Group();
-    leg.position.set(side * 0.125, 1.28, 0);
-    const mesh = new THREE.Mesh(
-      createContouredLathe([[0.028, -1.26], [0.042, -0.62], [0.054, 0]], 8),
-      shroudMat,
+    leg.position.set(side * (isWraith ? 0.115 : 0.095), hipY, 0);
+    const calf = new THREE.Mesh(
+      createContouredLathe(
+        [
+          [isWraith ? 0.024 : 0.034, -hipY + 0.04],
+          [isWraith ? 0.035 : 0.046, -hipY * 0.45],
+          [isWraith ? 0.046 : 0.058, 0],
+        ],
+        8,
+      ),
+      skinMat,
     );
-    leg.add(mesh);
+    leg.add(calf);
+    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.044, 7, 6), skinMat);
+    foot.scale.set(0.84, 0.42, 1.85);
+    foot.position.set(0, -hipY + 0.02, 0.04);
+    leg.add(foot);
+    if (isWraith) {
+      for (let t = -1; t <= 1; t++) {
+        const toeClaw = new THREE.Mesh(new THREE.ConeGeometry(0.006, 0.045, 5), clawMat);
+        toeClaw.rotation.x = Math.PI * 0.48;
+        toeClaw.position.set(t * 0.015, -hipY + 0.014, 0.115);
+        leg.add(toeClaw);
+      }
+    }
     return leg;
   };
   const leftLeg = makeLeg(-1);
   const rightLeg = makeLeg(1);
-  root.add(leftLeg);
-  root.add(rightLeg);
+  group.add(leftLeg);
+  group.add(rightLeg);
 
   const torso = new THREE.Group();
-  torso.position.y = 1.26;
-  root.add(torso);
+  torso.position.y = hipY;
+  group.add(torso);
 
-  // Tattered flowing wet shroud with organic jagged silhouette
-  const gownGeo = createContouredLathe(
+  // Draped Bengali cotton saree skirt (Mimic: dark floral charcoal; Stalker: soiled cream + subtle tears; Wraith: heavily shredded)
+  const skirtBottomY = isMimic ? -hipY + 0.06 : isStalker ? -hipY + 0.1 : -hipY + 0.28;
+  const skirtGeo = createContouredLathe(
     [
-      [0.44, -0.78],
-      [0.34, -0.32],
-      [0.22, 0.15],
-      [0.14, 0.52],
-      [0.23, 0.86],
-      [0.12, 0.98],
+      [isWraith ? 0.28 : 0.31, skirtBottomY],
+      [isWraith ? 0.24 : 0.27, skirtBottomY + 0.28],
+      [isWraith ? 0.19 : 0.22, -0.25],
+      [isWraith ? 0.155 : 0.185, 0.02],
     ],
-    14,
-    1.05,
-    0.82,
+    16,
+    1.0,
+    0.84,
   );
-  const gown = new THREE.Mesh(gownGeo, shroudMat);
-  gown.castShadow = true;
-  torso.add(gown);
+  const skirt = new THREE.Mesh(skirtGeo, clothMat);
+  skirt.castShadow = true;
+  skirt.receiveShadow = true;
+  torso.add(skirt);
 
-  // Hanging tattered cloth strips around hem
-  const stripGeo = createHairLockGeometry(0.88, 0.16, 0.08);
-  for (let s = 0; s < 8; s++) {
-    const a = (s / 8) * Math.PI * 2;
-    const strip = new THREE.Mesh(stripGeo, shroudMat);
-    strip.position.set(Math.cos(a) * 0.28, -0.18, Math.sin(a) * 0.24);
-    strip.rotation.y = -a + Math.PI / 2;
-    torso.add(strip);
+  if (isMimic) {
+    const hemBand = new THREE.Mesh(
+      createContouredLathe(
+        [
+          [0.316, skirtBottomY],
+          [0.305, skirtBottomY + 0.09],
+        ],
+        16,
+        1.0,
+        0.84,
+      ),
+      borderMat,
+    );
+    torso.add(hemBand);
+  } else if (isStalker) {
+    // Worn maroon border + subtle hanging hem rips matching Stalker reference
+    const hemBand = new THREE.Mesh(
+      createContouredLathe(
+        [
+          [0.314, skirtBottomY + 0.02],
+          [0.302, skirtBottomY + 0.1],
+        ],
+        16,
+        1.0,
+        0.84,
+      ),
+      borderMat,
+    );
+    torso.add(hemBand);
+    const ripGeo = createHairLockGeometry(0.18, 0.09, 0.03);
+    for (let s = 0; s < 6; s++) {
+      const a = (s / 6) * Math.PI * 2 + 0.2;
+      const rip = new THREE.Mesh(ripGeo, clothMat);
+      rip.position.set(Math.cos(a) * 0.28, skirtBottomY + 0.04, Math.sin(a) * 0.24);
+      rip.rotation.y = -a + Math.PI / 2;
+      torso.add(rip);
+    }
+  } else {
+    // Heavily shredded jagged strips revealing gaunt legs (matching Wraith reference)
+    const tatterGeo = createHairLockGeometry(0.48, 0.125, 0.06);
+    for (let s = 0; s < 12; s++) {
+      const a = (s / 12) * Math.PI * 2;
+      const tatter = new THREE.Mesh(tatterGeo, s % 3 === 0 ? borderMat : clothMat);
+      tatter.position.set(Math.cos(a) * 0.25, skirtBottomY + 0.1, Math.sin(a) * 0.21);
+      tatter.rotation.y = -a + Math.PI / 2;
+      torso.add(tatter);
+    }
   }
 
-  // Elongated crooked neck & hollow pale sculpted face
+  // Upper torso / blouse + diagonal saree pallu drape (Wraith exposes sculpted emaciated ribcage & collarbones)
+  const chestGeo = createContouredLathe(
+    isWraith
+      ? [
+          [0.12, 0.04],
+          [0.098, 0.24],
+          [0.155, 0.5],
+          [0.174, 0.69],
+          [0.08, torsoH],
+        ]
+      : [
+          [0.165, 0.0],
+          [0.168, torsoH * 0.35],
+          [0.188, torsoH * 0.72],
+          [0.155, torsoH * 0.9],
+          [0.082, torsoH],
+        ],
+    14,
+    isWraith ? 0.95 : 1.0,
+    isWraith ? 0.66 : 0.76,
+  );
+  const chest = new THREE.Mesh(chestGeo, isWraith ? skinMat : isMimic ? blouseMat : clothMat);
+  chest.castShadow = true;
+  torso.add(chest);
+
+  // Emaciated rib & collarbone sculpting on Wraith form
+  if (isWraith) {
+    const boneMat = new THREE.MeshStandardMaterial({ color: 0x706e67, roughness: 0.72 });
+    for (const side of [-1, 1]) {
+      const collarBone = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.13, 4, 5), boneMat);
+      collarBone.rotation.z = Math.PI / 2 + side * 0.18;
+      collarBone.position.set(side * 0.075, torsoH - 0.09, 0.09);
+      torso.add(collarBone);
+      for (let r = 0; r < 3; r++) {
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(0.088 - r * 0.008, 0.008, 4, 8, Math.PI * 0.65), boneMat);
+        rib.rotation.x = Math.PI / 2;
+        rib.rotation.z = side > 0 ? -0.35 : Math.PI - 0.65;
+        rib.position.set(side * 0.025, 0.32 + r * 0.075, 0.03);
+        torso.add(rib);
+      }
+    }
+  }
+
+  // Diagonal saree pallu (আঁচল) draping across torso over left shoulder & trailing behind
+  const palluCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.16, 0.04, 0.12),
+    new THREE.Vector3(0.01, torsoH * 0.48, 0.155),
+    new THREE.Vector3(-0.13, torsoH * 0.94, 0.05),
+    new THREE.Vector3(-0.15, torsoH * 0.55, -0.145),
+    new THREE.Vector3(-0.13, -0.34, -0.18),
+  ]);
+  const pallu = new THREE.Mesh(
+    new THREE.TubeGeometry(palluCurve, 18, isWraith ? 0.068 : 0.062, 7, false),
+    clothMat,
+  );
+  pallu.scale.set(1.25, 1.0, 0.52);
+  pallu.castShadow = true;
+  torso.add(pallu);
+
+  const palluBorder = new THREE.Mesh(
+    new THREE.TubeGeometry(palluCurve, 16, 0.024, 5, false),
+    borderMat,
+  );
+  palluBorder.position.x = 0.028;
+  palluBorder.scale.set(1.1, 1.0, 0.52);
+  torso.add(palluBorder);
+
+  // Sculpted Head with Form-Specific Horror Facial Anatomy
   const head = new THREE.Group();
-  head.position.set(0, 1.0, 0.07);
+  head.position.set(0, torsoH, isWraith ? 0.05 : 0.015);
   torso.add(head);
 
-  const neck = new THREE.Mesh(createContouredLathe([[0.056, 0], [0.04, 0.12], [0.044, 0.22]], 8), paleSkinMat);
-  head.add(neck);
-
-  const face = new THREE.Mesh(
+  const neckLen = isWraith ? 0.18 : isStalker ? 0.13 : 0.1;
+  const neck = new THREE.Mesh(
     createContouredLathe(
       [
-        [0.002, 0.18],
-        [0.048, 0.21],
-        [0.088, 0.29],
-        [0.105, 0.36],
-        [0.098, 0.44],
-        [0.002, 0.48],
+        [isWraith ? 0.042 : 0.054, 0],
+        [isWraith ? 0.032 : 0.046, neckLen * 0.55],
+        [isWraith ? 0.036 : 0.05, neckLen],
       ],
-      14,
-      0.86,
-      0.96,
+      10,
     ),
-    paleSkinMat,
+    skinMat,
   );
+  head.add(neck);
+
+  const faceBaseY = neckLen - 0.02;
+  const faceGeo = createContouredLathe(
+    [
+      [0.002, faceBaseY],
+      [isWraith ? 0.038 : 0.046, faceBaseY + 0.022],
+      [isWraith ? 0.068 : 0.08, faceBaseY + 0.068],
+      [isWraith ? 0.094 : 0.1, faceBaseY + 0.135],
+      [isWraith ? 0.098 : 0.106, faceBaseY + 0.195],
+      [0.072, faceBaseY + 0.245],
+      [0.002, faceBaseY + 0.262],
+    ],
+    16,
+    isWraith ? 0.84 : 0.9,
+    0.98,
+  );
+  const face = new THREE.Mesh(faceGeo, skinMat);
+  face.castShadow = true;
   head.add(face);
 
-  // Flowing curved wet hair tendrils draping organically around skull & face (no cones or boxes!)
+  // Nose bridge
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.014, 0.048, 6), skinMat);
+  nose.rotation.x = 0.22;
+  nose.position.set(0, faceBaseY + 0.115, 0.1);
+  head.add(nose);
+
+  // Eyes + Dark Hollow Eye Sockets
+  const eyes: THREE.Mesh[] = [];
+  const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0a0909 });
+  for (const side of [-1, 1]) {
+    if (!isMimic) {
+      const socket = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), socketMat);
+      socket.scale.set(1.18, 0.9, 0.48);
+      socket.position.set(side * 0.037, faceBaseY + 0.145, 0.085);
+      head.add(socket);
+    } else {
+      // Subtle pale tired under-eye shadow on Mimic
+      const rim = new THREE.Mesh(new THREE.SphereGeometry(0.018, 7, 5), socketMat);
+      rim.scale.set(1.15, 0.72, 0.32);
+      rim.position.set(side * 0.037, faceBaseY + 0.144, 0.09);
+      head.add(rim);
+    }
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(isWraith ? 0.0145 : 0.0125, 8, 6), eyeMat);
+    eye.position.set(side * 0.037, faceBaseY + 0.145, 0.096);
+    head.add(eye);
+    eyes.push(eye);
+
+    if (isMimic) {
+      const pinpoint = new THREE.Mesh(new THREE.SphereGeometry(0.0048, 6, 5), pupilMat);
+      pinpoint.position.set(side * 0.037, faceBaseY + 0.145, 0.106);
+      head.add(pinpoint);
+    }
+  }
+
+  // Mouth: Mimic = eerie neutral deadpan; Stalker = chilling wide predatory smile; Wraith = screaming gaping black maw with jagged teeth
+  if (isStalker) {
+    const smileCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.044, faceBaseY + 0.082, 0.084),
+      new THREE.Vector3(-0.02, faceBaseY + 0.062, 0.096),
+      new THREE.Vector3(0.02, faceBaseY + 0.062, 0.096),
+      new THREE.Vector3(0.044, faceBaseY + 0.082, 0.084),
+    ]);
+    const smile = new THREE.Mesh(new THREE.TubeGeometry(smileCurve, 10, 0.009, 5, false), socketMat);
+    head.add(smile);
+    const teeth = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.008, 0.008),
+      new THREE.MeshStandardMaterial({ color: 0xbcb6a6, roughness: 0.65 }),
+    );
+    teeth.position.set(0, faceBaseY + 0.068, 0.092);
+    head.add(teeth);
+  } else if (isWraith) {
+    const maw = new THREE.Mesh(new THREE.SphereGeometry(0.032, 9, 8), socketMat);
+    maw.scale.set(0.92, 1.5, 0.68);
+    maw.position.set(0, faceBaseY + 0.062, 0.085);
+    head.add(maw);
+    const toothMat = new THREE.MeshStandardMaterial({ color: 0xcbc2ae, roughness: 0.55 });
+    for (let t = -2; t <= 2; t++) {
+      const upperTooth = new THREE.Mesh(new THREE.ConeGeometry(0.0038, 0.015, 4), toothMat);
+      upperTooth.rotation.x = Math.PI;
+      upperTooth.position.set(t * 0.009, faceBaseY + 0.088, 0.098);
+      head.add(upperTooth);
+      const lowerTooth = new THREE.Mesh(new THREE.ConeGeometry(0.0034, 0.013, 4), toothMat);
+      lowerTooth.position.set(t * 0.0085, faceBaseY + 0.036, 0.097);
+      head.add(lowerTooth);
+    }
+  } else {
+    const lip = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.0042, 0.028, 4, 5),
+      new THREE.MeshStandardMaterial({ color: 0x5c4743, roughness: 0.84 }),
+    );
+    lip.rotation.z = Math.PI / 2;
+    lip.position.set(0, faceBaseY + 0.068, 0.095);
+    head.add(lip);
+  }
+
+  // Hair Crown + Form-Specific Flowing Hair Strands
   const hairCap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.112, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.6),
+    new THREE.SphereGeometry(0.109, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
     hairMat,
   );
-  hairCap.position.set(0, 0.38, -0.01);
+  hairCap.position.set(0, faceBaseY + 0.175, -0.01);
   head.add(hairCap);
 
   const hairStrands: THREE.Mesh[] = [];
-  const longLockGeo = createHairLockGeometry(0.95, 0.11, 0.07);
-  const veilLockGeo = createHairLockGeometry(0.56, 0.068, 0.05);
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
-    const isFront = Math.cos(a) > 0.35;
-    const strand = new THREE.Mesh(isFront ? veilLockGeo : longLockGeo, hairMat);
-    strand.position.set(Math.sin(a) * 0.105, 0.41, Math.cos(a) * 0.1);
-    strand.rotation.y = a;
+  const strandCount = isWraith ? 18 : isStalker ? 11 : 9;
+  const backLen = isWraith ? 1.18 : isStalker ? 0.72 : 0.64;
+  const sideLen = isWraith ? 0.96 : isStalker ? 0.48 : 0.54;
+  const backGeo = createHairLockGeometry(backLen, isWraith ? 0.13 : 0.09, isWraith ? 0.12 : 0.04);
+  const sideGeo = createHairLockGeometry(sideLen, isWraith ? 0.095 : 0.06, isWraith ? 0.09 : 0.035);
+  for (let i = 0; i < strandCount; i++) {
+    const frac = i / (strandCount - 1);
+    const angle = Math.PI * 0.22 + frac * Math.PI * 1.56;
+    const isSide = Math.sin(angle) !== 0 && Math.cos(angle) > -0.15;
+    const strand = new THREE.Mesh(isSide ? sideGeo : backGeo, hairMat);
+    strand.position.set(Math.sin(angle) * 0.102, faceBaseY + 0.2, Math.cos(angle) * 0.092);
+    strand.rotation.y = angle;
+    if (isWraith) {
+      // Wild outward billowing tendrils matching Wraith reference!
+      strand.rotation.z = Math.sin(angle) * 0.34;
+    }
     head.add(strand);
     hairStrands.push(strand);
   }
 
-  // Pale faint reflective eyes peering through dark hair veil
-  const eyes: THREE.Mesh[] = [];
-  for (const ex of [-0.038, 0.038]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.015, 7, 6), eyeMat);
-    eye.position.set(ex, 0.34, 0.095);
-    head.add(eye);
-    eyes.push(eye);
-  }
-
-  // Unnaturally long articulated gaunt arms + pale elongated clawed fingers
+  // Articulated Arms + Sculpted Fingers (Mimic) or Elongated Hooked Claws (Stalker & Wraith)
+  const upperLen = isWraith ? 0.54 : isStalker ? 0.4 : 0.28;
+  const lowerLen = isWraith ? 0.56 : isStalker ? 0.38 : 0.26;
   const makeArm = (side: -1 | 1) => {
     const arm = new THREE.Group();
-    arm.position.set(side * 0.24, 0.88, 0);
+    arm.position.set(side * (isWraith ? 0.2 : 0.195), torsoH - 0.07, 0);
 
-    const upper = new THREE.Mesh(createContouredLathe([[0.028, -0.58], [0.042, 0]], 8), shroudMat);
-    arm.add(upper);
+    const sleeve = new THREE.Mesh(
+      createContouredLathe(
+        [
+          [isWraith ? 0.028 : 0.038, -upperLen * 0.66],
+          [isWraith ? 0.036 : 0.046, 0],
+        ],
+        8,
+      ),
+      isMimic ? blouseMat : clothMat,
+    );
+    arm.add(sleeve);
 
-    const lower = new THREE.Mesh(createContouredLathe([[0.018, -0.62], [0.029, 0]], 8), paleSkinMat);
-    lower.position.set(0, -0.58, 0);
-    lower.rotation.x = -0.32;
+    const upperSkin = new THREE.Mesh(
+      createContouredLathe(
+        [
+          [isWraith ? 0.022 : 0.032, -upperLen],
+          [isWraith ? 0.028 : 0.037, -upperLen * 0.62],
+        ],
+        8,
+      ),
+      skinMat,
+    );
+    arm.add(upperSkin);
+
+    const lower = new THREE.Mesh(
+      createContouredLathe(
+        [
+          [isWraith ? 0.017 : 0.025, -lowerLen],
+          [isWraith ? 0.024 : 0.033, 0],
+        ],
+        8,
+      ),
+      skinMat,
+    );
+    lower.position.y = -upperLen;
+    lower.rotation.x = isMimic ? -0.12 : -0.28;
     arm.add(lower);
 
-    for (let f = -1; f <= 1; f++) {
-      const finger = new THREE.Mesh(
-        createContouredLathe([[0.003, -0.18], [0.0085, 0]], 6),
-        paleSkinMat,
-      );
-      finger.position.set(f * 0.022, -1.16, 0.19);
-      finger.rotation.x = -0.48;
-      arm.add(finger);
+    const handY = -upperLen - lowerLen * Math.cos(isMimic ? 0.12 : 0.28);
+    const handZ = lowerLen * Math.sin(isMimic ? 0.12 : 0.28);
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.03, 7, 6), skinMat);
+    palm.scale.set(0.75, 1.2, 0.85);
+    palm.position.set(0, handY, handZ);
+    arm.add(palm);
+
+    if (isMimic) {
+      for (let f = -1.5; f <= 1.5; f += 1) {
+        const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.0055, 0.036, 3, 4), skinMat);
+        finger.position.set(f * 0.012, handY - 0.036, handZ + 0.008);
+        arm.add(finger);
+      }
+    } else {
+      const clawLen = isWraith ? 0.18 : 0.125;
+      for (let f = -1.5; f <= 1.5; f += 1) {
+        const finger = new THREE.Mesh(
+          createContouredLathe(
+            [
+              [0.0022, -clawLen],
+              [0.0072, 0],
+            ],
+            5,
+          ),
+          isWraith ? clawMat : f === -0.5 || f === 0.5 ? clawMat : skinMat,
+        );
+        finger.position.set(f * 0.015, handY - 0.02, handZ + 0.016);
+        finger.rotation.x = isWraith ? -0.62 : -0.45;
+        finger.rotation.z = f * 0.14;
+        arm.add(finger);
+      }
     }
+
     return arm;
   };
+
   const leftArm = makeArm(-1);
   const rightArm = makeArm(1);
   torso.add(leftArm);
   torso.add(rightArm);
 
-  // Soft wispy shadow mist cards (replaces solid spheres!)
+  return {
+    group,
+    torso,
+    head,
+    leftArm,
+    rightArm,
+    leftLeg,
+    rightLeg,
+    eyes,
+    hairStrands,
+  };
+}
+
+/**
+ * NISHI — V5.4 Three-Form Psychological Horror Entity:
+ * Supports seamless controlled transformation between:
+ *  1. MIMIC   — almost human deceptive silhouette (~1.72m)
+ *  2. STALKER — eerie smiling cadaverous hunter in soiled cream saree (~1.98m, concept-matched)
+ *  3. WRAITH  — emaciated tattered nightmare entity with glowing hollow eyes & claws (~2.45m, concept-matched)
+ */
+export function createNishiCharacter(textures?: ProceduralTextureSet): NishiRig {
+  const root = new THREE.Group();
+
+  const mimic = buildNishiFormSubRig('mimic', textures);
+  const stalker = buildNishiFormSubRig('stalker', textures);
+  const wraith = buildNishiFormSubRig('wraith', textures);
+
+  mimic.group.visible = false;
+  stalker.group.visible = true;
+  wraith.group.visible = false;
+
+  root.add(mimic.group);
+  root.add(stalker.group);
+  root.add(wraith.group);
+
+  const forms: Record<NishiForm, NishiFormSubRig> = {
+    mimic,
+    stalker,
+    wraith,
+  };
+
+  // Ambient shadow mist tendrils (strongest in Wraith form, subtle in Stalker, off in Mimic)
   const smokeGroup = new THREE.Group();
-  smokeGroup.position.y = 1.4;
+  smokeGroup.position.y = 1.25;
   const wispMat = new THREE.MeshBasicMaterial({
     map: textures?.mistPuff ?? null,
-    color: 0x0a131c,
+    color: 0x091119,
     transparent: true,
-    opacity: 0.45,
+    opacity: 0.34,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -1717,28 +2405,86 @@ export function createNishiCharacter(textures?: ProceduralTextureSet): NishiRig 
   for (let i = 0; i < 6; i++) {
     const wisp = new THREE.Mesh(wispGeo, wispMat);
     const a = (i / 6) * Math.PI * 2;
-    wisp.position.set(Math.cos(a) * 0.5, ((i % 3) - 1) * 0.48, Math.sin(a) * 0.5);
+    wisp.position.set(Math.cos(a) * 0.48, ((i % 3) - 1) * 0.44, Math.sin(a) * 0.48);
     wisp.rotation.y = a;
     smokeGroup.add(wisp);
   }
+  smokeGroup.userData.keepWithGLB = true;
   root.add(smokeGroup);
+
+  // Controlled Form-Transition Shadow Shroud Veil (conceals visual transition smoothly instead of snapping)
+  const transitionVeil = new THREE.Group();
+  transitionVeil.position.y = 1.2;
+  transitionVeil.visible = false;
+  const veilMat = new THREE.MeshBasicMaterial({
+    map: textures?.mistPuff ?? null,
+    color: 0x05090e,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const veilGeo = new THREE.PlaneGeometry(2.1, 2.7);
+  for (let i = 0; i < 5; i++) {
+    const card = new THREE.Mesh(veilGeo, veilMat);
+    const a = (i / 5) * Math.PI;
+    card.rotation.y = a;
+    card.position.y = (i % 2 === 0 ? 0.15 : -0.1);
+    transitionVeil.add(card);
+  }
+  transitionVeil.userData.keepWithGLB = true;
+  root.add(transitionVeil);
 
   const rig: NishiRig = {
     root,
-    torso,
-    head,
-    leftArm,
-    rightArm,
-    leftLeg,
-    rightLeg,
+    torso: stalker.torso,
+    head: stalker.head,
+    leftArm: stalker.leftArm,
+    rightArm: stalker.rightArm,
+    leftLeg: stalker.leftLeg,
+    rightLeg: stalker.rightLeg,
     smokeGroup,
-    eyes,
-    hairStrands,
+    transitionVeil,
+    eyes: stalker.eyes,
+    hairStrands: stalker.hairStrands,
+    activeForm: 'stalker',
+    forms,
+    setForm(form: NishiForm) {
+      rig.activeForm = form;
+      mimic.group.visible = form === 'mimic';
+      stalker.group.visible = form === 'stalker';
+      wraith.group.visible = form === 'wraith';
+      const active = forms[form];
+      rig.torso = active.torso;
+      rig.head = active.head;
+      rig.leftArm = active.leftArm;
+      rig.rightArm = active.rightArm;
+      rig.leftLeg = active.leftLeg;
+      rig.rightLeg = active.rightLeg;
+      rig.eyes = active.eyes;
+      rig.hairStrands = active.hairStrands;
+      // Scale shadow smoke subtly per form
+      smokeGroup.visible = form !== 'mimic';
+      wispMat.opacity = form === 'wraith' ? 0.48 : form === 'stalker' ? 0.24 : 0;
+      smokeGroup.position.y = form === 'wraith' ? 1.42 : 1.1;
+    },
+    setTransitionVeil(intensity: number, timeSec: number) {
+      const clamped = THREE.MathUtils.clamp(intensity, 0, 1);
+      transitionVeil.visible = clamped > 0.02;
+      veilMat.opacity = clamped * 0.88;
+      const sc = 0.72 + clamped * 0.58;
+      transitionVeil.scale.set(sc, 0.85 + clamped * 0.3, sc);
+      transitionVeil.rotation.y = timeSec * 1.45;
+    },
     mixer: null,
   };
 
-  AssetManager.getInstance().attachImportedReplacement('char_nishi', root, {
-    targetHeight: 2.55,
+  // Manifest-gated drop-in GLB hooks for each individual Nishi form
+  const assetMgr = AssetManager.getInstance();
+  assetMgr.attachImportedReplacement('nishi_mimic', mimic.group, { targetHeight: 1.72 });
+  assetMgr.attachImportedReplacement('nishi_stalker', stalker.group, { targetHeight: 1.98 });
+  assetMgr.attachImportedReplacement('nishi_wraith', wraith.group, {
+    targetHeight: 2.45,
     onLoaded: (loaded) => {
       rig.mixer = loaded.mixer;
     },
@@ -1749,12 +2495,12 @@ export function createNishiCharacter(textures?: ProceduralTextureSet): NishiRig 
 
 /**
  * AMBIENT RURAL BANGLADESHI VILLAGER (Prologue lived-in village only):
- * Lightweight articulated villager in traditional cotton shirt/panjabi & lungi
- * for subtle everyday village presence (riverside fisherman, tea stall keeper, walker).
+ * Supports male fisherman, shopkeeper, walker, female villager in draped cotton saree,
+ * and elderly villager in faded panjabi/lungi with grey beard.
  */
 export function createAmbientVillager(
   textures: ProceduralTextureSet,
-  variant: 'fisherman' | 'shopkeeper' | 'villager' = 'villager',
+  variant: 'fisherman' | 'shopkeeper' | 'villager' | 'female_villager' | 'elderly_villager' = 'villager',
 ): THREE.Group {
   const group = new THREE.Group();
 
@@ -1771,37 +2517,71 @@ export function createAmbientVillager(
   shadow.position.y = 0.02;
   group.add(shadow);
 
-  const skinColor = variant === 'fisherman' ? 0x8a5d3e : variant === 'shopkeeper' ? 0x9b6e4e : 0x956847;
-  const shirtColor = variant === 'fisherman' ? 0x56645a : variant === 'shopkeeper' ? 0xc2b59b : 0x6f7f8c;
-  const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.74 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: variant === 'shopkeeper' ? 0x3b3f44 : 0x16181c, roughness: 0.8 });
+  const isFemale = variant === 'female_villager';
+  const isElder = variant === 'elderly_villager';
+
+  const skinColor = isFemale
+    ? 0x9e6e4c
+    : isElder
+      ? 0x8d5e3e
+      : variant === 'fisherman'
+        ? 0x926242
+        : 0x9a6a48;
+
+  const shirtColor = isFemale
+    ? 0x69332d // Deep maroon/terracotta short-sleeve blouse matching Female Villager reference
+    : isElder
+      ? 0xa59277 // Dusty pale sand-beige short-sleeve shirt matching Elderly Villager reference
+      : variant === 'shopkeeper'
+        ? 0xa49279
+        : 0x9b866b; // Earthy tan-khaki mandarin-collar shirt matching Male Villager reference
+
+  const skinMat = new THREE.MeshStandardMaterial({
+    color: skinColor,
+    normalMap: textures.skinDetailNormal,
+    normalScale: new THREE.Vector2(isElder ? 0.36 : 0.26, isElder ? 0.36 : 0.26),
+    roughness: isElder ? 0.78 : 0.72,
+  });
+  const hairMat = new THREE.MeshStandardMaterial({
+    color: isElder ? 0xc2c4c8 : variant === 'shopkeeper' ? 0x3b3f44 : 0x15171b,
+    roughness: 0.82,
+  });
   const shirtMat = new THREE.MeshStandardMaterial({
     color: shirtColor,
     normalMap: textures.clothNormal,
-    normalScale: new THREE.Vector2(0.45, 0.45),
-    roughness: 0.86,
-  });
-  const lungiMat = new THREE.MeshStandardMaterial({
-    map: textures.lungiCloth,
-    normalMap: textures.clothNormal,
-    color: variant === 'villager' ? 0xbec7d1 : 0xd0c8bc,
+    normalScale: new THREE.Vector2(0.48, 0.48),
     roughness: 0.88,
   });
+  const lowerMat = new THREE.MeshStandardMaterial({
+    map: isFemale ? textures.femaleSareeTex : isElder ? textures.boatmanLungiTex : textures.lungiCloth,
+    normalMap: textures.clothNormal,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughness: 0.88,
+    side: THREE.DoubleSide,
+  });
+  const sandalMat = new THREE.MeshStandardMaterial({ color: 0x422f22, roughness: 0.86 });
 
-  // Lower draped lungi + bare feet/sandals
+  // Lower draped ochre-mustard saree skirt (female) or checkered village lungi
   const lungi = new THREE.Mesh(
     createContouredLathe(
-      [
-        [0.21, 0.08],
-        [0.2, 0.36],
-        [0.19, 0.74],
-        [0.185, 0.9],
-      ],
-      12,
+      isFemale
+        ? [
+            [0.29, 0.04],
+            [0.245, 0.36],
+            [0.2, 0.72],
+            [0.17, 0.9],
+          ]
+        : [
+            [0.215, 0.08],
+            [0.205, 0.36],
+            [0.195, 0.74],
+            [0.188, 0.9],
+          ],
+      14,
       1.02,
-      0.84,
+      0.86,
     ),
-    lungiMat,
+    lowerMat,
   );
   lungi.castShadow = true;
   group.add(lungi);
@@ -1811,28 +2591,33 @@ export function createAmbientVillager(
   const rightLeg = new THREE.Group();
   rightLeg.position.set(0.08, 0.14, 0);
   for (const leg of [leftLeg, rightLeg]) {
-    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.05, 0.17), skinMat);
-    foot.position.set(0, -0.11, 0.03);
+    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.042, 7, 5), skinMat);
+    foot.scale.set(0.84, 0.44, 1.65);
+    foot.position.set(0, -0.105, 0.032);
     leg.add(foot);
+    const sandal = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.015, 0.185), sandalMat);
+    sandal.position.set(0, -0.125, 0.034);
+    leg.add(sandal);
     group.add(leg);
   }
 
-  // Torso
+  // Torso (leaner & gently stooped for elderly villager)
   const torso = new THREE.Group();
-  torso.position.y = 0.88;
+  torso.position.y = isFemale ? 0.86 : 0.88;
+  if (isElder) torso.rotation.x = 0.08;
   group.add(torso);
 
   const chest = new THREE.Mesh(
     createContouredLathe(
       [
-        [0.17, 0.0],
-        [0.195, 0.28],
-        [0.2, 0.44],
-        [0.15, 0.52],
+        [isFemale ? 0.155 : isElder ? 0.158 : 0.172, 0.0],
+        [isFemale ? 0.175 : isElder ? 0.18 : 0.196, 0.28],
+        [isFemale ? 0.17 : isElder ? 0.185 : 0.202, 0.44],
+        [0.145, 0.52],
         [0.08, 0.55],
       ],
       12,
-      1.04,
+      1.02,
       0.72,
     ),
     shirtMat,
@@ -1840,51 +2625,95 @@ export function createAmbientVillager(
   chest.castShadow = true;
   torso.add(chest);
 
-  if (variant !== 'villager') {
+  if (isFemale) {
+    // Diagonal ochre-mustard saree pallu with olive-charcoal border across maroon blouse (matching reference!)
+    const palluCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.145, 0.02, 0.125),
+      new THREE.Vector3(0.01, 0.26, 0.148),
+      new THREE.Vector3(-0.12, 0.48, 0.03),
+      new THREE.Vector3(-0.135, 0.16, -0.145),
+    ]);
+    const pallu = new THREE.Mesh(new THREE.TubeGeometry(palluCurve, 14, 0.052, 6, false), lowerMat);
+    pallu.scale.set(1.22, 1.0, 0.48);
+    torso.add(pallu);
+  } else if (!isElder) {
+    // Male Villager rust-red & cream gamcha draped around neck hanging down BOTH sides of chest (matching reference!)
     const gamchaMat = new THREE.MeshStandardMaterial({
       map: textures.gamchaCloth,
+      normalMap: textures.clothNormal,
       roughness: 0.88,
       side: THREE.DoubleSide,
     });
-    const gamcha = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.46, 0.25), gamchaMat);
-    gamcha.position.set(variant === 'fisherman' ? -0.13 : 0.13, 0.34, 0);
+    const neckGamchaCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.11, 0.14, 0.142),
+      new THREE.Vector3(-0.115, 0.42, 0.122),
+      new THREE.Vector3(-0.08, 0.535, -0.05),
+      new THREE.Vector3(0.08, 0.535, -0.05),
+      new THREE.Vector3(0.115, 0.42, 0.122),
+      new THREE.Vector3(0.11, 0.14, 0.142),
+    ]);
+    const gamcha = new THREE.Mesh(new THREE.TubeGeometry(neckGamchaCurve, 18, 0.036, 6, false), gamchaMat);
+    gamcha.scale.set(1.05, 1.0, 0.65);
+    gamcha.castShadow = true;
     torso.add(gamcha);
   }
 
   const head = buildSculptedHead(skinMat, hairMat, {
-    hasBeard: variant === 'shopkeeper',
+    jawWidth: isFemale ? 0.86 : isElder ? 0.94 : 1.0,
+    hasBeard: isElder || variant === 'shopkeeper',
+    hasStubble: !isFemale && !isElder && variant !== 'shopkeeper',
+    isElderly: isElder,
     beardMat: hairMat,
   });
   head.position.set(0, 0.54, 0.01);
   torso.add(head);
 
   const hairCap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.115, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    new THREE.SphereGeometry(0.116, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.58),
     hairMat,
   );
   hairCap.position.set(0, 0.226, -0.01);
   head.add(hairCap);
 
+  if (isFemale) {
+    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.064, 8, 7), hairMat);
+    bun.position.set(0, 0.175, -0.122);
+    head.add(bun);
+    // Tiny nose pin detail matching Female Villager reference
+    const nosePin = new THREE.Mesh(
+      new THREE.SphereGeometry(0.004, 5, 4),
+      new THREE.MeshStandardMaterial({ color: 0xd9c28a, roughness: 0.25, metalness: 0.85 }),
+    );
+    nosePin.position.set(-0.013, 0.165, 0.122);
+    head.add(nosePin);
+  }
+
   const leftArm = new THREE.Group();
-  leftArm.position.set(-0.21, 0.44, 0);
+  leftArm.position.set(-0.2, 0.44, 0);
   const rightArm = new THREE.Group();
-  rightArm.position.set(0.21, 0.44, 0);
+  rightArm.position.set(0.2, 0.44, 0);
+  const darkBangleMat = new THREE.MeshStandardMaterial({ color: 0x3b2622, roughness: 0.42, metalness: 0.45 });
   for (const [arm, side] of [
     [leftArm, -1],
     [rightArm, 1],
   ] as const) {
-    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.038, 0.26, 7), shirtMat);
-    upper.position.y = -0.12;
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.036, 0.23, 7), shirtMat);
+    upper.position.y = -0.11;
     arm.add(upper);
-    const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.028, 0.24, 7), skinMat);
-    lower.position.set(0, -0.34, 0.04);
-    lower.rotation.x = -0.35;
+    const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.025, 0.24, 7), skinMat);
+    lower.position.set(0, -0.32, 0.035);
+    lower.rotation.x = -0.28;
     arm.add(lower);
+    if (isFemale) {
+      const bangle = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.004, 5, 10), darkBangleMat);
+      bangle.rotation.x = Math.PI / 2;
+      bangle.position.set(0, -0.39, 0.055);
+      arm.add(bangle);
+    }
     arm.rotation.z = side * 0.12;
     torso.add(arm);
   }
 
-  // Optional subtle prop for fisherman (bamboo basket)
   if (variant === 'fisherman') {
     const basket = new THREE.Mesh(
       new THREE.CylinderGeometry(0.18, 0.12, 0.24, 10),
@@ -1893,6 +2722,20 @@ export function createAmbientVillager(
     basket.position.set(0.32, 0.12, 0.16);
     basket.castShadow = true;
     group.add(basket);
+  } else if (isElder) {
+    const cane = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.015, 0.012, 0.96, 6),
+      new THREE.MeshStandardMaterial({ color: 0x4b3421, roughness: 0.8 }),
+    );
+    cane.position.set(0.24, 0.48, 0.18);
+    cane.castShadow = true;
+    group.add(cane);
+  }
+
+  if (isFemale) {
+    group.scale.setScalar(0.94);
+  } else if (isElder) {
+    group.scale.setScalar(0.96);
   }
 
   group.userData.villagerRig = { torso, head, leftArm, rightArm, leftLeg, rightLeg };

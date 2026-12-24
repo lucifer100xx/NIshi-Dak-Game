@@ -43,7 +43,16 @@ export interface ProceduralTextureSet {
   // Character Fabrics & Cultural Props
   gamchaCloth: THREE.CanvasTexture;
   lungiCloth: THREE.CanvasTexture;
+  boatmanLungiTex: THREE.CanvasTexture;
   clothNormal: THREE.CanvasTexture;
+  skinDetailNormal: THREE.CanvasTexture;
+  mayaKameezTex: THREE.CanvasTexture;
+  mayaDupattaTex: THREE.CanvasTexture;
+  dadiSareeTex: THREE.CanvasTexture;
+  femaleSareeTex: THREE.CanvasTexture;
+  nishiMimicSareeTex: THREE.CanvasTexture;
+  nishiStalkerSareeTex: THREE.CanvasTexture;
+  nishiWraithSareeTex: THREE.CanvasTexture;
   bengaliCalendar: THREE.CanvasTexture;
   familyPhotoTex: THREE.CanvasTexture;
   zamindarPortraits: [THREE.CanvasTexture, THREE.CanvasTexture, THREE.CanvasTexture];
@@ -1004,28 +1013,53 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const palmFrond = reg(configureTexture(createPalmFrondCanvas(), true, maxAnisotropy, 1, 1, true));
   const waterHyacinthTex = reg(configureTexture(createWaterHyacinthCanvas(), true, maxAnisotropy, 1, 1, true));
 
-  // 11. Traditional Fabrics (Gamcha, Checkered Lungi, Cloth Weave Normal)
-  const [gamC, gCtx] = makeCanvas(128, 128);
-  gCtx.fillStyle = '#852420';
-  gCtx.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 128; i += 16) {
-    gCtx.fillStyle = i % 32 === 0 ? 'rgba(235, 208, 168, 0.42)' : 'rgba(24, 62, 36, 0.5)';
-    gCtx.fillRect(i, 0, 5, 128);
-    gCtx.fillRect(0, i, 128, 5);
+  // 11. Traditional Fabrics & V5.6 Reference-Matched Character Cloth / Skin Micro-Detail
+  const [gamC, gCtx] = makeCanvas(256, 256);
+  gCtx.fillStyle = '#9b4638';
+  gCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 256; i += 16) {
+    gCtx.fillStyle = i % 32 === 0 ? 'rgba(222, 206, 178, 0.72)' : 'rgba(64, 34, 28, 0.44)';
+    gCtx.fillRect(i, 0, 6, 256);
+    gCtx.fillRect(0, i, 256, 6);
+  }
+  for (let i = 8; i < 256; i += 32) {
+    gCtx.fillStyle = 'rgba(42, 68, 56, 0.35)';
+    gCtx.fillRect(i, 0, 3, 256);
+    gCtx.fillRect(0, i, 256, 3);
   }
   const gamchaCloth = reg(configureTexture(gamC, true, maxAnisotropy, 1, 1));
 
-  const [lunC, lCtx] = makeCanvas(128, 128);
-  lCtx.fillStyle = '#223548';
-  lCtx.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 128; i += 16) {
-    lCtx.fillStyle = i % 32 === 0 ? 'rgba(130, 152, 168, 0.28)' : 'rgba(14, 22, 32, 0.55)';
-    lCtx.fillRect(i, 0, 4, 128);
-    lCtx.fillRect(0, i, 128, 4);
+  const [lunC, lCtx] = makeCanvas(256, 256);
+  lCtx.fillStyle = '#3c5058';
+  lCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 256; i += 20) {
+    lCtx.fillStyle = i % 40 === 0 ? 'rgba(178, 186, 184, 0.24)' : 'rgba(22, 34, 42, 0.45)';
+    lCtx.fillRect(i, 0, 4, 256);
+    lCtx.fillRect(0, i, 256, 4);
   }
-  lCtx.fillStyle = 'rgba(165, 92, 52, 0.35)';
-  lCtx.fillRect(0, 108, 128, 10);
-  const lungiCloth = reg(configureTexture(lunC, true, maxAnisotropy, 2, 2));
+  lCtx.fillStyle = 'rgba(208, 198, 178, 0.56)';
+  lCtx.fillRect(0, 214, 256, 8);
+  lCtx.fillRect(0, 228, 256, 6);
+  const lungiCloth = reg(configureTexture(lunC, true, maxAnisotropy, 2, 1));
+
+  // Boatman & Elderly Villager faded slate-teal checkered lungi with pale horizontal hem stripes
+  const [bLunC, blCtx] = makeCanvas(256, 256);
+  blCtx.fillStyle = '#33545c';
+  blCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 256; i += 16) {
+    blCtx.fillStyle = i % 32 === 0 ? 'rgba(182, 190, 172, 0.28)' : 'rgba(18, 36, 42, 0.44)';
+    blCtx.fillRect(i, 0, 3, 256);
+    blCtx.fillRect(0, i, 256, 3);
+  }
+  for (let s = 0; s < 160; s++) {
+    blCtx.fillStyle = 'rgba(84, 66, 46, 0.14)';
+    blCtx.fillRect(hash2(s, 3) * 256, 150 + hash2(s, 7) * 100, 10, 8);
+  }
+  blCtx.fillStyle = 'rgba(205, 194, 170, 0.65)';
+  blCtx.fillRect(0, 210, 256, 7);
+  blCtx.fillRect(0, 222, 256, 5);
+  blCtx.fillRect(0, 232, 256, 6);
+  const boatmanLungiTex = reg(configureTexture(bLunC, true, maxAnisotropy, 2, 1));
 
   const [clHC, clHCtx] = makeCanvas(128, 128);
   clHCtx.fillStyle = '#808080';
@@ -1037,6 +1071,143 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     }
   }
   const clothNormal = reg(configureTexture(heightCanvasToNormalCanvas(clHC, 1.4), false, maxAnisotropy, 3, 3));
+
+  // Subtle organic skin micro-pore normal map (eliminates plastic smooth look on character skin)
+  const [skHC, skHCtx] = makeCanvas(128, 128);
+  skHCtx.fillStyle = '#808080';
+  skHCtx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 620; i++) {
+    const sx = hash2(i, 19) * 128;
+    const sy = hash2(i, 23) * 128;
+    const v = i % 2 === 0 ? 142 : 114;
+    skHCtx.fillStyle = `rgb(${v},${v},${v})`;
+    skHCtx.fillRect(sx, sy, 2, 2);
+  }
+  const skinDetailNormal = reg(configureTexture(heightCanvasToNormalCanvas(skHC, 0.85), false, maxAnisotropy, 2, 2));
+
+  // Maya Rahman's muted forest-teal embroidered cotton salwar kameez
+  const [mkC, mkCtx] = makeCanvas(256, 256);
+  mkCtx.fillStyle = '#3b534b';
+  mkCtx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 4) {
+    mkCtx.fillStyle = y % 8 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.05)';
+    mkCtx.fillRect(0, y, 256, 2);
+  }
+  // Fine beige woven hem embroidery bands matching reference
+  mkCtx.fillStyle = '#b69c74';
+  mkCtx.fillRect(0, 222, 256, 4);
+  mkCtx.fillRect(0, 238, 256, 4);
+  for (let x = 4; x < 256; x += 12) {
+    mkCtx.fillRect(x, 229, 5, 5);
+  }
+  const mayaKameezTex = reg(configureTexture(mkC, true, maxAnisotropy, 2, 1));
+
+  // Maya's warm sand-beige woven cotton dupatta with teal end-stripes
+  const [mdC, mdCtx] = makeCanvas(128, 256);
+  mdCtx.fillStyle = '#b89c74';
+  mdCtx.fillRect(0, 0, 128, 256);
+  for (let y = 0; y < 256; y += 3) {
+    mdCtx.fillStyle = y % 6 === 0 ? 'rgba(255,244,220,0.08)' : 'rgba(65,50,32,0.08)';
+    mdCtx.fillRect(0, y, 128, 1.5);
+  }
+  mdCtx.fillStyle = '#4f6259';
+  mdCtx.fillRect(0, 214, 128, 7);
+  mdCtx.fillRect(0, 228, 128, 5);
+  mdCtx.fillRect(0, 240, 128, 4);
+  const mayaDupattaTex = reg(configureTexture(mdC, true, maxAnisotropy, 1, 1));
+
+  // Dadi's charcoal-taupe handloom cotton saree with broad oatmeal-beige woven border
+  const [dsC, dsCtx] = makeCanvas(256, 256);
+  dsCtx.fillStyle = '#524a42';
+  dsCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 256; i += 4) {
+    dsCtx.fillStyle = i % 8 === 0 ? 'rgba(218, 204, 180, 0.06)' : 'rgba(20, 16, 14, 0.08)';
+    dsCtx.fillRect(i, 0, 2, 256);
+    dsCtx.fillRect(0, i, 256, 2);
+  }
+  dsCtx.fillStyle = '#a58e6d';
+  dsCtx.fillRect(0, 218, 256, 18);
+  dsCtx.fillStyle = '#524a42';
+  dsCtx.fillRect(0, 224, 256, 3);
+  dsCtx.fillRect(0, 230, 256, 2);
+  const dadiSareeTex = reg(configureTexture(dsC, true, maxAnisotropy, 2, 1));
+
+  // Female Villager's warm ochre-mustard cotton saree with olive-charcoal woven border
+  const [fsC, fsCtx] = makeCanvas(256, 256);
+  fsCtx.fillStyle = '#96733e';
+  fsCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 256; i += 5) {
+    fsCtx.fillStyle = i % 10 === 0 ? 'rgba(232, 200, 130, 0.08)' : 'rgba(56, 40, 18, 0.09)';
+    fsCtx.fillRect(0, i, 256, 2);
+  }
+  fsCtx.fillStyle = '#4b4c3e';
+  fsCtx.fillRect(0, 212, 256, 26);
+  fsCtx.fillStyle = '#b99658';
+  fsCtx.fillRect(0, 219, 256, 4);
+  fsCtx.fillRect(0, 228, 256, 3);
+  const femaleSareeTex = reg(configureTexture(fsC, true, maxAnisotropy, 2, 1));
+
+  // Nishi Form 1 (Mimic): dark soiled charcoal-olive floral cotton saree with faded maroon-gold border
+  const [nmC, nmCtx] = makeCanvas(256, 256);
+  nmCtx.fillStyle = '#3a362e';
+  nmCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 42; i++) {
+    const fx = hash2(i, 41) * 240 + 8;
+    const fy = hash2(i, 43) * 195 + 8;
+    nmCtx.fillStyle = 'rgba(130, 118, 92, 0.22)';
+    nmCtx.beginPath();
+    nmCtx.arc(fx, fy, 4.5, 0, Math.PI * 2);
+    nmCtx.fill();
+    nmCtx.fillStyle = 'rgba(84, 52, 46, 0.26)';
+    nmCtx.beginPath();
+    nmCtx.arc(fx + 5, fy + 4, 3, 0, Math.PI * 2);
+    nmCtx.fill();
+  }
+  nmCtx.fillStyle = '#5e342d';
+  nmCtx.fillRect(0, 214, 256, 26);
+  nmCtx.fillStyle = '#8d754e';
+  nmCtx.fillRect(0, 220, 256, 4);
+  nmCtx.fillRect(0, 232, 256, 3);
+  const nishiMimicSareeTex = reg(configureTexture(nmC, true, maxAnisotropy, 2, 1));
+
+  // Nishi Form 2 (Stalker): soiled damp cream saree with earthy mud stains & faded dark maroon border
+  const [nsC, nsCtx] = makeCanvas(256, 256);
+  nsCtx.fillStyle = '#8f8372';
+  nsCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 55; i++) {
+    const sx = hash2(i, 61) * 256;
+    const sy = hash2(i, 67) * 256;
+    const sr = 10 + hash2(i, 71) * 24;
+    const g = nsCtx.createRadialGradient(sx, sy, 2, sx, sy, sr);
+    g.addColorStop(0, 'rgba(48, 38, 28, 0.38)');
+    g.addColorStop(1, 'rgba(48, 38, 28, 0)');
+    nsCtx.fillStyle = g;
+    nsCtx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+  }
+  nsCtx.fillStyle = '#522b28';
+  nsCtx.fillRect(0, 218, 256, 24);
+  nsCtx.fillStyle = '#7b6c58';
+  nsCtx.fillRect(0, 224, 256, 4);
+  const nishiStalkerSareeTex = reg(configureTexture(nsC, true, maxAnisotropy, 2, 1));
+
+  // Nishi Form 3 (Wraith): shredded mud-and-blood-stained cream tattered saree
+  const [nwC, nwCtx] = makeCanvas(256, 256);
+  nwCtx.fillStyle = '#8a7e70';
+  nwCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 65; i++) {
+    const sx = hash2(i, 83) * 256;
+    const sy = hash2(i, 89) * 256;
+    const sr = 12 + hash2(i, 97) * 28;
+    const isBlood = i % 4 === 0;
+    const g = nwCtx.createRadialGradient(sx, sy, 2, sx, sy, sr);
+    g.addColorStop(0, isBlood ? 'rgba(68, 18, 16, 0.54)' : 'rgba(34, 28, 22, 0.5)');
+    g.addColorStop(1, 'rgba(34, 28, 22, 0)');
+    nwCtx.fillStyle = g;
+    nwCtx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+  }
+  nwCtx.fillStyle = '#482220';
+  nwCtx.fillRect(0, 220, 256, 22);
+  const nishiWraithSareeTex = reg(configureTexture(nwC, true, maxAnisotropy, 2, 1));
 
   // 12. Cultural & Story Props (Calendar, Family Photo, Zamindar Portraits)
   const [calC, calCtx] = makeCanvas(192, 256);
@@ -1277,7 +1448,16 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     waterHyacinthTex,
     gamchaCloth,
     lungiCloth,
+    boatmanLungiTex,
     clothNormal,
+    skinDetailNormal,
+    mayaKameezTex,
+    mayaDupattaTex,
+    dadiSareeTex,
+    femaleSareeTex,
+    nishiMimicSareeTex,
+    nishiStalkerSareeTex,
+    nishiWraithSareeTex,
     bengaliCalendar,
     familyPhotoTex,
     zamindarPortraits,

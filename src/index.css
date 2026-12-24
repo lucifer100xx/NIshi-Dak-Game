@@ -7,6 +7,10 @@
     --font-bengali-serif: 'Noto Serif Bengali', 'Noto Sans Bengali', serif;
     --font-ui: 'DM Sans', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --sat: env(safe-area-inset-top, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+    --sal: env(safe-area-inset-left, 0px);
+    --sar: env(safe-area-inset-right, 0px);
   }
 
   html,
@@ -14,6 +18,8 @@
   #root {
     width: 100%;
     height: 100%;
+    height: 100vh;
+    height: 100dvh;
     margin: 0;
     padding: 0;
     overflow: hidden;
@@ -21,9 +27,7 @@
     color: #e6e8ea;
     font-family: var(--font-ui);
     overscroll-behavior: none;
-    touch-action: none;
-    -webkit-user-select: none;
-    user-select: none;
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
@@ -33,12 +37,12 @@
 
 .font-bengali {
   font-family: var(--font-bengali);
-  line-height: 1.6;
+  line-height: 1.55;
 }
 
 .font-bengali-serif {
   font-family: var(--font-bengali-serif);
-  line-height: 1.65;
+  line-height: 1.6;
 }
 
 .font-mono-num {
@@ -46,51 +50,116 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Gameplay surface only: prevents accidental browser zoom/scroll/selection during touch play */
+.nishi-play-surface {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Scrollable UI panels (menus, settings, journal, puzzles): preserves native smooth touch scrolling */
+.nishi-scroll-surface {
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+/* Safe-area padding utilities */
+.nishi-safe-top {
+  padding-top: max(0.5rem, var(--sat));
+}
+
+.nishi-safe-bottom {
+  padding-bottom: max(0.5rem, var(--sab));
+}
+
+.nishi-safe-x {
+  padding-left: max(0.75rem, var(--sal));
+  padding-right: max(0.75rem, var(--sar));
+}
+
+/* Responsive Bengali & English subtitle sizing using clamp() */
+.nishi-sub-small {
+  font-size: clamp(13px, 1.9vw + 0.35rem, 15px);
+  line-height: 1.45;
+}
+
+.nishi-sub-normal {
+  font-size: clamp(14.5px, 2.2vw + 0.35rem, 17px);
+  line-height: 1.48;
+}
+
+.nishi-sub-large {
+  font-size: clamp(16px, 2.5vw + 0.4rem, 19.5px);
+  line-height: 1.5;
+}
+
+.nishi-sub-xlarge {
+  font-size: clamp(18px, 2.8vw + 0.45rem, 22px);
+  line-height: 1.52;
+}
+
 /* Subtle film grain overlay (pure CSS, no backdrop-filter) */
 .film-grain {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 0);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.032) 1px, transparent 0);
   background-size: 4px 4px;
   pointer-events: none;
 }
 
-/* Custom range slider for horror settings menu */
+/* Custom range slider for horror settings menu (larger 20px thumb for touch comfort) */
 input[type='range'].nishi-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 4px;
-  background: rgba(130, 156, 176, 0.22);
-  border-radius: 2px;
+  height: 6px;
+  background: rgba(130, 156, 176, 0.24);
+  border-radius: 3px;
   outline: none;
+  touch-action: pan-x;
 }
 
 input[type='range'].nishi-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
   background: #ffb65c;
   cursor: pointer;
-  border: 1px solid #080a0c;
+  border: 1.5px solid #080a0c;
 }
 
 input[type='range'].nishi-slider::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border-radius: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
   background: #ffb65c;
   cursor: pointer;
-  border: 1px solid #080a0c;
+  border: 1.5px solid #080a0c;
 }
 
-/* Portrait guidance on narrow mobile devices */
-@media (max-width: 640px) and (orientation: portrait) {
-  .portrait-hint {
-    display: flex;
+/* Animated phone rotation icon for portrait orientation prompt */
+@keyframes nishiRotatePhone {
+  0%,
+  20% {
+    transform: rotate(0deg);
+  }
+  55%,
+  80% {
+    transform: rotate(-90deg);
+  }
+  100% {
+    transform: rotate(0deg);
   }
 }
-@media not ((max-width: 640px) and (orientation: portrait)) {
-  .portrait-hint {
-    display: none;
+
+.nishi-rotate-phone-anim {
+  animation: nishiRotatePhone 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nishi-rotate-phone-anim {
+    animation: none;
+    transform: rotate(-90deg);
   }
 }

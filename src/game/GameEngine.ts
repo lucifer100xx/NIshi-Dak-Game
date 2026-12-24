@@ -4,7 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { AssetManager } from '../assets/AssetManager';
-import { createArifCharacter, createNishiCharacter } from '../assets/CharacterBuilder';
+import { createArifCharacter, createMayaCharacter, createNishiCharacter } from '../assets/CharacterBuilder';
 import { setSharedFoliageTextures } from '../assets/EnvironmentBuilder';
 import { setSharedModelTextures } from '../assets/ProceduralModels';
 import { createProceduralTextures, ProceduralTextureSet } from '../assets/ProceduralTextures';
@@ -38,6 +38,7 @@ import {
   CONTEXTUAL_INNER_MONOLOGUES,
   MEMORY_FLASHBACKS,
   OPENING_BOAT_DIALOGUE,
+  PROLOGUE_VILLAGER_DIALOGUES,
   RESIDENCE_INTERACTION_LINES,
 } from './StoryContent';
 import {
@@ -60,7 +61,9 @@ import {
   HUDSnapshot,
   InteractableHint,
   JournalEntry,
+  LoadingProgressHUD,
   LocalizedText,
+  NishiForm,
   SaveData,
   StoryFlags,
   SubtitleHistoryEntry,
@@ -176,6 +179,8 @@ export class GameEngine {
   private chapterSummary: HUDSnapshot['chapterSummary'] = null;
   private endingInfo: EndingInfo | null = null;
   private webglError: string | null = null;
+  private isReplayMode = false;
+  private loadingProgress: LoadingProgressHUD | null = null;
 
   // Trigger deduplication & tracked story timeouts (prevents stale callbacks on chapter switch!)
   private triggeredEvents = new Set<string>();
@@ -207,18 +212,31 @@ export class GameEngine {
   private readonly _boatLookTarget = new THREE.Vector3();
   private readonly _seatAnchor = new THREE.Vector3();
 
-  // Loop management
+  // Loop & mobile lifecycle management
   private frameId = 0;
   private disposed = false;
   private lastTime = 0;
+  private lastRenderTime = 0;
   private elapsed = 0;
   private hudSyncTimer = 0;
   private lowFpsTimer = 0;
+  private adaptiveCooldown = 0;
   private smoothedFps = 60;
   private fpsLowWarning = false;
+  private orientationPaused = false;
+  private contextLost = false;
+  private lastViewportW = 0;
+  private lastViewportH = 0;
+  private resizeRafId = 0;
+  private resizeObserver: ResizeObserver | null = null;
 
   private onResizeBound: () => void;
   private onVisibilityBound: () => void;
+  private onPageHideBound: () => void;
+  private onFullscreenBound: () => void;
+  private dangerResolutionTimer = 0;
+  private wasChasedLastFrame = false;
+  private lanternClinkTimer = 3.2;
 
   constructor(
     container: HTMLElement,
@@ -246,6 +264,10 @@ export class GameEngine {
     this.audio = new AudioManager();
     this.voiceEngine = new VoiceAudioEngine(this.audio);
     this.voiceEngine.setFallbackMode(this.settings.voiceFallbackMode);
+    this.voiceEngine.setAccessibilityOptions(
+      this.settings.reducedHorrorIntensity,
+      this.settings.reducedLoudSounds,
+    );
     void this.voiceEngine.loadManifest();
     this.dialogueController = new DialogueController(
       this.voiceEngine,
@@ -268,8 +290,22 @@ export class GameEngine {
 
     void AssetManager.getInstance().loadManifest();
 
-    this.onResizeBound = this.handleResize.bind(this);
+    this.onResizeBound = this.scheduleResize.bind(this);
     this.onVisibilityBound = this.handleVisibilityChange.bind(this);
+    this.onPageHideBound = () => {
+      if (this.gameState === 'PLAYING') {
+        this.pauseGame();
+      } else {
+        this.input.clearAll();
+        this.audio.suspendForBackground();
+      }
+    };
+    this.onFullscreenBound = () => {
+      this.scheduleResize();
+      if (!document.hidden && !this.orientationPaused && this.gameState !== 'PAUSED') {
+        this.audio.unlock();
+      }
+    };
 
     this.initRenderer();
   }
@@ -300,7 +336,9 @@ export class GameEngine {
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = 1.05 * this.settings.brightness;
-      this.renderer.setSize(w, h);
+      this.renderer.setSize(w, h, false);
+      this.lastViewportW = w;
+      this.lastViewportH = h;
       this.applyPixelRatio();
 
       this.renderer.shadowMap.enabled = !this.isSoftwareGl && effQuality !== 'low';
@@ -315,11 +353,19 @@ export class GameEngine {
 
       canvas.addEventListener('webglcontextlost', (e) => {
         e.preventDefault();
-        this.webglError = 'WebGL graphics context was interrupted. Click Reload to restore.';
+        this.contextLost = true;
+        this.input.clearAll();
+        this.audio.suspendForBackground();
+        this.webglError = 'WebGL graphics context was interrupted. Tap Reload or wait for recovery.';
         this.emitHUD();
       });
       canvas.addEventListener('webglcontextrestored', () => {
+        this.contextLost = false;
         this.webglError = null;
+        this.handleResize();
+        if (!document.hidden && !this.orientationPaused && this.gameState !== 'PAUSED') {
+          this.audio.resumeFromBackground();
+        }
         this.emitHUD();
       });
 
@@ -344,10 +390,101 @@ export class GameEngine {
       this.loadMenuScene();
 
       window.addEventListener('resize', this.onResizeBound);
+      window.addEventListener('orientationchange', this.onResizeBound);
+      window.visualViewport?.addEventListener('resize', this.onResizeBound);
+      window.addEventListener('pagehide', this.onPageHideBound);
       document.addEventListener('visibilitychange', this.onVisibilityBound);
+      document.addEventListener('fullscreenchange', this.onFullscreenBound);
+      if (typeof ResizeObserver !== 'undefined') {
+        this.resizeObserver = new ResizeObserver(() => this.scheduleResize());
+        this.resizeObserver.observe(this.container);
+      }
 
       this.lastTime = performance.now();
+      this.lastRenderTime = this.lastTime;
       this.tick();
+
+      // Dev-only QA inspection helper (NEVER active in production builds, always uses replayMode so primary save is untouched)
+      if (import.meta.env.DEV) {
+        (window as unknown as Record<string, unknown>).__NISHI_QA__ = {
+          jumpChapter: (cid: ChapterId) => {
+            this.replayChapter(cid, false);
+          },
+          skipDialogue: () => {
+            this.skipDialogue();
+          },
+          skipCinematic: () => {
+            this.skipCinematic();
+          },
+          teleportPlayer: (x: number, z = 0) => {
+            this.player?.position.set(x, 0, z);
+            if (this.player) {
+              this.player.rig.root.position.set(x, 0, z);
+            }
+          },
+          setOutfit: (outfit: ArifOutfitId, wetness = 0.08, dirt = 0.04) => {
+            this.currentOutfit = outfit;
+            this.wetness = wetness;
+            this.dirtWear = dirt;
+            this.player?.rig.wardrobe.applyAppearance(outfit, wetness, dirt);
+            this.emitHUD();
+          },
+          setLantern: (on: boolean) => {
+            if (!this.player) return;
+            this.flags.gotLantern = true;
+            this.lantern.configure(true, on, 100);
+            this.lantern.update(0.016, this.player.rig.lanternRig, this.settings.brightness, this.settings.reducedFlashing);
+            this.emitHUD();
+          },
+          setUmbrella: (open: boolean) => {
+            if (!this.player) return;
+            this.umbrellaAvailable = true;
+            this.umbrellaState = open ? 'open' : 'stowed';
+            this.player.umbrellaOpenProgress = open ? 1 : 0;
+            this.player.rig.umbrellaRig.setOpenAmount(open ? 1 : 0, open ? 0.65 : 0, 0.016);
+            this.emitHUD();
+          },
+          previewNishi: (form: NishiForm, dx = 2.6, dz = 0.15, veilIntensity = 0) => {
+            if (!this.enemy || !this.player) return;
+            const nx = this.player.position.x + dx;
+            const nz = this.player.position.z + dz;
+            this.enemy.configure({
+              active: true,
+              state: 'LISTENING',
+              x: nx,
+              z: nz,
+              graceSec: 120,
+              form,
+            });
+            this.enemy.rig.root.visible = true;
+            this.enemy.rig.root.position.set(nx, 0, nz);
+            this.enemy.rig.root.rotation.y = dx >= 0 ? -Math.PI / 2 : Math.PI / 2;
+            this.enemy.rig.setForm(form);
+            if (veilIntensity > 0) {
+              this.enemy.rig.setTransitionVeil(veilIntensity, 1.2);
+            }
+            this.emitHUD();
+          },
+          triggerNishiTransform: (targetForm: NishiForm) => {
+            this.enemy?.transitionToForm(targetForm, false);
+          },
+          getStats: () => ({
+            gameState: this.gameState,
+            chapter: this.chapter,
+            isReplayMode: this.isReplayMode,
+            playerPos: this.player
+              ? { x: +this.player.position.x.toFixed(2), y: +this.player.position.y.toFixed(2), z: +this.player.position.z.toFixed(2) }
+              : null,
+            enemyForm: this.enemy?.form ?? null,
+            enemyState: this.enemy?.state ?? null,
+            hidingSpots: this.collision.hidingSpots.length,
+            fps: Math.round(this.smoothedFps),
+            drawCalls: this.renderer?.info.render.calls ?? 0,
+            triangles: this.renderer?.info.render.triangles ?? 0,
+            isSoftwareGl: this.isSoftwareGl,
+          }),
+        };
+      }
     } catch (err) {
       this.webglError =
         err instanceof Error
@@ -357,14 +494,27 @@ export class GameEngine {
     }
   }
 
+  private isTouchHardware(): boolean {
+    return (
+      'ontouchstart' in window ||
+      navigator.maxTouchPoints > 0 ||
+      (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches)
+    );
+  }
+
   private resolveEffectiveQuality(): EffectiveGraphicsQuality {
     if (this.isSoftwareGl || this.adaptiveLowQuality) return 'low';
     if (this.settings.graphics !== 'auto') return this.settings.graphics;
-    const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+    const isTouch = this.isTouchHardware();
     const cores = navigator.hardwareConcurrency || 4;
-    if (isTouch && cores <= 4) return 'medium';
+    const deviceMem = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 6;
+    if (isTouch) {
+      // Mobile GPUs prioritize thermal stability and smooth frame pacing over desktop pixel counts
+      if (cores <= 4 || deviceMem <= 4) return 'low';
+      return 'medium';
+    }
     // Capable desktop GPUs target High by default on Auto for balanced shaders, shadows & smooth FPS
-    if (!isTouch && cores >= 4) return 'high';
+    if (cores >= 4) return 'high';
     return 'medium';
   }
 
@@ -391,10 +541,20 @@ export class GameEngine {
   private applyPixelRatio(): void {
     if (!this.renderer) return;
     const effQuality = this.resolveEffectiveQuality();
-    const baseDpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const isTouch = this.isTouchHardware();
+    const mobileCap =
+      effQuality === 'low'
+        ? 1.0
+        : effQuality === 'medium'
+          ? 1.25
+          : effQuality === 'high'
+            ? 1.5
+            : 1.75;
+    const maxAllowedDpr = isTouch ? mobileCap : 2.0;
+    const baseDpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxAllowedDpr);
     const qualityMult =
-      effQuality === 'low' ? 0.78 : effQuality === 'medium' ? 0.92 : effQuality === 'high' ? 1.0 : 1.05;
-    const pr = Math.min(2, Math.max(0.5, baseDpr * this.settings.resolutionScale * qualityMult));
+      effQuality === 'low' ? 0.8 : effQuality === 'medium' ? 0.94 : effQuality === 'high' ? 1.0 : 1.05;
+    const pr = Math.min(maxAllowedDpr, Math.max(0.5, baseDpr * this.settings.resolutionScale * qualityMult));
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : pr);
   }
 
@@ -412,6 +572,7 @@ export class GameEngine {
     this.input.touchSensitivity = next.touchSensitivity;
     this.audio.applySettings(next);
     this.voiceEngine.setFallbackMode(next.voiceFallbackMode);
+    this.voiceEngine.setAccessibilityOptions(next.reducedHorrorIntensity, next.reducedLoudSounds);
 
     const effQuality = this.resolveEffectiveQuality();
     if (this.renderer) {
@@ -660,6 +821,7 @@ export class GameEngine {
   }
 
   public startNewGame(nightmareMode = false): void {
+    this.isReplayMode = false;
     this.audio.init(this.settings);
     const effDiff: DifficultyMode = nightmareMode ? 'nightmare' : this.settings.difficulty ?? 'normal';
     const initial = createInitialSave('prologue', effDiff === 'nightmare');
@@ -672,20 +834,22 @@ export class GameEngine {
     profile.totalPlaySessions += 1;
     SaveManager.saveProfile(profile);
     SaveManager.saveGame(initial);
-    this.loadFromSave(initial, true);
+    this.loadFromSaveWithScreen(initial, true);
   }
 
   public continueGame(): void {
+    this.isReplayMode = false;
     this.audio.init(this.settings);
     const saved = SaveManager.loadGame();
     if (saved) {
-      this.loadFromSave(saved, false);
+      this.loadFromSaveWithScreen(saved, false);
     } else {
       this.startNewGame(false);
     }
   }
 
-  public startChapter(chapterId: ChapterId, nightmareMode = false): void {
+  public startChapter(chapterId: ChapterId, nightmareMode = false, replayMode = false): void {
+    this.isReplayMode = replayMode;
     this.audio.init(this.settings);
     const effDiff: DifficultyMode = nightmareMode ? 'nightmare' : this.settings.difficulty ?? 'normal';
     const fresh = createInitialSave(chapterId, effDiff === 'nightmare');
@@ -696,24 +860,123 @@ export class GameEngine {
       fresh.assistedCompletions = existing.assistedCompletions ?? [];
       fresh.unlockedMemories = existing.unlockedMemories ?? [];
     }
-    SaveManager.saveGame(fresh);
-    this.loadFromSave(fresh, chapterId === 'prologue');
+    // Replay Mode strictly protects the player's main campaign save from being overwritten!
+    if (!replayMode) {
+      SaveManager.saveGame(fresh);
+    }
+    this.loadFromSaveWithScreen(fresh, chapterId === 'prologue');
+  }
+
+  public replayChapter(chapterId: ChapterId, nightmareMode = false): void {
+    this.startChapter(chapterId, nightmareMode, true);
+  }
+
+  private loadFromSaveWithScreen(save: SaveData, playOpeningCutscene: boolean): void {
+    const tips: LocalizedText[] = [
+      {
+        bn: 'দাদির সাবধানবাণী: মধ্যরাতে চেনা কণ্ঠে ডাক শুনলে কখনোই উত্তর দিও না।',
+        en: 'Dadi’s Warning: Never answer a familiar voice calling from the dark after midnight.',
+      },
+      {
+        bn: 'লুকানোর পর হারিকেন [F] নিভিয়ে দাও, আর [Q]/[R] বা [A]/[D] চেপে সাবধানে বাইরে উঁকি দাও।',
+        en: 'Douse your lantern [F] while hidden, and hold [Q]/[R] or [A]/[D] to carefully peek outside.',
+      },
+      {
+        bn: 'নিশির প্রকৃত রূপের বদল ঘটলে আতঙ্কিত না হয়ে কাছের আলমারি, বাঁশঝাড় বা খড়ের গাদায় আশ্রয় নাও।',
+        en: 'When Nishi shifts form, stay calm and slip into a nearby wardrobe, bamboo thicket, or haystack.',
+      },
+      {
+        bn: 'জার্নাল [Tab] খুলে চিঠি, ছবি আর ডায়েরি ঘুরিয়ে-জুম করে পরীক্ষা করো।',
+        en: 'Open your Journal [Tab] to inspect and rotate recovered letters, diaries, and photographs.',
+      },
+    ];
+    const tip = tips[Math.floor(Math.random() * tips.length)];
+
+    this.gameState = 'LOADING';
+    this.loadingProgress = {
+      chapter: save.chapter,
+      percent: 18,
+      stage: { bn: 'অধ্যায়ের পরিবেশ ও সম্পদ প্রস্তুত হচ্ছে...', en: 'Preparing chapter assets & monsoon atmosphere...' },
+      tip,
+    };
+    this.emitHUD();
+
+    const assetMgr = AssetManager.getInstance();
+    assetMgr.disposeUnusedChapterAssets(save.chapter);
+    void assetMgr
+      .preloadChapterAssets(save.chapter, (loaded, total) => {
+        if (this.disposed) return;
+        const pct = Math.min(72, 18 + Math.round((loaded / Math.max(1, total)) * 54));
+        this.loadingProgress = {
+          chapter: save.chapter,
+          percent: pct,
+          stage: { bn: 'চরিত্র ও শব্দ-ব্যবস্থা যুক্ত হচ্ছে...', en: 'Binding character rigs & audio layers...' },
+          tip,
+        };
+        this.emitHUD();
+      })
+      .finally(() => {
+        if (this.disposed) return;
+        this.loadingProgress = {
+          chapter: save.chapter,
+          percent: 90,
+          stage: { bn: 'দৃশ্য ও আলো বিন্যাস সম্পন্ন হচ্ছে...', en: 'Finalizing lighting, weather & level geometry...' },
+          tip,
+        };
+        this.emitHUD();
+        // Yield one animation frame so the real loading screen paints cleanly before heavy scene build
+        requestAnimationFrame(() => {
+          if (this.disposed) return;
+          this.loadFromSave(save, playOpeningCutscene);
+          this.loadingProgress = null;
+          this.emitHUD();
+        });
+      });
   }
 
   public retryCheckpoint(): void {
     this.audio.init(this.settings);
     this.audio.setHidingTension(false);
+    if (this.isReplayMode) {
+      this.startChapter(this.chapter, this.nightmareMode, true);
+      return;
+    }
     const saved = SaveManager.loadGame();
     if (saved && saved.chapter === this.chapter) {
       saved.failureCounts = { ...this.failureCounts };
       this.loadFromSave(saved, false);
     } else {
-      this.startChapter(this.chapter, this.nightmareMode);
+      this.startChapter(this.chapter, this.nightmareMode, false);
     }
   }
 
   public restartChapter(): void {
-    this.startChapter(this.chapter, this.nightmareMode);
+    this.startChapter(this.chapter, this.nightmareMode, this.isReplayMode);
+  }
+
+  public unlockAudio(): void {
+    this.audio.init(this.settings);
+    this.audio.unlock();
+  }
+
+  public setOrientationPaused(paused: boolean): void {
+    if (this.orientationPaused === paused) return;
+    this.orientationPaused = paused;
+    if (paused) {
+      this.input.clearAll();
+      if (this.gameState === 'PLAYING' || this.gameState === 'CUTSCENE') {
+        this.dialogueController.pause();
+      }
+      this.audio.suspendForBackground();
+    } else {
+      if (this.gameState === 'PLAYING' || this.gameState === 'CUTSCENE') {
+        this.dialogueController.resume();
+      }
+      if (!document.hidden && this.gameState !== 'PAUSED') {
+        this.audio.resumeFromBackground();
+      }
+    }
+    this.emitHUD();
   }
 
   public pauseGame(): void {
@@ -722,6 +985,7 @@ export class GameEngine {
       this.photoMode = false;
       this.input.clearAll();
       this.dialogueController.pause();
+      this.audio.suspendForBackground();
       this.emitHUD();
     }
   }
@@ -729,24 +993,40 @@ export class GameEngine {
   public resumeGame(): void {
     if (this.gameState === 'PAUSED') {
       this.gameState = 'PLAYING';
-      this.dialogueController.resume();
+      if (!this.orientationPaused) {
+        this.dialogueController.resume();
+        this.audio.resumeFromBackground();
+      }
       this.emitHUD();
     }
   }
 
+  /**
+   * Advances ONLY the current dialogue line (or closes a flashback) without skipping an entire cinematic sequence.
+   */
   public skipDialogue(): void {
     if (this.activeFlashback) {
       this.closeFlashback();
       return;
     }
+    if (this.dialogueController.isActive()) {
+      this.dialogueController.skipLine();
+      this.emitHUD();
+    }
+  }
+
+  /**
+   * Explicitly skips an entire active directed cinematic or full-screen cutscene,
+   * cleanly restoring camera, player posture, equipment, weather, and story flags.
+   */
+  public skipCinematic(): void {
     if (this.cinematicDirector.isActive()) {
       this.cinematicDirector.skip(this.cameraCtrl.camera);
       this.emitHUD();
       return;
     }
-    if (this.dialogueController.isActive()) {
-      this.dialogueController.skipLine();
-      this.emitHUD();
+    if (this.gameState === 'CUTSCENE' && this.activeCutscene) {
+      this.skipCutscene();
     }
   }
 
@@ -1248,7 +1528,7 @@ export class GameEngine {
   private getChapterMusicState(): MusicState {
     switch (this.chapter) {
       case 'prologue':
-        return 'returning_home';
+        return this.openingBoatActive ? 'peaceful_river' : 'village_exploration';
       case 'chapter1':
         return 'dadi_warning';
       case 'chapter2':
@@ -1273,6 +1553,7 @@ export class GameEngine {
   private configureEnemyForChapter(spawnX: number): void {
     if (!this.enemy) return;
     if (this.chapter === 'chapter2') {
+      // Early Chapter 2: deceptive Mimic silhouette in the bamboo mist -> escalates to Stalker when gate unlocks!
       this.enemy.configure({
         active: true,
         state: this.flags.unlockedForestGate ? 'CHASING' : 'OBSERVING',
@@ -1281,8 +1562,10 @@ export class GameEngine {
         patrolMinX: -12,
         patrolMaxX: 95,
         forcedChase: this.flags.unlockedForestGate,
+        form: this.flags.unlockedForestGate ? 'stalker' : 'mimic',
       });
     } else if (this.chapter === 'chapter3') {
+      // Chapter 3 Silent Pond: Stalker emerges after the reflection puzzle
       this.enemy.configure({
         active: this.flags.solvedReflectionPuzzle,
         state: this.flags.solvedReflectionPuzzle ? 'CHASING' : 'DORMANT',
@@ -1291,8 +1574,10 @@ export class GameEngine {
         patrolMinX: 16,
         patrolMaxX: 70,
         forcedChase: this.flags.solvedReflectionPuzzle,
+        form: 'stalker',
       });
     } else if (this.chapter === 'chapter4') {
+      // Chapter 4 Forgotten Village: active Stalker hunting between ruins and school
       this.enemy.configure({
         active: true,
         state: 'STALKING',
@@ -1301,8 +1586,10 @@ export class GameEngine {
         patrolMinX: -18,
         patrolMaxX: 88,
         forcedChase: false,
+        form: 'stalker',
       });
     } else if (this.chapter === 'chapter5') {
+      // Chapter 5 Zamindar Mansion: Stalker until Maya's Final Diary is uncovered, then escalates to Wraith!
       this.enemy.configure({
         active: this.flags.solvedPortraitPuzzle,
         state: this.flags.solvedPortraitPuzzle ? 'OBSERVING' : 'DORMANT',
@@ -1311,8 +1598,10 @@ export class GameEngine {
         patrolMinX: 14,
         patrolMaxX: 86,
         forcedChase: false,
+        form: this.flags.foundMayaFinalDiary ? 'wraith' : 'stalker',
       });
     } else if (this.chapter === 'chapter6') {
+      // Chapter 6 The Final Call: full supernatural Wraith manifestation
       this.enemy.configure({
         active: this.flags.passedFinalIllusion,
         state: this.flags.passedFinalIllusion ? 'CHASING' : 'OBSERVING',
@@ -1321,10 +1610,12 @@ export class GameEngine {
         patrolMinX: -12,
         patrolMaxX: 86,
         forcedChase: this.flags.passedFinalIllusion,
+        form: 'wraith',
       });
     } else {
-      this.enemy.configure({ active: false, state: 'DORMANT', x: 0, z: -15 });
+      this.enemy.configure({ active: false, state: 'DORMANT', x: 0, z: -15, form: 'mimic' });
     }
+    this.horrorDirector.grantCheckpointGrace(10);
   }
 
   private playChapterIntro(save: SaveData, playOpeningCutscene: boolean): void {
@@ -1508,7 +1799,7 @@ export class GameEngine {
     });
     this.syncSkyToWeather(0.92, 0.42);
     this.audio.setAmbienceMode('river');
-    this.audio.setMusicState('returning_home');
+    this.audio.setMusicState('peaceful_river');
 
     if (journeyState) {
       journeyState.active = true;
@@ -1561,6 +1852,7 @@ export class GameEngine {
       this.weather.setConfig(this.scene, this.currentLevel!.weather);
       this.syncSkyToWeather(0.0, 0.68);
       this.audio.setAmbienceMode('village');
+      this.audio.setMusicState('rainy_afternoon');
 
       const pierGroundY = this.collision.getGroundHeight(-35.2, 0.25, 0.5);
       this.player?.setForcedPosture('none');
@@ -1639,6 +1931,9 @@ export class GameEngine {
             if (cycle !== this.lastOarSplashCycle) {
               this.lastOarSplashCycle = cycle;
               this.audio.playOarSplash(-0.2);
+              if (cycle % 3 === 0) {
+                this.audio.playBoatCreak(0.15);
+              }
               if (journeyState) {
                 journeyState.splashPulse = (journeyState.splashPulse ?? 0) + 1;
               }
@@ -1752,6 +2047,16 @@ export class GameEngine {
             this._boatLookTarget.set(boatX + sideBias * 0.45, 1.05, -0.7);
           }
 
+          // Aspect-ratio safety pull-back so Arif & Boatman remain fully visible on short mobile landscape & portrait screens
+          const aspectPull =
+            camera.aspect > 2.25
+              ? Math.min(1.6, (camera.aspect - 2.25) * 0.95)
+              : camera.aspect < 1.1
+                ? Math.min(2.2, (1.15 - camera.aspect) * 2.1)
+                : 0;
+          this._boatCamTarget.z += aspectPull;
+          this._boatCamTarget.y += aspectPull * 0.14;
+
           camera.position.lerp(this._boatCamTarget, Math.min(1, dt * 2.45));
           camera.lookAt(this._boatLookTarget);
         },
@@ -1786,6 +2091,10 @@ export class GameEngine {
   private saveCheckpoint(checkpointId: string): void {
     if (!this.player) return;
     this.checkpointId = checkpointId;
+    if (this.isReplayMode) {
+      // Replay mode keeps primary campaign save intact without overwriting
+      return;
+    }
     const data: SaveData = {
       version: 3,
       timestamp: Date.now(),
@@ -2471,7 +2780,7 @@ export class GameEngine {
 
       if (choice === 'truth' && this.hasCompleteEvidence()) {
         this.flags.finalChoice = 'truth';
-        this.audio.setMusicState('ending_song');
+        this.audio.setMusicState('secret_ending');
         this.triggerEnding({
           type: 'secret',
           dawnScene: true,
@@ -2547,28 +2856,95 @@ export class GameEngine {
   private triggerEnding(ending: EndingInfo): void {
     SaveManager.recordEnding(ending.type);
     this.fear.reset(0);
-    if (ending.dawnScene) {
+    const px = this.player?.position.x ?? 84;
+    const pz = this.player?.position.z ?? 0;
+
+    if (ending.type === 'good') {
+      // Ending 1 — নতুন ভোর (A New Dawn): warm golden sunrise sweep over misty village
       this.audio.setAmbienceMode('dawn');
       this.weather.setConfig(this.scene, {
         rainIntensity: 0,
-        windStrength: 0.25,
-        fogColor: 0xdba770,
-        fogDensity: 0.02,
+        windStrength: 0.22,
+        fogColor: 0xe2ae72,
+        fogDensity: 0.017,
         lightningEnabled: false,
-        skyColor: 0x6d8aa3,
+        skyColor: 0x7693ab,
       });
-      this.hemiLight.intensity = 1.4;
-      this.moonLight.color.setHex(0xffd093);
+      this.syncSkyToWeather(0.95, 0.28);
+      this.hemiLight.intensity = 1.48;
+      this.moonLight.color.setHex(0xffd291);
+      this.moonLight.intensity = 1.75;
+      this.cameraCtrl.triggerCinematicFocus(
+        new THREE.Vector3(px - 2.6, 2.35, pz + 6.4),
+        new THREE.Vector3(px + 6.5, 2.2, pz - 4.0),
+        7.8,
+      );
+    } else if (ending.type === 'secret') {
+      // Ending 3 — ভুলে যাওয়া সত্য (The Forgotten Truth): solemn golden-amber dawn with Maya's peaceful remembered silhouette
+      this.audio.setAmbienceMode('dawn');
+      this.weather.setConfig(this.scene, {
+        rainIntensity: 0,
+        windStrength: 0.16,
+        fogColor: 0xd9a87c,
+        fogDensity: 0.015,
+        lightningEnabled: false,
+        skyColor: 0x627c98,
+      });
+      this.syncSkyToWeather(0.86, 0.34);
+      this.hemiLight.intensity = 1.38;
+      this.moonLight.color.setHex(0xffc985);
       this.moonLight.intensity = 1.65;
+      if (this.textures) {
+        const mayaMemory = createMayaCharacter(this.textures);
+        mayaMemory.position.set(px + 4.8, 0, pz - 2.2);
+        mayaMemory.rotation.y = -Math.PI * 0.42;
+        this.scene.add(mayaMemory);
+        const warmAura = new THREE.PointLight(0xffcb82, 2.8, 9, 1.5);
+        warmAura.position.set(px + 4.8, 1.65, pz - 1.6);
+        this.scene.add(warmAura);
+      }
+      this.cameraCtrl.triggerCinematicFocus(
+        new THREE.Vector3(px + 1.4, 2.1, pz + 6.6),
+        new THREE.Vector3(px + 3.4, 1.45, pz - 1.6),
+        8.2,
+      );
+    } else {
+      // Ending 2 — আরেকটি হারানো প্রাণ (Another Lost Soul): cold encroaching fog & Nishi Wraith looming behind Arif
+      this.weather.setConfig(this.scene, {
+        rainIntensity: 0.15,
+        windStrength: 0.45,
+        fogColor: 0x05090f,
+        fogDensity: 0.048,
+        lightningEnabled: false,
+        skyColor: 0x03060a,
+      });
+      this.syncSkyToWeather(0, 0.92);
+      this.hemiLight.intensity = 0.22;
+      this.moonLight.intensity = 0.35;
+      if (this.enemy) {
+        this.enemy.configure({
+          active: true,
+          state: 'OBSERVING',
+          x: px - 2.2,
+          z: pz - 1.1,
+          form: 'wraith',
+          graceSec: 99,
+        });
+      }
+      this.cameraCtrl.triggerCinematicFocus(
+        new THREE.Vector3(px + 1.2, 1.9, pz + 8.8),
+        new THREE.Vector3(px - 1.0, 1.55, pz - 0.8),
+        7.8,
+      );
     }
 
-    // Play atmospheric sunrise/darkness cutscene before showing the Ending Summary
+    // Play atmospheric 3D ending sequence with Skip support before showing the Ending Summary
     this.startCutscene(
       {
         id: `ending_${ending.type}`,
         isDawn: Boolean(ending.dawnScene),
         lines: [ending.title, ending.description],
-        duration: 7.5,
+        duration: ending.type === 'secret' ? 8.0 : 7.5,
         elapsed: 0,
       },
       () => {
@@ -2638,6 +3014,33 @@ export class GameEngine {
             duration: 4.5,
           },
         ]);
+        break;
+      }
+
+      case 'prologue_villager_male': {
+        const v = PROLOGUE_VILLAGER_DIALOGUES.male;
+        this.queueDialogue(
+          [{ id: v.id, speaker: v.displaySpeaker, text: v.text, duration: 5.5, pan: -0.15 }],
+          { mode: 'ambient' },
+        );
+        break;
+      }
+
+      case 'prologue_villager_female': {
+        const v = PROLOGUE_VILLAGER_DIALOGUES.female;
+        this.queueDialogue(
+          [{ id: v.id, speaker: v.displaySpeaker, text: v.text, duration: 5.5, pan: 0.15 }],
+          { mode: 'ambient' },
+        );
+        break;
+      }
+
+      case 'prologue_villager_elder': {
+        const v = PROLOGUE_VILLAGER_DIALOGUES.elder;
+        this.queueDialogue(
+          [{ id: v.id, speaker: v.displaySpeaker, text: v.text, duration: 5.8, pan: -0.2 }],
+          { mode: 'ambient' },
+        );
         break;
       }
 
@@ -3324,10 +3727,20 @@ export class GameEngine {
         break;
       case 'ch5_maya_final_diary':
         this.flags.foundMayaFinalDiary = true;
-        this.player?.triggerReadLetterAnim();
+        this.player?.triggerReadLetterAnim(6.5);
+        this.player?.setEmotion('sadness');
         this.addItem('maya_final_diary');
         this.rebuildCluesAndJournal();
         this.saveCheckpoint('chapter5_found_truth');
+        this.audio.setMusicState('final_diary');
+        // Dramatic quiet emotional focus beat for the canonical Chapter 5 revelation
+        if (this.player) {
+          this.cameraCtrl.triggerCinematicFocus(
+            new THREE.Vector3(this.player.position.x + 1.4, this.player.position.y + 1.95, this.player.position.z + 4.4),
+            new THREE.Vector3(this.player.position.x, this.player.position.y + 1.35, this.player.position.z),
+            6.8,
+          );
+        }
         this.queueDialogue(
           [
             {
@@ -3343,7 +3756,11 @@ export class GameEngine {
           {
             mode: 'blocking',
             sequenceId: 'ch5_maya_final_diary_reveal',
-            onComplete: () => this.checkMemoryFlashbacks(),
+            onComplete: () => {
+              // After the devastating truth surfaces, Nishi drops her Stalker facade into Wraith form
+              this.enemy?.transitionToForm('wraith');
+              this.checkMemoryFlashbacks();
+            },
           },
         );
         break;
@@ -3721,9 +4138,37 @@ export class GameEngine {
   private tick = (): void => {
     if (this.disposed) return;
 
+    // Suspend GPU rendering completely when tab/app is backgrounded
+    if (document.hidden || this.contextLost) {
+      this.lastTime = performance.now();
+      this.frameId = window.setTimeout(this.tick, 250);
+      return;
+    }
+
     const now = performance.now();
+    // Throttle rendering when paused or blocked by portrait orientation prompt so mobile GPU cools down
+    if (this.gameState === 'PAUSED' || this.orientationPaused) {
+      if (now - this.lastRenderTime >= 110) {
+        this.lastRenderTime = now;
+        this.renderFrame();
+      }
+      this.lastTime = now;
+      this.frameId = window.setTimeout(this.tick, 100);
+      return;
+    }
+
+    // Optional 30 FPS pacing on mobile touch devices for thermal/battery efficiency
+    const isTouch = this.isTouchHardware();
+    if (!this.isSoftwareGl && isTouch && this.settings.mobileFpsTarget === 30) {
+      if (now - this.lastRenderTime < 31) {
+        this.frameId = requestAnimationFrame(this.tick);
+        return;
+      }
+    }
+
     const rawDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
+    this.lastRenderTime = now;
     const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
     this.elapsed += dt;
     if (rawDt > 0.001) {
@@ -3731,11 +4176,22 @@ export class GameEngine {
       this.smoothedFps = this.smoothedFps * 0.92 + instFps * 0.08;
     }
 
-    if (!this.isSoftwareGl && this.gameState === 'PLAYING' && this.resolveEffectiveQuality() !== 'low') {
-      if (rawDt > 0.055) {
+    if (this.adaptiveCooldown > 0) {
+      this.adaptiveCooldown = Math.max(0, this.adaptiveCooldown - dt);
+    }
+
+    const fpsDropThreshold = isTouch && this.settings.mobileFpsTarget === 30 ? 0.072 : 0.055;
+    if (
+      !this.isSoftwareGl &&
+      this.gameState === 'PLAYING' &&
+      this.resolveEffectiveQuality() !== 'low' &&
+      this.adaptiveCooldown <= 0
+    ) {
+      if (rawDt > fpsDropThreshold) {
         this.lowFpsTimer += dt;
-        if (this.lowFpsTimer > 4.8) {
+        if (this.lowFpsTimer > 5.0) {
           this.lowFpsTimer = 0;
+          this.adaptiveCooldown = 10.0;
           this.fpsLowWarning = true;
           this.adaptiveLowQuality = true;
           this.applyPixelRatio();
@@ -3982,7 +4438,10 @@ export class GameEngine {
       ),
     );
     this.audio.setIndoorAcoustics(isIndoor);
-    this.audio.setHidingTension(Boolean(this.player.activeHidingSpot));
+    this.audio.setHidingTension(
+      Boolean(this.player.activeHidingSpot),
+      this.player.activeHidingSpot?.type === 'enclosed',
+    );
 
     // Phase A — Automatic Context-Aware Umbrella Logic
     const rainIntensity = this.weather.config.rainIntensity;
@@ -4090,6 +4549,13 @@ export class GameEngine {
                   ? 'bamboo'
                   : 'mud';
       this.audio.playFootstep(surface, this.player.isRunning || stepAudio === 'land');
+      if (this.lantern.isOn && !this.player.isHiding) {
+        this.lanternClinkTimer -= 1;
+        if (this.lanternClinkTimer <= 0) {
+          this.lanternClinkTimer = 3 + Math.floor(Math.random() * 4);
+          this.audio.playLanternClink();
+        }
+      }
     } else if (stepAudio === 'breath') {
       this.audio.playBreathing(this.player.isExhausted);
     }
@@ -4129,16 +4595,35 @@ export class GameEngine {
       });
       enemyDist = this.enemy.getDistanceTo(this.player.position);
 
-      // Dynamic Music Director: escalate seamlessly during active chases
+      // Dynamic Music Director: escalate seamlessly between chase, hiding tension, danger resolution, and exploration
+      if (this.dangerResolutionTimer > 0) {
+        this.dangerResolutionTimer = Math.max(0, this.dangerResolutionTimer - dt);
+      }
+      const isChasingNow = this.enemy.state === 'CHASING' || this.enemy.state === 'AMBUSH_WARNING';
+      if (this.wasChasedLastFrame && !isChasingNow) {
+        this.dangerResolutionTimer = 6.5;
+      }
+      this.wasChasedLastFrame = isChasingNow;
+
       if (!this.activeFlashback) {
-        if (this.enemy.state === 'CHASING') {
+        if (isChasingNow) {
           this.audio.setMusicState('nishi_chase');
-        } else if (this.enemy.state === 'STALKING' || this.enemy.state === 'INVESTIGATING') {
+        } else if (this.player.isHiding && this.enemy.active && this.enemy.state !== 'DORMANT') {
+          this.audio.setMusicState('hiding_tension');
+        } else if (this.dangerResolutionTimer > 0) {
+          this.audio.setMusicState('danger_resolution');
+        } else if (this.enemy.active && enemyDist < 16 && this.enemy.state !== 'DORMANT') {
+          this.audio.setMusicState('psychological_suspense');
+        } else if (this.enemy.state === 'STALKING' || this.enemy.state === 'INVESTIGATING' || this.enemy.state === 'OBSERVING') {
           this.audio.setMusicState(this.getChapterMusicState());
         }
       }
 
       if (ev.justEnteredAmbushWarning) {
+        // Controlled mid-encounter Nishi form escalation (Mimic -> Stalker when revealing herself!)
+        if (this.enemy.form === 'mimic') {
+          this.enemy.transitionToForm('stalker');
+        }
         this.audio.playStinger();
         this.cameraCtrl.addShake(0.45);
         this.showHorrorFlash({
@@ -4156,10 +4641,12 @@ export class GameEngine {
 
       if (this.enemy.caughtPlayer) {
         this.failureCounts[this.chapter] = (this.failureCounts[this.chapter] ?? 0) + 1;
-        const currentSave = SaveManager.loadGame();
-        if (currentSave) {
-          currentSave.failureCounts = { ...this.failureCounts };
-          SaveManager.saveGame(currentSave);
+        if (!this.isReplayMode) {
+          const currentSave = SaveManager.loadGame();
+          if (currentSave) {
+            currentSave.failureCounts = { ...this.failureCounts };
+            SaveManager.saveGame(currentSave);
+          }
         }
         this.dialogueController.reset(false);
         this.voiceEngine.stopAll();
@@ -4173,7 +4660,7 @@ export class GameEngine {
       }
     }
 
-    // Psychological Horror Director (suppressed cleanly during blocking dialogue / flashbacks)
+    // Psychological Horror Director (suppressed cleanly during blocking dialogue / flashbacks / checkpoint grace)
     if (!totalInputBlock) {
       const hEvent = this.horrorDirector.update(dt, {
         chapter: this.chapter,
@@ -4187,6 +4674,7 @@ export class GameEngine {
         nightmareMode: this.nightmareMode,
         reducedHorrorIntensity: this.settings.reducedHorrorIntensity,
         suppressDuringDialogue: this.dialogueController.isActive(),
+        recentFailures: this.failureCounts[this.chapter] ?? 0,
       });
       if (hEvent) {
         this.fear.addSpike(hEvent.fearDelta);
@@ -4199,10 +4687,10 @@ export class GameEngine {
           this.triggerSpatialNishiVoice(hEvent.whisperText.bn, hEvent.pan, true, 'ambient');
           this.player.triggerVoiceReaction(hEvent.pan);
           this.showHorrorFlash(hEvent.whisperText);
-        } else if (hEvent.type === 'door_knock') {
+        } else if (hEvent.type === 'door_knock' || hEvent.type === 'abandoned_room_movement') {
           this.audio.playDoorKnock(hEvent.pan);
           this.player.triggerVoiceReaction(hEvent.pan);
-        } else if (hEvent.type === 'window_rattle') {
+        } else if (hEvent.type === 'window_rattle' || hEvent.type === 'curtain_flutter') {
           this.audio.playWindowRattle(hEvent.pan);
           this.player.triggerVoiceReaction(hEvent.pan);
         } else if (hEvent.type === 'lantern_malfunction') {
@@ -4220,8 +4708,15 @@ export class GameEngine {
           this.audio.playSchoolBell(hEvent.pan);
         } else if (hEvent.type === 'distant_dog') {
           this.audio.playDistantDog(hEvent.pan);
-        } else if (hEvent.type === 'phantom_silhouette' || hEvent.type === 'shadow_cross') {
+        } else if (
+          hEvent.type === 'phantom_silhouette' ||
+          hEvent.type === 'shadow_cross' ||
+          hEvent.type === 'tree_disappear' ||
+          hEvent.type === 'water_reflection_anomaly' ||
+          hEvent.type === 'distant_watcher'
+        ) {
           this.audio.playStinger();
+          this.player.triggerVoiceReaction(hEvent.pan);
         }
       }
     }
@@ -4301,7 +4796,7 @@ export class GameEngine {
             this.enemy.canSeePoint(this.player.position.x, this.player.position.z, this.collision),
         );
         this.player.enterHidingSpot(this.nearbyHidingSpot, visibleToEnemy);
-        this.audio.setHidingTension(true);
+        this.audio.setHidingTension(true, this.nearbyHidingSpot.type === 'enclosed');
         if (this.lantern.isOn) {
           this.showNotification({
             bn: 'লুকিয়ে আছো! নিশির চোখ এড়াতে হারিকেন [F] নিভিয়ে দাও।',
@@ -4317,13 +4812,27 @@ export class GameEngine {
       this.checkStoryTriggers();
     }
 
+    // Feed simultaneous multi-touch camera look drag into CameraController during free exploration
+    const touchLook = this.input.consumeTouchLook();
+    if (!totalInputBlock && (Math.abs(touchLook.dx) > 0.01 || Math.abs(touchLook.dy) > 0.01)) {
+      this.cameraCtrl.applyTouchLook(
+        touchLook.dx,
+        touchLook.dy,
+        this.settings.cameraSensitivity,
+        this.settings.invertCameraY,
+      );
+    }
+
     // Update Cinematic Camera (unless CinematicDirector is currently driving the shot)
     if (!this.cinematicDirector.isActive()) {
       this.cameraCtrl.update(dt, this.player.position, this.player.facingDir, {
         isChased: Boolean(this.enemy && this.enemy.state === 'CHASING'),
         isIndoor,
         isHiding: this.player.isHiding,
-        hidingPeekDir: this.player.activeHidingSpot?.peekDir ?? 0,
+        isPeeking: this.player.isPeeking,
+        hidingPeekDir: this.player.isPeeking
+          ? this.player.peekDir
+          : this.player.activeHidingSpot?.peekDir ?? 0,
         umbrellaOpen: this.player.umbrellaOpenProgress > 0.25,
         fear: this.fear.value,
         cameraShakeEnabled: this.settings.cameraShake,
@@ -4369,6 +4878,7 @@ export class GameEngine {
       nightmareMode: this.nightmareMode,
       objective: this.getCurrentObjective(),
       fear: Math.round(this.fear.value),
+      fearTier: this.fear.getTier(),
       stamina: Math.round(this.player?.stamina ?? 100),
       isExhausted: this.player?.isExhausted ?? false,
       lanternFuel: Math.round(this.lantern.fuel),
@@ -4376,11 +4886,16 @@ export class GameEngine {
       lanternMalfunction: this.lantern.malfunctionTimer > 0,
       hasLantern: this.lantern.hasLantern,
       isHiding: this.player?.isHiding ?? false,
+      isPeeking: this.player?.isPeeking ?? false,
+      peekDir: this.player?.peekDir ?? 0,
       isCrouching: this.player?.isCrouching ?? false,
       activeHidingSpotLabel: this.player?.activeHidingSpot?.label ?? null,
       nearbyHidingSpotLabel: this.nearbyHidingSpot?.label ?? null,
       inSafeZone,
+      isReplayMode: this.isReplayMode,
+      loadingProgress: this.loadingProgress,
       enemyState: this.enemy?.state ?? 'DORMANT',
+      nishiForm: this.enemy?.form ?? 'stalker',
       enemyAwareness: Math.round(this.enemy?.awareness ?? 0),
       enemyDistance: this.enemy && this.player ? this.enemy.getDistanceTo(this.player.position) : 999,
       nearbyInteractable: this.nearbyInteractable,
@@ -4430,12 +4945,24 @@ export class GameEngine {
     });
   }
 
+  private scheduleResize(): void {
+    if (this.disposed || this.resizeRafId) return;
+    this.resizeRafId = requestAnimationFrame(() => {
+      this.resizeRafId = 0;
+      this.handleResize();
+    });
+  }
+
   private handleResize(): void {
-    if (!this.renderer) return;
-    const w = Math.max(1, this.container.clientWidth);
-    const h = Math.max(1, this.container.clientHeight);
+    if (!this.renderer || this.disposed) return;
+    const rect = this.container.getBoundingClientRect();
+    const w = Math.max(1, Math.round(rect.width || this.container.clientWidth));
+    const h = Math.max(1, Math.round(rect.height || this.container.clientHeight));
+    if (w === this.lastViewportW && h === this.lastViewportH) return;
+    this.lastViewportW = w;
+    this.lastViewportH = h;
     this.cameraCtrl.setAspect(w / h);
-    this.renderer.setSize(w, h);
+    this.renderer.setSize(w, h, false);
     this.applyPixelRatio();
     if (this.composer) this.composer.setSize(w, h);
     if (this.bloomPass) {
@@ -4444,18 +4971,42 @@ export class GameEngine {
   }
 
   private handleVisibilityChange(): void {
-    if (document.hidden && this.gameState === 'PLAYING') {
-      this.pauseGame();
+    if (document.hidden) {
+      this.input.clearAll();
+      if (this.gameState === 'PLAYING') {
+        this.pauseGame();
+      } else {
+        this.dialogueController.pause();
+        this.audio.suspendForBackground();
+      }
+    } else {
+      this.scheduleResize();
+      if (this.gameState !== 'PAUSED' && !this.orientationPaused) {
+        this.audio.resumeFromBackground();
+        if (this.gameState === 'CUTSCENE') {
+          this.dialogueController.resume();
+        }
+      }
     }
   }
 
   public dispose(): void {
     this.disposed = true;
+    if (import.meta.env.DEV) {
+      delete (window as unknown as Record<string, unknown>).__NISHI_QA__;
+    }
     this.clearStoryTimeouts();
     cancelAnimationFrame(this.frameId);
+    cancelAnimationFrame(this.resizeRafId);
     clearTimeout(this.frameId);
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     window.removeEventListener('resize', this.onResizeBound);
+    window.removeEventListener('orientationchange', this.onResizeBound);
+    window.visualViewport?.removeEventListener('resize', this.onResizeBound);
+    window.removeEventListener('pagehide', this.onPageHideBound);
     document.removeEventListener('visibilitychange', this.onVisibilityBound);
+    document.removeEventListener('fullscreenchange', this.onFullscreenBound);
     this.input.dispose();
     this.voiceEngine.dispose();
     this.audio.dispose();

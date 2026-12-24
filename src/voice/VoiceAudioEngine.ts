@@ -31,13 +31,16 @@ export interface MainVoicePlaybackState {
 
 interface ActiveVoicePlayback {
   source: AudioBufferSourceNode;
-  secondarySource?: AudioBufferSourceNode;
+  extraSources: AudioBufferSourceNode[];
+  lfoOscillators: OscillatorNode[];
   entry: VoiceManifestEntry;
   priority: 'cinematic' | 'story' | 'ambient';
   isInnerThought: boolean;
   cleanupNodes: AudioNode[];
   endedCalled: boolean;
   startedAtCtxTime: number;
+  pausedAtCtxTime: number | null;
+  accumulatedPauseSec: number;
   durationSec: number;
   onEnded?: () => void;
 }
@@ -92,6 +95,10 @@ export class VoiceAudioEngine {
   private isPaused = false;
 
   private fallbackMode: VoiceFallbackMode = 'auto';
+  private reducedHorrorIntensity = false;
+  private reducedLoudSounds = false;
+  private activeChapter: ChapterId | 'global' = 'prologue';
+  private readonly maxCachedBuffers = 36;
   private detectedBengaliVoice: SpeechSynthesisVoice | null = null;
   private lastPlayedId: string | null = null;
   private lastPlaybackMode: 'mp3' | 'speech_fallback' | 'subtitle_only' | 'none' = 'none';
@@ -116,6 +123,11 @@ export class VoiceAudioEngine {
     if (mode !== 'auto' && this.activeFallback) {
       this.stopFallbackSpeech(false);
     }
+  }
+
+  public setAccessibilityOptions(reducedHorrorIntensity: boolean, reducedLoudSounds: boolean): void {
+    this.reducedHorrorIntensity = reducedHorrorIntensity;
+    this.reducedLoudSounds = reducedLoudSounds;
   }
 
   public getFallbackMode(): VoiceFallbackMode {
@@ -208,6 +220,17 @@ export class VoiceAudioEngine {
   }
 
   public preloadChapter(chapter: ChapterId): void {
+    this.activeChapter = chapter;
+    // Evict decoded buffers from distant chapters to prevent mobile audio memory growth
+    if (this.manifest && this.bufferCache.size > this.maxCachedBuffers) {
+      for (const cachedId of Array.from(this.bufferCache.keys())) {
+        if (this.bufferCache.size <= this.maxCachedBuffers - 6) break;
+        const entry = this.byId.get(cachedId);
+        if (entry && entry.chapter !== chapter && entry.chapter !== 'global' && this.activeMain?.entry.id !== cachedId) {
+          this.bufferCache.delete(cachedId);
+        }
+      }
+    }
     void this.loadManifest().then(() => {
       if (!this.manifest) return;
       const targets = this.manifest.entries.filter(
@@ -264,6 +287,15 @@ export class VoiceAudioEngine {
         const arrBuf = await res.arrayBuffer();
         if (arrBuf.byteLength < 256) return null;
         const decoded = await ctx.decodeAudioData(arrBuf.slice(0));
+        if (this.bufferCache.size >= this.maxCachedBuffers) {
+          for (const oldKey of this.bufferCache.keys()) {
+            const oldEntry = this.byId.get(oldKey);
+            if (oldEntry && oldEntry.chapter !== this.activeChapter && this.activeMain?.entry.id !== oldKey) {
+              this.bufferCache.delete(oldKey);
+              break;
+            }
+          }
+        }
         this.bufferCache.set(entry.id, decoded);
         return decoded;
       } catch {
@@ -330,11 +362,18 @@ export class VoiceAudioEngine {
         progress: 0,
       };
     }
-    const elapsedSec = Math.max(0, Math.min(this.activeMain.durationSec, ctx.currentTime - this.activeMain.startedAtCtxTime));
+    const nowCtx = this.activeMain.pausedAtCtxTime ?? ctx.currentTime;
+    const elapsedSec = Math.max(
+      0,
+      Math.min(
+        this.activeMain.durationSec,
+        nowCtx - this.activeMain.startedAtCtxTime - this.activeMain.accumulatedPauseSec,
+      ),
+    );
     const durationSec = Math.max(0.05, this.activeMain.durationSec);
     return {
       active: true,
-      paused: this.isPaused || ctx.state === 'suspended',
+      paused: this.isPaused || this.activeMain.pausedAtCtxTime !== null || ctx.state === 'suspended',
       entryId: this.activeMain.entry.id,
       speaker: this.activeMain.entry.speaker,
       isInnerThought: this.activeMain.isInnerThought,
@@ -389,7 +428,12 @@ export class VoiceAudioEngine {
     if (!bnVoice || typeof window === 'undefined' || !('speechSynthesis' in window)) {
       this.lastPlayedId = entry?.id ?? options.id ?? null;
       this.lastPlaybackMode = 'subtitle_only';
-      this.lastFallbackReason = `${reason} (no Bengali bn-* system speech voice detected)`;
+      this.lastFallbackReason = `${reason} (subtitle with atmospheric cue)`;
+      // Auto Fallback: play subtle atmospheric cue when pending line has no Bengali system speech voice
+      const sp = entry?.speaker ?? options.speakerKey ?? 'arif';
+      const isInner = Boolean(options.isInnerThought || entry?.isInnerThought);
+      const isWhisper = Boolean(!isInner && (options.isWhisper || sp === 'nishi'));
+      this.audioManager.playSubtitleCue(sp, isWhisper, isInner, options.pan ?? entry?.spatial?.pan ?? 0);
       return false;
     }
 
@@ -641,7 +685,8 @@ export class VoiceAudioEngine {
     const preset: HorrorEffectPreset = isInnerThought
       ? 'inner_monologue'
       : (options.horrorPreset ?? entry.horrorPreset ?? 'normal_human');
-    let secondarySource: AudioBufferSourceNode | undefined;
+    const extraSources: AudioBufferSourceNode[] = [];
+    const lfoOscillators: OscillatorNode[] = [];
 
     // Attach lightweight AnalyserNode tap for external spoken lines (amplitude-driven facial animation)
     let targetOut: AudioNode = spatialOut;
@@ -660,21 +705,31 @@ export class VoiceAudioEngine {
       targetOut = tapGain;
     }
 
-    this.routeWithHorrorPreset(ctx, source, buffer, preset, targetOut, cleanupNodes, (sec) => {
-      secondarySource = sec;
-    });
+    this.routeWithHorrorPreset(
+      ctx,
+      source,
+      buffer,
+      preset,
+      targetOut,
+      cleanupNodes,
+      (sec) => extraSources.push(sec),
+      (osc) => lfoOscillators.push(osc),
+    );
 
     const durationSec = buffer.duration / source.playbackRate.value;
 
     const playback: ActiveVoicePlayback = {
       source,
-      secondarySource,
+      extraSources,
+      lfoOscillators,
       entry,
       priority,
       isInnerThought,
       cleanupNodes,
       endedCalled: false,
       startedAtCtxTime: now,
+      pausedAtCtxTime: null,
+      accumulatedPauseSec: 0,
       durationSec,
       onEnded: options.onEnded,
     };
@@ -689,6 +744,20 @@ export class VoiceAudioEngine {
     source.onended = () => {
       if (playback.endedCalled) return;
       playback.endedCalled = true;
+      for (const osc of playback.lfoOscillators) {
+        try {
+          osc.stop();
+        } catch {
+          // ignore
+        }
+      }
+      for (const sec of playback.extraSources) {
+        try {
+          sec.stop();
+        } catch {
+          // ignore
+        }
+      }
       this.disconnectNodes(playback.cleanupNodes);
       if (this.activeMain === playback) {
         this.activeMain = null;
@@ -701,8 +770,11 @@ export class VoiceAudioEngine {
     };
 
     source.start(now);
-    if (secondarySource) {
-      secondarySource.start(now + 0.045);
+    extraSources.forEach((sec, idx) => {
+      sec.start(now + 0.045 + idx * 0.03);
+    });
+    for (const osc of lfoOscillators) {
+      osc.start(now);
     }
 
     if (!isAmbient) {
@@ -722,8 +794,12 @@ export class VoiceAudioEngine {
     preset: HorrorEffectPreset,
     output: AudioNode,
     cleanupNodes: AudioNode[],
-    setSecondary: (src: AudioBufferSourceNode) => void,
+    addExtraSource: (src: AudioBufferSourceNode) => void,
+    addLfo: (osc: OscillatorNode) => void,
   ): void {
+    const fxScale = this.reducedHorrorIntensity ? 0.48 : 1.0;
+    const peakLimit = this.reducedLoudSounds ? 0.85 : 1.0;
+
     const hp = ctx.createBiquadFilter();
     hp.type = 'highpass';
     hp.frequency.value = 85;
@@ -747,9 +823,132 @@ export class VoiceAudioEngine {
 
     if (preset === 'normal_human') {
       const gain = ctx.createGain();
-      gain.gain.value = 1.05;
+      gain.gain.value = 1.04;
       cleanupNodes.push(gain);
       source.connect(hp).connect(gain).connect(output);
+      return;
+    }
+
+    if (preset === 'nishi_mimic') {
+      // Form 1 — The Mimic: Almost normal human female voice, soft breathy presence & eerie subtle close reflection
+      const air = ctx.createBiquadFilter();
+      air.type = 'peaking';
+      air.frequency.value = 3200;
+      air.gain.value = 2.6 * fxScale;
+      const dryGain = ctx.createGain();
+      dryGain.gain.value = 0.98 * peakLimit;
+      const slap = ctx.createDelay(0.25);
+      slap.delayTime.value = 0.068;
+      const slapLp = ctx.createBiquadFilter();
+      slapLp.type = 'lowpass';
+      slapLp.frequency.value = 2100;
+      const slapGain = ctx.createGain();
+      slapGain.gain.value = 0.13 * fxScale * peakLimit;
+      cleanupNodes.push(air, dryGain, slap, slapLp, slapGain);
+      source.connect(hp).connect(air);
+      air.connect(dryGain).connect(output);
+      air.connect(slap).connect(slapLp).connect(slapGain).connect(output);
+      return;
+    }
+
+    if (preset === 'nishi_stalker') {
+      // Form 2 — The Stalker: Controlled subtle pitch instability, layered shadow whisper & directional spatial echo
+      if (source.detune) {
+        const lfo = ctx.createOscillator();
+        const lfoDepth = ctx.createGain();
+        lfo.type = 'sine';
+        lfo.frequency.value = 0.85;
+        lfoDepth.gain.value = 14 * fxScale;
+        lfo.connect(lfoDepth).connect(source.detune);
+        cleanupNodes.push(lfo, lfoDepth);
+        addLfo(lfo);
+      }
+      const presence = ctx.createBiquadFilter();
+      presence.type = 'peaking';
+      presence.frequency.value = 2200;
+      presence.gain.value = 3.0;
+      const dryGain = ctx.createGain();
+      dryGain.gain.value = 0.94 * peakLimit;
+      const echo = ctx.createDelay(0.5);
+      echo.delayTime.value = 0.19;
+      const echoLp = ctx.createBiquadFilter();
+      echoLp.type = 'lowpass';
+      echoLp.frequency.value = 1650;
+      const echoGain = ctx.createGain();
+      echoGain.gain.value = 0.24 * fxScale * peakLimit;
+      cleanupNodes.push(presence, dryGain, echo, echoLp, echoGain);
+      source.connect(hp).connect(presence);
+      presence.connect(dryGain).connect(output);
+      presence.connect(echo).connect(echoLp).connect(echoGain).connect(output);
+
+      // Subtle layered shadow whisper (keeps Bengali speech fully intelligible)
+      const shadow = ctx.createBufferSource();
+      shadow.buffer = buffer;
+      shadow.playbackRate.value = source.playbackRate.value * 0.96;
+      const shadowBp = ctx.createBiquadFilter();
+      shadowBp.type = 'bandpass';
+      shadowBp.frequency.value = 1350;
+      shadowBp.Q.value = 1.4;
+      const shadowGain = ctx.createGain();
+      shadowGain.gain.value = 0.15 * fxScale * peakLimit;
+      cleanupNodes.push(shadow, shadowBp, shadowGain);
+      shadow.connect(shadowBp).connect(shadowGain).connect(output);
+      addExtraSource(shadow);
+      return;
+    }
+
+    if (preset === 'nishi_wraith' || preset === 'final_encounter') {
+      // Form 3 — The Wraith: Deep supernatural resonance, dual layered vocal textures, dark reverb & clear speech core
+      const lowRes = ctx.createBiquadFilter();
+      lowRes.type = 'lowshelf';
+      lowRes.frequency.value = 190;
+      lowRes.gain.value = 3.2 * fxScale;
+      const clarity = ctx.createBiquadFilter();
+      clarity.type = 'peaking';
+      clarity.frequency.value = 2500;
+      clarity.gain.value = 2.8;
+      const dryGain = ctx.createGain();
+      dryGain.gain.value = 0.92 * peakLimit;
+      const conv = ctx.createConvolver();
+      conv.buffer = this.getReverbImpulse(ctx);
+      const wetLp = ctx.createBiquadFilter();
+      wetLp.type = 'lowpass';
+      wetLp.frequency.value = 1900;
+      const wetGain = ctx.createGain();
+      wetGain.gain.value = 0.4 * fxScale * peakLimit;
+      cleanupNodes.push(lowRes, clarity, dryGain, conv, wetLp, wetGain);
+      source.connect(hp).connect(lowRes).connect(clarity);
+      clarity.connect(dryGain).connect(output);
+      clarity.connect(conv).connect(wetLp).connect(wetGain).connect(output);
+
+      // Deep resonant shadow vocal layer (-190 cents)
+      const deepLayer = ctx.createBufferSource();
+      deepLayer.buffer = buffer;
+      deepLayer.playbackRate.value = source.playbackRate.value * 0.895;
+      const deepLp = ctx.createBiquadFilter();
+      deepLp.type = 'lowpass';
+      deepLp.frequency.value = 980;
+      const deepGain = ctx.createGain();
+      deepGain.gain.value = 0.22 * fxScale * peakLimit;
+      cleanupNodes.push(deepLayer, deepLp, deepGain);
+      deepLayer.connect(deepLp).connect(deepGain).connect(output);
+      addExtraSource(deepLayer);
+
+      // High airy distorted whisper sheen (kept soft so Bengali words remain crystal clear)
+      if (!this.reducedHorrorIntensity) {
+        const whisperLayer = ctx.createBufferSource();
+        whisperLayer.buffer = buffer;
+        whisperLayer.playbackRate.value = source.playbackRate.value * 1.035;
+        const whisperHp = ctx.createBiquadFilter();
+        whisperHp.type = 'bandpass';
+        whisperHp.frequency.value = 2900;
+        whisperHp.Q.value = 2.0;
+        const whisperGain = ctx.createGain();
+        whisperGain.gain.value = 0.085 * peakLimit;
+        cleanupNodes.push(whisperLayer, whisperHp, whisperGain);
+        whisperLayer.connect(whisperHp).connect(whisperGain).connect(output);
+        addExtraSource(whisperLayer);
+      }
       return;
     }
 
@@ -778,11 +977,11 @@ export class VoiceAudioEngine {
       lp.type = 'lowpass';
       lp.frequency.value = 2600;
       const dryGain = ctx.createGain();
-      dryGain.gain.value = 0.72;
+      dryGain.gain.value = 0.76;
       const conv = ctx.createConvolver();
       conv.buffer = this.getReverbImpulse(ctx);
       const wetGain = ctx.createGain();
-      wetGain.gain.value = 0.35;
+      wetGain.gain.value = 0.34;
       cleanupNodes.push(lp, dryGain, conv, wetGain);
       source.connect(hp).connect(lp);
       lp.connect(dryGain).connect(output);
@@ -795,13 +994,13 @@ export class VoiceAudioEngine {
       const bp = ctx.createBiquadFilter();
       bp.type = 'peaking';
       bp.frequency.value = 2400;
-      bp.gain.value = 4.5;
+      bp.gain.value = 4.2 * fxScale;
       const delay = ctx.createDelay(0.5);
       delay.delayTime.value = 0.17;
       const delayGain = ctx.createGain();
-      delayGain.gain.value = 0.2;
+      delayGain.gain.value = 0.2 * fxScale;
       const dryGain = ctx.createGain();
-      dryGain.gain.value = 0.92;
+      dryGain.gain.value = 0.92 * peakLimit;
       cleanupNodes.push(bp, delay, delayGain, dryGain);
       source.connect(hp).connect(bp);
       bp.connect(dryGain).connect(output);
@@ -814,9 +1013,9 @@ export class VoiceAudioEngine {
       const conv = ctx.createConvolver();
       conv.buffer = this.getReverbImpulse(ctx);
       const dryGain = ctx.createGain();
-      dryGain.gain.value = 0.8;
+      dryGain.gain.value = 0.84;
       const wetGain = ctx.createGain();
-      wetGain.gain.value = 0.42;
+      wetGain.gain.value = 0.38 * fxScale;
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
       lp.frequency.value = 2200;
@@ -827,32 +1026,31 @@ export class VoiceAudioEngine {
       return;
     }
 
-    if (preset === 'supernatural_imitation' || preset === 'final_encounter') {
-      // Subtle eerie ghostly undertone layer (slightly detuned quiet shadow voice + dark reverb)
+    if (preset === 'supernatural_imitation') {
+      // Balanced ghostly undertone layer + dark reverb
       const dryGain = ctx.createGain();
-      dryGain.gain.value = 0.95;
+      dryGain.gain.value = 0.95 * peakLimit;
       const conv = ctx.createConvolver();
       conv.buffer = this.getReverbImpulse(ctx);
       const wetGain = ctx.createGain();
-      wetGain.gain.value = preset === 'final_encounter' ? 0.46 : 0.3;
+      wetGain.gain.value = 0.28 * fxScale * peakLimit;
       cleanupNodes.push(dryGain, conv, wetGain);
 
       source.connect(hp);
       hp.connect(dryGain).connect(output);
       hp.connect(conv).connect(wetGain).connect(output);
 
-      // Subtle second ghostly whisper layer pitched slightly lower (-160 cents) at very low volume
       const ghost = ctx.createBufferSource();
       ghost.buffer = buffer;
-      ghost.playbackRate.value = source.playbackRate.value * (preset === 'final_encounter' ? 0.92 : 0.95);
+      ghost.playbackRate.value = source.playbackRate.value * 0.95;
       const ghostLp = ctx.createBiquadFilter();
       ghostLp.type = 'lowpass';
       ghostLp.frequency.value = 1100;
       const ghostGain = ctx.createGain();
-      ghostGain.gain.value = preset === 'final_encounter' ? 0.24 : 0.14;
+      ghostGain.gain.value = 0.14 * fxScale * peakLimit;
       cleanupNodes.push(ghost, ghostLp, ghostGain);
       ghost.connect(ghostLp).connect(ghostGain).connect(output);
-      setSecondary(ghost);
+      addExtraSource(ghost);
       return;
     }
 
@@ -877,9 +1075,16 @@ export class VoiceAudioEngine {
     } catch {
       // already stopped
     }
-    if (slot.secondarySource) {
+    for (const osc of slot.lfoOscillators) {
       try {
-        slot.secondarySource.stop();
+        osc.stop();
+      } catch {
+        // already stopped
+      }
+    }
+    for (const sec of slot.extraSources) {
+      try {
+        sec.stop();
       } catch {
         // already stopped
       }
@@ -941,6 +1146,9 @@ export class VoiceAudioEngine {
   public pause(): void {
     this.isPaused = true;
     const ctx = this.audioManager.getContext();
+    if (ctx && this.activeMain && this.activeMain.pausedAtCtxTime === null) {
+      this.activeMain.pausedAtCtxTime = ctx.currentTime;
+    }
     if (ctx && ctx.state === 'running') {
       ctx.suspend().catch(() => {});
     }
@@ -959,6 +1167,10 @@ export class VoiceAudioEngine {
   public resume(): void {
     this.isPaused = false;
     const ctx = this.audioManager.getContext();
+    if (ctx && this.activeMain && this.activeMain.pausedAtCtxTime !== null) {
+      this.activeMain.accumulatedPauseSec += Math.max(0, ctx.currentTime - this.activeMain.pausedAtCtxTime);
+      this.activeMain.pausedAtCtxTime = null;
+    }
     if (ctx && ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }

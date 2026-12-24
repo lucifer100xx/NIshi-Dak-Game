@@ -43,6 +43,17 @@ export type FootstepSurface = 'mud' | 'grass' | 'wood' | 'concrete' | 'water' | 
 export type VoiceFallbackMode = 'auto' | 'mp3_only' | 'subtitles_only';
 export type HidingSpotType = 'enclosed' | 'cover';
 
+// V5.4 Ultimate Horror, Character & Cinematic Types
+export type NishiForm = 'mimic' | 'stalker' | 'wraith';
+export type FearTier = 'low' | 'moderate' | 'high' | 'extreme';
+
+export interface LoadingProgressHUD {
+  chapter: ChapterId;
+  percent: number;
+  stage: LocalizedText;
+  tip: LocalizedText;
+}
+
 export interface VoiceDiagnosticsSnapshot {
   manifestLoaded: boolean;
   totalLines: number;
@@ -85,6 +96,15 @@ export interface LocalizedText {
   en: string;
 }
 
+export type CinematicLetterboxMode = 'auto' | 'on' | 'off';
+
+export interface TouchLayoutOffsets {
+  joystickX: number;
+  joystickY: number;
+  actionsX: number;
+  actionsY: number;
+}
+
 export interface GameSettings {
   graphics: GraphicsQuality;
   difficulty: DifficultyMode;
@@ -95,11 +115,15 @@ export interface GameSettings {
   environmentVolume: number;
   voiceVolume: number;
   whisperVolume: number;
+  horrorEffectsVolume: number;
   sfxVolume: number;
   language: Language;
   subtitles: boolean;
-  subtitleSize: 'small' | 'normal' | 'large';
+  subtitleSize: 'small' | 'normal' | 'large' | 'xlarge';
   subtitleBgOpacity: number; // 0.35 to 0.95
+  cinematicLetterbox: CinematicLetterboxMode;
+  startInFullscreen: boolean;
+  mobileFpsTarget: 30 | 60;
   directionalCues: boolean;
   guidanceEnabled: boolean;
   cameraShake: boolean;
@@ -108,8 +132,19 @@ export interface GameSettings {
   reducedHorrorIntensity: boolean;
   touchSensitivity: number; // 0.5 to 1.5
   touchControlSize: 'compact' | 'normal' | 'large';
+  joystickSize: number; // 0.75 to 1.35
+  actionButtonSize: number; // 0.8 to 1.35
+  hudScale: number; // 0.75 to 1.25
+  touchOpacity: number; // 0.35 to 1.0
+  cameraSensitivity: number; // 0.4 to 2.0
+  invertCameraY: boolean;
+  leftHandedMode: boolean;
+  floatingJoystick: boolean;
+  touchVibration: boolean;
+  touchDeadZone: number; // 0.06 to 0.28
   touchSprintToggle: boolean;
   forceTouchControls: boolean;
+  touchLayoutOffsets: TouchLayoutOffsets;
   voiceFallbackMode: VoiceFallbackMode;
 }
 
@@ -384,6 +419,7 @@ export interface HUDSnapshot {
   nightmareMode: boolean;
   objective: LocalizedText;
   fear: number;
+  fearTier: FearTier;
   stamina: number;
   isExhausted: boolean;
   lanternFuel: number;
@@ -391,9 +427,14 @@ export interface HUDSnapshot {
   lanternMalfunction: boolean;
   hasLantern: boolean;
   isHiding: boolean;
+  isPeeking: boolean;
+  peekDir: -1 | 0 | 1;
   isCrouching: boolean;
   inSafeZone: boolean;
+  isReplayMode: boolean;
+  loadingProgress: LoadingProgressHUD | null;
   enemyState: EnemyState;
+  nishiForm: NishiForm;
   enemyAwareness: number; // 0 to 100
   enemyDistance: number;
   nearbyInteractable: InteractableHint | null;

@@ -259,6 +259,20 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
     mooredBoats.push({ mesh: mb, baseX: bx, baseZ: bz, baseRotY: ry });
   }
 
+  // V5.4 Two distant silhouetted river fishing boats drifting slowly near the far monsoon horizon
+  const distantFishingBoats: Array<{ mesh: THREE.Group; minX: number; maxX: number; z: number; speed: number }> = [];
+  for (const [startX, z, speed] of [
+    [-98, -10.8, 0.52],
+    [-64, -9.6, -0.42],
+  ] as [number, number, number][]) {
+    const fb = createWoodenBoat(textures, false, false);
+    fb.scale.setScalar(0.62);
+    fb.position.set(startX, -0.46, z);
+    fb.rotation.y = speed > 0 ? 0.04 : Math.PI - 0.04;
+    group.add(fb);
+    distantFishingBoats.push({ mesh: fb, minX: -112, maxX: -48, z, speed });
+  }
+
   for (const [px, pz, h] of [
     [-96, -16.2, 10.0],
     [-82, -15.2, 10.6],
@@ -419,6 +433,17 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   walkingVillager.position.set(-22.0, 0.02, -5.2);
   walkingVillager.rotation.y = Math.PI / 2;
   group.add(walkingVillager);
+
+  // V5.4 Authentic rural Bangladeshi female villager near the tube well & elderly villager beneath the banyan
+  const femaleVillager = createAmbientVillager(textures, 'female_villager');
+  femaleVillager.position.set(-9.6, 0.02, -3.45);
+  femaleVillager.rotation.y = 0.65;
+  group.add(femaleVillager);
+
+  const elderlyVillager = createAmbientVillager(textures, 'elderly_villager');
+  elderlyVillager.position.set(-20.2, 0.02, -4.15);
+  elderlyVillager.rotation.y = 0.28;
+  group.add(elderlyVillager);
 
   const villageDog = createRestingVillageDog();
   villageDog.position.set(-13.4, 0.02, -2.85);
@@ -687,7 +712,29 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
       label: { bn: 'দাদির সাথে কথা বলো', en: 'Speak with Grandmother (Dadi)' },
       isAvailable: (flags) => !flags.spokeToDadi,
     },
+    {
+      id: 'prologue_villager_elder',
+      position: new THREE.Vector3(-20.2, 1.0, -2.2),
+      radius: 2.7,
+      label: { bn: 'বৃদ্ধ গ্রামবাসীর সাথে কথা বলো', en: 'Speak with Elderly Villager' },
+      isAvailable: (flags) => flags.boatArrivalCompleted,
+    },
+    {
+      id: 'prologue_villager_female',
+      position: new THREE.Vector3(-9.6, 1.0, -2.0),
+      radius: 2.7,
+      label: { bn: 'গ্রাম্য মহিলার সাথে কথা বলো', en: 'Speak with Village Woman' },
+      isAvailable: (flags) => flags.boatArrivalCompleted,
+    },
+    {
+      id: 'prologue_villager_male',
+      position: new THREE.Vector3(-22.0, 1.0, -2.3),
+      radius: 2.8,
+      label: { bn: 'পথচারী গ্রামবাসীর সাথে কথা বলো', en: 'Speak with Villager' },
+      isAvailable: (flags) => flags.boatArrivalCompleted,
+    },
   ];
+  const maleVillagerInteractable = interactables[interactables.length - 1];
 
   return {
     group,
@@ -776,6 +823,17 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
         mb.mesh.rotation.x = mooredPose.roll * 0.85;
       }
 
+      // Distant horizon fishing boats glide calmly along the river
+      for (let i = 0; i < distantFishingBoats.length; i++) {
+        const fb = distantFishingBoats[i];
+        fb.mesh.position.x += fb.speed * dt;
+        if (fb.speed > 0 && fb.mesh.position.x > fb.maxX) fb.mesh.position.x = fb.minX;
+        if (fb.speed < 0 && fb.mesh.position.x < fb.minX) fb.mesh.position.x = fb.maxX;
+        sampleBoatWavePose(fb.mesh.position.x, fb.z, time + i * 2.1, -0.46, 0.055, 0.95, 1.4, 0.6, mooredPose);
+        fb.mesh.position.y = mooredPose.y;
+        fb.mesh.rotation.z = mooredPose.pitch * 0.6;
+      }
+
       // Boat buoyancy, trailing wake, oar splash bursts & Boatman animation
       const boatmanRig = boatman.userData.boatmanRig as
         | {
@@ -796,8 +854,8 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
         boat.updateMatrixWorld(true);
         boatBackpack.visible = journeyState.showBoatBackpack;
 
-        // Seat boatman in stern facing forward (+X), moving cleanly with the boat hull
-        boatman.position.set(boat.position.x - 1.28, boat.position.y + 0.16, boat.position.z - 0.02);
+        // Seat boatman clearly on stern thwart facing forward (+X), visible behind canopy
+        boatman.position.set(boat.position.x - 1.62, boat.position.y + 0.24, boat.position.z - 0.02);
         boatman.rotation.y = Math.PI / 2;
         boatman.rotation.z = boat.rotation.z * 0.6;
         boatmanRig?.setSeatedRowing(true, journeyState.rowPhase, journeyState.boatmanLookAtArif);
@@ -852,12 +910,32 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
         shopRig.head.rotation.y = THREE.MathUtils.damp(shopRig.head.rotation.y, lookShop, 4, dt);
       }
 
+      const femRig = femaleVillager.userData.villagerRig as { head: THREE.Group; rightArm: THREE.Group; torso: THREE.Group } | undefined;
+      if (femRig) {
+        femRig.rightArm.rotation.x = -0.35 + Math.sin(time * 2.5) * 0.14;
+        femRig.head.rotation.y = Math.sin(time * 0.55) * 0.18;
+        femRig.torso.position.y = 0.86 + Math.sin(time * 1.8) * 0.008;
+      }
+      const elderRig = elderlyVillager.userData.villagerRig as { head: THREE.Group; torso: THREE.Group } | undefined;
+      if (elderRig) {
+        const lookElder = Math.abs(playerPos.x - -20.2) < 9 ? THREE.MathUtils.clamp((playerPos.x - -20.2) * 0.1, -0.45, 0.45) : Math.sin(time * 0.32) * 0.16;
+        elderRig.head.rotation.y = THREE.MathUtils.damp(elderRig.head.rotation.y, lookElder, 2.4, dt);
+        elderRig.torso.rotation.x = 0.08 + Math.sin(time * 1.1) * 0.015;
+      }
+      const dadiRig = dadi.userData.dadiRig as { head: THREE.Group; torso: THREE.Group } | undefined;
+      if (dadiRig) {
+        const lookDadi = Math.abs(playerPos.x - 16.5) < 10 ? THREE.MathUtils.clamp((playerPos.x - 16.5) * 0.1, -0.48, 0.48) : Math.sin(time * 0.4) * 0.12;
+        dadiRig.head.rotation.y = THREE.MathUtils.damp(dadiRig.head.rotation.y, lookDadi, 2.8, dt);
+        dadiRig.torso.rotation.x = 0.07 + Math.sin(time * 1.25) * 0.016;
+      }
+
       // Calm distant villager strolling slowly along the far background verge (-26 to -4)
       const walkCycle = time * 0.16;
       const walkPhase = (Math.sin(walkCycle) + 1) * 0.5;
       const prevVX = walkingVillager.position.x;
       const nextVX = THREE.MathUtils.lerp(-26.5, -5.0, walkPhase);
       walkingVillager.position.x = nextVX;
+      maleVillagerInteractable.position.x = nextVX;
       const vDir = nextVX >= prevVX ? 1 : -1;
       walkingVillager.rotation.y = vDir > 0 ? Math.PI / 2 : -Math.PI / 2;
       const walkRig = walkingVillager.userData.villagerRig as

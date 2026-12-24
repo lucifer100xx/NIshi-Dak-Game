@@ -29,9 +29,11 @@ export class PlayerController {
   private seatAnchor = new THREE.Vector3();
   private seatYaw = Math.PI / 2;
 
-  // V5.2 Interactive Hiding Spot State
+  // V5.2/V5.4 Interactive Hiding Spot & Limited Peeking State
   public activeHidingSpot: HidingSpot | null = null;
   public enteredHidingWhileVisible = false;
+  public isPeeking = false;
+  public peekDir: -1 | 0 | 1 = 0;
 
   private coyoteTimer = 0;
   private walkCycle = 0;
@@ -78,6 +80,8 @@ export class PlayerController {
     this.isHiding = false;
     this.activeHidingSpot = null;
     this.enteredHidingWhileVisible = false;
+    this.isPeeking = false;
+    this.peekDir = 0;
     this.forcedPosture = 'none';
     this.posture = 'standing';
     this.stamina = 100;
@@ -90,6 +94,8 @@ export class PlayerController {
   public enterHidingSpot(spot: HidingSpot, visibleToEnemy: boolean): void {
     this.activeHidingSpot = spot;
     this.enteredHidingWhileVisible = visibleToEnemy;
+    this.isPeeking = false;
+    this.peekDir = spot.peekDir;
     this.forcedPosture = 'none';
     this.velocity.set(0, 0, 0);
     this.isCrouching = true;
@@ -104,6 +110,8 @@ export class PlayerController {
     const spot = this.activeHidingSpot;
     this.activeHidingSpot = null;
     this.enteredHidingWhileVisible = false;
+    this.isPeeking = false;
+    this.peekDir = 0;
     this.isHiding = false;
     this.isCrouching = false;
     this.posture = 'standing';
@@ -155,6 +163,20 @@ export class PlayerController {
       this.isRunning = false;
       this.isHiding = false;
       this.posture = mode;
+      if (mode === 'boat_seated') {
+        this.rig.root.position.copy(this.position);
+        this.rig.bodyPivot.position.y = -0.82;
+        this.rig.bodyPivot.rotation.set(0, this.seatYaw, 0);
+        this.rig.leftLeg.rotation.x = -1.36;
+        this.rig.rightLeg.rotation.x = -1.3;
+        this.rig.leftShin.rotation.x = 1.26;
+        this.rig.rightShin.rotation.x = 1.2;
+        this.rig.leftArm.rotation.set(-0.36, 0, 0.12);
+        this.rig.leftForearm.rotation.set(-0.68, 0, 0);
+        this.rig.rightArm.rotation.set(-0.32, 0, -0.12);
+        this.rig.rightForearm.rotation.set(-0.65, 0, 0);
+        this.rig.shadowPlane.visible = false;
+      }
     }
   }
 
@@ -276,12 +298,25 @@ export class PlayerController {
       this.emotion = 'calm';
     }
 
-    // Handle active interactive Hiding Spot (tucked quietly in cover/wardrobe/haystack/under bed)
+    // Handle active interactive Hiding Spot (tucked quietly in cover/wardrobe/haystack/under bed, with optional limited peek!)
     if (this.activeHidingSpot) {
       const spot = this.activeHidingSpot;
       const gy = collision.getGroundHeight(spot.hideX, spot.hideZ, this.position.y);
-      this.position.x = THREE.MathUtils.damp(this.position.x, spot.hideX, 11, dt);
-      this.position.z = THREE.MathUtils.damp(this.position.z, spot.hideZ, 11, dt);
+      // Optional limited peeking: Q/R, touch peek button, or gentle A/D while hidden
+      const inputPeek: -1 | 0 | 1 =
+        input.peekDir !== 0
+          ? input.peekDir
+          : input.moveX < -0.35
+            ? -1
+            : input.moveX > 0.35
+              ? 1
+              : 0;
+      this.isPeeking = options.canMove && inputPeek !== 0;
+      this.peekDir = this.isPeeking ? inputPeek : spot.peekDir;
+
+      const peekShiftX = this.isPeeking ? this.peekDir * 0.16 : 0;
+      this.position.x = THREE.MathUtils.damp(this.position.x, spot.hideX + peekShiftX, 10, dt);
+      this.position.z = THREE.MathUtils.damp(this.position.z, spot.hideZ + (this.isPeeking ? 0.08 : 0), 10, dt);
       this.position.y = THREE.MathUtils.damp(this.position.y, gy, 11, dt);
       this.velocity.set(0, 0, 0);
       this.isCrouching = true;
@@ -292,8 +327,9 @@ export class PlayerController {
       this.stamina = Math.min(100, this.stamina + 28 * dt);
       if (this.isExhausted && this.stamina >= 28) this.isExhausted = false;
 
-      // Face outward slightly toward peek direction so player can read Arif's tense stance
-      const peekYaw = spot.peekDir === -1 ? -Math.PI * 0.28 : spot.peekDir === 1 ? Math.PI * 0.28 : 0;
+      // Face outward slightly toward active peek direction so player can read Arif's tense stance
+      const activeDir = this.isPeeking ? this.peekDir : spot.peekDir;
+      const peekYaw = activeDir === -1 ? -Math.PI * 0.34 : activeDir === 1 ? Math.PI * 0.34 : 0;
       this.facingAngle = THREE.MathUtils.damp(this.facingAngle, peekYaw, 8, dt);
 
       this.animateRig(
@@ -303,10 +339,12 @@ export class PlayerController {
         options.hasLantern,
         options.lanternOn,
         options.fear,
-        options.lookTargetX ?? (spot.hideX + spot.peekDir * 6),
+        options.lookTargetX ?? (spot.hideX + activeDir * 7),
       );
       return null;
     }
+    this.isPeeking = false;
+    this.peekDir = 0;
 
     // Handle exclusive forced postures (seated in boat, sitting on chair/bed, sleeping, waking)
     if (this.forcedPosture !== 'none') {
@@ -874,12 +912,17 @@ export class PlayerController {
       }
     }
 
+    const targetOpen = speakingAloud && this.forcedPosture !== 'sleeping' ? Math.min(1, voiceAmplitude) : 0;
     if (mouth) {
-      const targetOpen = speakingAloud && this.forcedPosture !== 'sleeping' ? Math.min(1, voiceAmplitude) : 0;
       const targetScaleY = 1 + targetOpen * 1.45;
       const targetScaleX = 1 - targetOpen * 0.14;
       mouth.scale.x = THREE.MathUtils.damp(mouth.scale.x, targetScaleY, 18, dt);
       mouth.scale.y = THREE.MathUtils.damp(mouth.scale.y, targetScaleX, 18, dt);
     }
+    if (this.rig.mouthMorphs && this.rig.mouthMorphs.length > 0) {
+      this.rig.updateMouthOpen(targetOpen);
+    }
+    const fearTier = fear >= 80 ? 'extreme' : fear >= 55 ? 'high' : fear >= 30 ? 'moderate' : 'low';
+    this.rig.setEmotionExpression(this.emotion, fearTier);
   }
 }

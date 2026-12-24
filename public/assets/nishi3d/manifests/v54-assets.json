@@ -1,0 +1,208 @@
+{
+  "version": "5.6.0",
+  "pipeline": "NISHI V5.6 Reference-Matched 3D Character & Drop-in GLB Pipeline",
+  "notes": "No external GLB files or local image-to-3D converter exist in workspace. All 10 characters are upgraded 3D procedural Three.js rigs matched to the 10 uploaded PNG references, with status honestly marked 'procedural_v56' until optional local GLB replacements are placed at their target paths and marked status: 'imported'.",
+  "directories": {
+    "characters": "/assets/nishi3d/characters/",
+    "enemies": "/assets/nishi3d/enemies/",
+    "props": "/assets/nishi3d/props/",
+    "textures": "/assets/nishi3d/textures/",
+    "manifests": "/assets/nishi3d/manifests/",
+    "portraits": "/assets/aistudio/"
+  },
+  "assets": {
+    "arif_travel": {
+      "id": "arif_travel",
+      "category": "character",
+      "path": "/assets/nishi3d/characters/arif_travel.glb",
+      "referenceImage": "/assets/aistudio/0d458199-117c-40ee-aea7-761e38d489a0_92359711.png",
+      "status": "procedural_v56",
+      "targetHeight": 1.75,
+      "chapters": ["prologue", "chapter1", "chapter2", "chapter3", "chapter4", "chapter5", "chapter6"],
+      "sockets": { "leftHand": "mixamorigLeftHand", "rightHand": "mixamorigRightHand", "head": "mixamorigHead", "spine": "mixamorigSpine2" },
+      "morphTargets": ["MouthOpen", "jawOpen", "browInnerUp"]
+    },
+    "arif_casual": {
+      "id": "arif_casual",
+      "category": "character",
+      "path": "/assets/nishi3d/characters/arif_casual.glb",
+      "referenceImage": "/assets/aistudio/0d458199-117c-40ee-aea7-761e38d489a0_92359711.png",
+      "status": "procedural_v56",
+      "targetHeight": 1.75,
+      "chapters": ["chapter1", "chapter2"],
+      "sockets": { "leftHand": "mixamorigLeftHand", "rightHand": "mixamorigRightHand", "head": "mixamorigHead", "spine": "mixamorigSpine2" },
+      "morphTargets": ["MouthOpen", "jawOpen"]
+    },
+    "arif_sleepwear": {
+      "id": "arif_sleepwear",
+      "category": "character",
+      "path": "/assets/nishi3d/characters/arif_sleepwear.glb",
+      "referenceImage": "/assets/aistudio/0d458199-117c-40ee-aea7-761e38d489a0_92359711.png",
+      "status": "procedural_v56",
+      "targetHeight": 1.75,
+      "chapters": ["chapter1", "chapter2"],
+      "sockets": { "leftHand": "mixamorigLeftHand", "rightHand": "mixamorigRightHand", "head": "mixamorigHead", "spine": "mixamorigSpine2" },
+      "morphTargets": ["MouthOpen", "jawOpen"]
+    },
+    "arif_rain": {
+      "id": "arif_rain",
+      "category": "character",
+      "path": "/assets/nishi3d/characters/arif_rain.glb",
+      "referenceImage": "/assets/aistudio/0d458199-117c-40ee-aea7-761e38d489a0_92359711.png",
+      "status": "procedural_v56",
+      "targetHeight": 1.75,
+      "chapters": ["chapter2", "chapter3", "chapter4", "chapter5", "chapter6"],
+      "sockets": { "leftHand": "mixamorigLeftHand", "rightHand": "mixamorigRightHand", "head": "mixamorigHead", "spine": "mixamorigSpine2" },
+      "morphTargets": ["MouthOpen", "jawOpen"]
+    },
+    "arif_traditional": {
+      "id": "arif_traditional",
+      "category": "character",
+      "path": "/assets/nishi3d/characters/arif_traditional.glb",
+      "referenceImage": "/assets/aistudio/0d458199-117c-40ee-aea7-761e38d489a0_92359711.png",
+      "status": "procedural_v56",
+      "targetHeight": 1.75,
+      "chapters": ["chapter5", "chapter6"],
+      "sockets": { "leftHand": "mixamorigLeftHand", "rightHand": "mixamorigRightHand", "head": "mixamorigHead", "spine": "mixamorigSpine2" },
+      "morphTargets": ["MouthOpen", "jawOpen"]
+    },
+    "maya": {
+      "id": "maya",
+      "category": "character",
+      "path": "/assets/nishi3d/characters/maya.glb",
+      "referenceImage": "/assets/aistudio/aac83c51-a34a-4189-8e92-348a994085e7_6dd71524.png",
+      "status": "procedural_v56",
+      "targetHeight": 1.65,
+      "chapters": ["chapter1", "chapter3", "chapter5", "chapter6"],
+      "sockets": { "leftHand": "mixamorigLeftHand", "rightHand": "mixamorigRightHand", "head": "mixamorigHead", "spine": "mixamorigSpine2" },
+      "morphTargets": ["MouthOpen", "jawOpen"]
+    },
+    "dadi": {
+      "id": "dadi",
+      "category": "character",
+      "path": "/assets/nishi3d/characters/dadi.glb",
+      "referenceImage": "/assets/aistudio/4501531d-826f-4d60-9366-b8bc594e9ca7_c4e918cd.png",
+      "status": "procedural_v56",
+      "targetHeight": 1.56,
+      "chapters": ["prologue", "chapter1", "chapter2", "chapter6"],
+      "sockets": { "head": "mixamorigHead", "spine": "mixamorigSpine2" },
+      "morphTargets": ["MouthOpen", "jawOpen"]
+    },
+    "boatman": {
+      "id": "boatman",
+      "category": "character",
+      "path": "/assets/nishi3d/characters/boatman.glb",
+      "referenceImage": "/assets/aistudio/113e2cad-1f78-4646-8961-8e19a0dfde83_38004e2a.png",
+      "status": "procedural_v56",
+      "targetHeight": 1.72,
+      "chapters": ["prologue"],
+      "sockets": { "leftHand": "mixamorigLeftHand", "rightHand": "mixamorigRightHand", "head": "mixamorigHead" },
+      "morphTargets": ["MouthOpen", "jawOpen"]
+    },
+    "villager_male": {
+      "id": "villager_male",
+      "category": "character",
+      "path": "/assets/nishi3d/characters/villager_male.glb",
+      "referenceImage": "/assets/aistudio/66163e2f-2ca2-4429-b2ad-5b5d757543ce_6f4e53ff.png",
+      "status": "procedural_v56",
+      "targetHeight": 1.71,
+      "chapters": ["prologue"],
+      "sockets": { "head": "mixamorigHead" }
+    },
+    "villager_female": {
+      "id": "villager_female",
+      "category": "character",
+      "path": "/assets/nishi3d/characters/villager_female.glb",
+      "referenceImage": "/assets/aistudio/fb230725-746f-4965-90e8-f994b041fd30_4c4d0ab0.png",
+      "status": "procedural_v56",
+      "targetHeight": 1.61,
+      "chapters": ["prologue"],
+      "sockets": { "head": "mixamorigHead" }
+    },
+    "villager_elder": {
+      "id": "villager_elder",
+      "category": "character",
+      "path": "/assets/nishi3d/characters/villager_elder.glb",
+      "referenceImage": "/assets/aistudio/2442a347-1422-49b5-a1da-7609402eabb0_f83f3a7f.png",
+      "status": "procedural_v56",
+      "targetHeight": 1.64,
+      "chapters": ["prologue"],
+      "sockets": { "head": "mixamorigHead" }
+    },
+    "nishi_mimic": {
+      "id": "nishi_mimic",
+      "category": "enemy",
+      "path": "/assets/nishi3d/enemies/nishi_mimic.glb",
+      "referenceImage": "/assets/aistudio/08049c65-b578-4417-8895-2153e5f76bb8_da8de9f6.png",
+      "status": "procedural_v56",
+      "targetHeight": 1.72,
+      "chapters": ["chapter1", "chapter2", "chapter3"],
+      "sockets": { "head": "mixamorigHead", "spine": "mixamorigSpine2" },
+      "morphTargets": ["MouthOpen"]
+    },
+    "nishi_stalker": {
+      "id": "nishi_stalker",
+      "category": "enemy",
+      "path": "/assets/nishi3d/enemies/nishi_stalker.glb",
+      "referenceImage": "/assets/aistudio/2e0c1e4e-fa9e-4b33-8073-903c33f7e744_7e52d6ba.png",
+      "status": "procedural_v56",
+      "targetHeight": 1.98,
+      "chapters": ["chapter2", "chapter3", "chapter4", "chapter5"],
+      "conceptRef": "/assets/aistudio/Meshy_AI_nishi_stalker_concept_0fbd151f.png",
+      "sockets": { "head": "mixamorigHead", "leftHand": "mixamorigLeftHand", "rightHand": "mixamorigRightHand" },
+      "morphTargets": ["MouthOpen"]
+    },
+    "nishi_wraith": {
+      "id": "nishi_wraith",
+      "category": "enemy",
+      "path": "/assets/nishi3d/enemies/nishi_wraith.glb",
+      "referenceImage": "/assets/aistudio/d73efa41-8869-4a3c-a8d9-7a9d90e0dc6b_b1d5f868.png",
+      "status": "procedural_v56",
+      "targetHeight": 2.45,
+      "chapters": ["chapter5", "chapter6"],
+      "conceptRef": "/assets/aistudio/Meshy_AI_nishi_wraith_concept_4f2ab13f.png",
+      "sockets": { "head": "mixamorigHead", "leftHand": "mixamorigLeftHand", "rightHand": "mixamorigRightHand" },
+      "morphTargets": ["MouthOpen"]
+    },
+    "prop_umbrella": {
+      "id": "prop_umbrella",
+      "category": "prop",
+      "path": "/assets/nishi3d/props/umbrella.glb",
+      "status": "procedural_v56",
+      "targetHeight": 0.92,
+      "chapters": ["prologue", "chapter1", "chapter2", "chapter3", "chapter4", "chapter5", "chapter6"]
+    },
+    "prop_lantern": {
+      "id": "prop_lantern",
+      "category": "prop",
+      "path": "/assets/nishi3d/props/hurricane_lantern.glb",
+      "status": "procedural_v56",
+      "targetHeight": 0.36,
+      "chapters": ["prologue", "chapter1", "chapter2", "chapter3", "chapter4", "chapter5", "chapter6"]
+    },
+    "prop_backpack": {
+      "id": "prop_backpack",
+      "category": "prop",
+      "path": "/assets/nishi3d/props/backpack.glb",
+      "status": "procedural_v56",
+      "targetHeight": 0.52,
+      "chapters": ["prologue", "chapter1", "chapter2", "chapter3", "chapter4", "chapter5", "chapter6"]
+    },
+    "prop_diary": {
+      "id": "prop_diary",
+      "category": "prop",
+      "path": "/assets/nishi3d/props/diary.glb",
+      "status": "procedural_v56",
+      "targetHeight": 0.24,
+      "chapters": ["chapter1", "chapter3", "chapter5"]
+    },
+    "prop_photo": {
+      "id": "prop_photo",
+      "category": "prop",
+      "path": "/assets/nishi3d/props/photo_frame.glb",
+      "status": "procedural_v56",
+      "targetHeight": 0.22,
+      "chapters": ["chapter1", "chapter5", "chapter6"]
+    }
+  }
+}

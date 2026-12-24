@@ -337,6 +337,47 @@ export const RESIDENCE_INTERACTION_LINES: Record<string, { id: string; text: Loc
   },
 };
 
+export interface PrologueVillagerDialogue {
+  id: string;
+  speaker: 'villager_male' | 'villager_female' | 'villager_elder';
+  displaySpeaker: LocalizedText;
+  text: LocalizedText;
+}
+
+/**
+ * Optional supporting Prologue village road dialogues (strictly Tier 8 priority
+ * after all mandatory canonical lines, each with a distinct Bangladeshi voice profile).
+ */
+export const PROLOGUE_VILLAGER_DIALOGUES: Record<string, PrologueVillagerDialogue> = {
+  male: {
+    id: 'villager_pro_male_01',
+    speaker: 'villager_male',
+    displaySpeaker: { bn: 'গ্রামের লোক', en: 'Male Villager' },
+    text: {
+      bn: 'আরিফ না? অনেক দিন পর দেখলাম! মেঘ করে আসছে, অন্ধকার নামার আগেই দাদির বাড়িতে ঢুকে পড়ো ভাই।',
+      en: 'Arif, is that you? Good to see you after so long! Clouds are gathering—get inside your grandmother’s house before dark, brother.',
+    },
+  },
+  female: {
+    id: 'villager_pro_female_01',
+    speaker: 'villager_female',
+    displaySpeaker: { bn: 'গ্রামের গৃহিণী', en: 'Female Villager' },
+    text: {
+      bn: 'বৃষ্টি নামলে রাস্তাটা খুব পিচ্ছিল হয়ে যায় বাবা। আজকাল সন্ধ্যার পর কেউ আর বাঁশবনের দিক দিয়ে হাঁটে না।',
+      en: 'The path gets very slippery once rain starts, son. These days nobody walks near the bamboo grove after dusk.',
+    },
+  },
+  elder: {
+    id: 'villager_pro_elder_01',
+    speaker: 'villager_elder',
+    displaySpeaker: { bn: 'বৃদ্ধ গ্রামবাসী', en: 'Elderly Villager' },
+    text: {
+      bn: 'আসমানের রঙ ভালো না বাপু... শ্রাবণের মেঘ জমলেই পুরোনো গাঁয়ে অচেনা ডাক শোনা যায়। ঘরে তাড়াতাড়ি যাও।',
+      en: 'The sky does not look kind, young man... whenever Shravan clouds gather, strange calls drift across this old village. Hurry home.',
+    },
+  },
+};
+
 /**
  * 6 Emotional Flashbacks contrasting warm golden rural memories against the cold midnight horror.
  * Triggered organically as Arif recovers personal keepsakes and diaries.

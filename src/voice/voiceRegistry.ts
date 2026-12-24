@@ -1,10 +1,10 @@
-import {
+import type {
   HorrorEffectPreset,
   NishiPerformanceStyle,
   PrebuiltGeminiVoice,
   VoiceCharacterId,
   VoiceEmotion,
-} from './voiceTypes';
+} from './voiceTypes.ts';
 
 export interface CharacterVoiceProfile {
   id: VoiceCharacterId;
@@ -89,6 +89,39 @@ export const CHARACTER_VOICE_REGISTRY: Record<VoiceCharacterId, CharacterVoicePr
     folder: 'nishi',
     defaultModel: 'gemini-3.8-flash-tts',
   },
+  villager_male: {
+    id: 'villager_male',
+    nameBn: 'গ্রামের লোক',
+    nameEn: 'Male Villager',
+    voiceName: 'Fenrir',
+    ageRole: 'Middle-aged Bangladeshi rural male villager (~40 years old)',
+    basePersonaStyle:
+      'Authentic middle-aged Bangladeshi rural villager speaking everyday village Bangla, grounded neighborly tone with quiet evening wariness, natural colloquial pronunciation, never theatrical',
+    folder: 'villager_male',
+    defaultModel: 'gemini-3.8-flash-lite-tts',
+  },
+  villager_female: {
+    id: 'villager_female',
+    nameBn: 'গ্রামের গৃহিণী',
+    nameEn: 'Female Villager',
+    voiceName: 'Zephyr',
+    ageRole: 'Adult Bangladeshi rural female villager (~35 years old)',
+    basePersonaStyle:
+      'Authentic adult Bangladeshi rural woman speaking gentle conversational village Bangla, everyday household cadence with hushed evening caution, warm yet slightly guarded, completely natural',
+    folder: 'villager_female',
+    defaultModel: 'gemini-3.8-flash-lite-tts',
+  },
+  villager_elder: {
+    id: 'villager_elder',
+    nameBn: 'বৃদ্ধ গ্রামবাসী',
+    nameEn: 'Elderly Villager',
+    voiceName: 'Charon',
+    ageRole: 'Elderly Bangladeshi village elder (~72 years old)',
+    basePersonaStyle:
+      'Elderly Bangladeshi village elder speaking slow weathered rural Bangla, gravelly thoughtful cadence, lingering superstition about monsoon nights, unhurried natural speech',
+    folder: 'villager_elder',
+    defaultModel: 'gemini-3.8-flash-lite-tts',
+  },
 };
 
 export const EMOTION_STYLE_MAP: Record<VoiceEmotion, string> = {
@@ -129,12 +162,42 @@ export const NISHI_STYLE_DESCRIPTIONS: Record<NishiPerformanceStyle, string> = {
  */
 export function resolveGeminiVoice(
   speaker: VoiceCharacterId,
-  imitating?: 'arif' | 'maya' | 'dadi' | 'boatman' | 'self',
+  imitating?: Exclude<VoiceCharacterId, 'nishi' | 'narrator'> | 'self',
 ): PrebuiltGeminiVoice {
   if (speaker === 'nishi' && imitating && imitating !== 'self') {
     return CHARACTER_VOICE_REGISTRY[imitating].voiceName;
   }
   return CHARACTER_VOICE_REGISTRY[speaker].voiceName;
+}
+
+/**
+ * Determines which canonical Nishi supernatural form (Mimic, Stalker, Wraith)
+ * corresponds to a given chapter and scene.
+ */
+export function resolveNishiFormForScene(
+  chapter: string,
+  scene: string,
+  isWhisper?: boolean,
+): 'mimic' | 'stalker' | 'wraith' {
+  const s = scene.toLowerCase();
+  if (chapter === 'chapter6' || s.includes('final') || s.includes('wraith') || s.includes('ending')) {
+    return 'wraith';
+  }
+  if (
+    chapter === 'chapter3' ||
+    chapter === 'chapter4' ||
+    chapter === 'chapter5' ||
+    s.includes('pond') ||
+    s.includes('school') ||
+    s.includes('mansion') ||
+    s.includes('stalker')
+  ) {
+    return 'stalker';
+  }
+  if (chapter === 'global' && !isWhisper) {
+    return 'stalker';
+  }
+  return 'mimic';
 }
 
 /**
@@ -163,11 +226,16 @@ export function inferEmotionFromContext(params: {
     return 'affection';
   }
   if (speaker === 'boatman') {
-    return 'warning';
+    if (textBn.includes('সাবধানে') || textBn.includes('ডাকলে') || textBn.includes('সন্ধ্যার আগে')) return 'warning';
+    return 'concern';
+  }
+  if (speaker === 'villager_male' || speaker === 'villager_female' || speaker === 'villager_elder') {
+    if (textBn.includes('সন্ধ্যা') || textBn.includes('সাবধান') || textBn.includes('ডাক')) return 'concern';
+    return 'normal';
   }
   if (speaker === 'maya') {
-    if (textBn.includes('বাঁচাতে') || textBn.includes('সত্য')) return 'sadness';
-    if (textBn.includes('ভয় পাস না')) return 'affection';
+    if (textBn.includes('বেঁচে থাকিস') || textBn.includes('বাঁচাতে') || textBn.includes('সত্য')) return 'sadness';
+    if (textBn.includes('ভয় পাস না') || textBn.includes('হারিকেন থাকলে')) return 'affection';
     return 'nostalgia';
   }
   if (speaker === 'narrator') {
@@ -177,7 +245,8 @@ export function inferEmotionFromContext(params: {
   // Arif context inference
   if (textBn.includes('?!') || textBn.includes('কী করে') || textBn.includes('কী ছিল')) return 'fear';
   if (textBn.includes('!!')) return 'panic';
-  if (textBn.includes('ছোটবেলায়') || textBn.includes('দোকান')) return 'nostalgia';
+  if (textBn.includes('দম নিয়ে') || textBn.includes('নিশ্বাস')) return 'exhaustion';
+  if (textBn.includes('ছোটবেলায়') || textBn.includes('দোকান') || textBn.includes('স্বস্তি')) return 'nostalgia';
   if (textBn.includes('পেয়ে গেছি') || textBn.includes('খুলেছে')) return 'concern';
   if (textBn.includes('সাবধানে') || textBn.includes('অদ্ভুত') || textBn.includes('নিস্তব্ধ')) return 'suspense';
   if (s.includes('prologue')) return 'normal';
@@ -190,7 +259,7 @@ export function inferEmotionFromContext(params: {
  */
 export function buildGeminiStylePrompt(params: {
   speaker: VoiceCharacterId;
-  imitating?: 'arif' | 'maya' | 'dadi' | 'boatman' | 'self';
+  imitating?: Exclude<VoiceCharacterId, 'nishi' | 'narrator'> | 'self';
   emotion: VoiceEmotion;
   nishiStyle?: NishiPerformanceStyle;
   isInnerThought?: boolean;
@@ -210,7 +279,8 @@ export function buildGeminiStylePrompt(params: {
 }
 
 /**
- * Maps chapter & context to the appropriate real-time Web Audio Horror FX preset.
+ * Maps chapter & context to the appropriate real-time Web Audio Horror FX preset,
+ * including Nishi's three distinct canonical supernatural forms (Mimic, Stalker, Wraith).
  */
 export function inferHorrorPreset(params: {
   speaker: VoiceCharacterId;
@@ -224,11 +294,13 @@ export function inferHorrorPreset(params: {
     return 'inner_monologue';
   }
   if (speaker === 'nishi') {
-    if (chapter === 'chapter6' || scene.includes('final')) return 'final_encounter';
+    const form = resolveNishiFormForScene(chapter, scene, isWhisper);
+    if (form === 'wraith') return 'nishi_wraith';
     if (chapter === 'chapter1' && scene.includes('door')) return 'behind_wall';
-    if (chapter === 'chapter2') return 'bamboo_whisper';
-    if (chapter === 'chapter3') return 'pond_reflection';
-    return 'supernatural_imitation';
+    if (form === 'stalker') {
+      return chapter === 'chapter3' ? 'pond_reflection' : 'nishi_stalker';
+    }
+    return chapter === 'chapter2' ? 'bamboo_whisper' : 'nishi_mimic';
   }
   if (speaker === 'maya' && (chapter === 'chapter3' || scene.includes('echo') || scene.includes('diary'))) {
     return chapter === 'chapter3' ? 'pond_reflection' : 'distant_voice';

@@ -20,6 +20,7 @@ import {
   inferEmotionFromContext,
   inferHorrorPreset,
   resolveGeminiVoice,
+  resolveNishiFormForScene,
 } from '../src/voice/voiceRegistry.ts';
 
 const execFileAsync = promisify(execFile);
@@ -740,6 +741,41 @@ export async function discoverAllDialogues(): Promise<VoiceManifestEntry[]> {
         }
       }
     }
+
+    // V5.8 Optional Prologue Supporting Villager Dialogues (stable explicit IDs, distinct voices, Tier 8)
+    const vilMatch = /export const PROLOGUE_VILLAGER_DIALOGUES[^=]*=\s*\{/.exec(storySrc);
+    if (vilMatch) {
+      const vilBlk = extractBalancedBlock(storySrc, vilMatch.index + vilMatch[0].length - 1, '{', '}');
+      if (vilBlk) {
+        const vEntryRe = /(\w+)\s*:\s*\{/g;
+        let vm: RegExpExecArray | null;
+        while ((vm = vEntryRe.exec(vilBlk.content)) !== null) {
+          const innerBlk = extractBalancedBlock(vilBlk.content, vm.index + vm[0].length - 1, '{', '}');
+          if (!innerBlk) continue;
+          const customId = extractStringProp(innerBlk.content, 'id');
+          const speakerRaw = extractStringProp(innerBlk.content, 'speaker') as VoiceCharacterId | undefined;
+          const dispObj = extractLocalizedProp(innerBlk.content, 'displaySpeaker');
+          const textObj = extractLocalizedProp(innerBlk.content, 'text');
+          if (!customId || !speakerRaw || !dispObj || !textObj) continue;
+          rawList.push({
+            customId,
+            explicitIsInnerThought: false,
+            speaker: speakerRaw,
+            displaySpeakerBn: dispObj.bn,
+            displaySpeakerEn: dispObj.en,
+            chapter: 'prologue',
+            scene: `prologue_villager_${vm[1]}`,
+            trigger: 'villager_interaction',
+            textBn: textObj.bn,
+            textEn: textObj.en,
+            isWhisper: false,
+            isChase: false,
+            priority: 'ambient',
+            pan: 0.15,
+          });
+        }
+      }
+    }
   } catch {
     // StoryContent.ts optional fallback
   }
@@ -802,6 +838,20 @@ export async function discoverAllDialogues(): Promise<VoiceManifestEntry[]> {
       isInnerThought,
     });
 
+    const nishiForm =
+      raw.speaker === 'nishi'
+        ? resolveNishiFormForScene(raw.chapter, raw.scene, raw.isWhisper)
+        : undefined;
+
+    const generationTier = computeGenerationPriorityTier({
+      speaker: raw.speaker,
+      chapter: raw.chapter,
+      scene: raw.scene,
+      trigger: raw.trigger,
+      isInnerThought,
+      textBn: raw.textBn,
+    });
+
     const model: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' =
       raw.priority === 'cinematic' ||
       raw.speaker === 'nishi' ||
@@ -826,6 +876,8 @@ export async function discoverAllDialogues(): Promise<VoiceManifestEntry[]> {
       speaker: raw.speaker,
       imitating: raw.imitating,
       isInnerThought,
+      nishiForm,
+      generationTier,
       displaySpeakerBn: raw.displaySpeakerBn,
       displaySpeakerEn: raw.displaySpeakerEn,
       chapter: raw.chapter,
@@ -836,7 +888,12 @@ export async function discoverAllDialogues(): Promise<VoiceManifestEntry[]> {
       emotion,
       speakingStyle,
       nishiStyle: raw.nishiStyle,
-      speakingSpeed: raw.isChase ? 1.08 : raw.speaker === 'dadi' || raw.speaker === 'boatman' ? 0.92 : 1.0,
+      speakingSpeed:
+        raw.isChase
+          ? 1.08
+          : raw.speaker === 'dadi' || raw.speaker === 'boatman' || raw.speaker === 'villager_elder'
+            ? 0.92
+            : 1.0,
       voiceName,
       model,
       priority: raw.priority,
@@ -857,6 +914,96 @@ export async function discoverAllDialogues(): Promise<VoiceManifestEntry[]> {
   return entries;
 }
 
+/**
+ * Computes canonical 9-tier generation priority so the most impactful story voices
+ * always generate first within free-tier API quota:
+ *  1. Mandatory story dialogue (opening boat, Dadi/Boatman, key story progression)
+ *  2. Arif's inner thoughts
+ *  3. Required gameplay instructions & puzzles
+ *  4. Maya's emotional conversations & flashbacks
+ *  5. Nishi's supernatural dialogue & encounters
+ *  6. Chapter 5 Final Diary & Zamindar truth
+ *  7. All three canonical endings
+ *  8. Supporting NPC conversations & chapter skip recaps
+ *  9. Optional environmental/residence interactions & ambient whispers
+ */
+export function computeGenerationPriorityTier(params: {
+  speaker: VoiceCharacterId;
+  chapter: ChapterId | 'global';
+  scene: string;
+  trigger: string;
+  isInnerThought: boolean;
+  textBn: string;
+}): number {
+  const { speaker, chapter, scene, trigger, isInnerThought, textBn } = params;
+  const s = scene.toLowerCase();
+
+  // Tier 6: Chapter 5 Final Diary & Zamindar truth (explicitly high narrative weight, promote right alongside story!)
+  if (s.includes('final_diary') || s.includes('zamindar_chronicle') || s.includes('mem_5_last_meeting') || s.includes('mem_6_truth')) {
+    return 6;
+  }
+  // Tier 7: All three canonical endings
+  if (trigger === 'ending' || s.includes('ending_')) {
+    return 7;
+  }
+  // Tier 4: Maya's emotional conversations and flashbacks
+  if (trigger === 'memory_flashback' || speaker === 'maya') {
+    return 4;
+  }
+  // Tier 5: Nishi's supernatural dialogue (story encounters before ambient whispers)
+  if (speaker === 'nishi') {
+    return trigger === 'horror_director_whisper' ? 9 : 5;
+  }
+  // Tier 1: Mandatory story dialogue (opening boat, Dadi/Boatman, title cutscenes)
+  if (
+    trigger === 'opening_boat_dialogue' ||
+    trigger === 'cutscene' ||
+    speaker === 'dadi' ||
+    speaker === 'boatman'
+  ) {
+    return 1;
+  }
+  // Tier 8: Supporting NPC villager conversations & chapter skip recaps
+  if (
+    trigger === 'villager_interaction' ||
+    trigger === 'chapter_skip_recap' ||
+    speaker === 'villager_male' ||
+    speaker === 'villager_female' ||
+    speaker === 'villager_elder'
+  ) {
+    return 8;
+  }
+  // Tier 9: Optional environmental / residence daily-life interactions
+  if (trigger === 'residence_interaction' || chapter === 'global') {
+    return 9;
+  }
+  // Tier 3: Required gameplay instructions & puzzles
+  if (
+    textBn.includes('[') ||
+    s.includes('puzzle') ||
+    s.includes('lock') ||
+    s.includes('portrait') ||
+    s.includes('seal') ||
+    s.includes('reflection') ||
+    s.includes('photo_sequence')
+  ) {
+    return 3;
+  }
+  // Tier 2: Arif's inner thoughts
+  if (speaker === 'arif' && isInnerThought) {
+    return 2;
+  }
+  return 1;
+}
+
+export interface CoverageBucket {
+  total: number;
+  generated: number;
+  pending: number;
+  failed: number;
+  percent: number;
+}
+
 export interface VoiceAuditReport {
   totalLines: number;
   validGenerated: number;
@@ -865,15 +1012,37 @@ export interface VoiceAuditReport {
   missingInnerMonologues: string[];
   missingNpcLines: string[];
   duplicateIds: string[];
+  orphanFiles: string[];
   invalidFiles: Array<{ id: string; reason: string }>;
   voiceIdentityMismatches: Array<{ id: string; expected: string; actual: string }>;
+  byChapter: Record<string, CoverageBucket>;
+  byCharacter: Record<string, CoverageBucket>;
   totalBytes: number;
   totalDurationSec: number;
+}
+
+async function listDiskMp3Files(dir: string): Promise<string[]> {
+  const out: string[] = [];
+  try {
+    const items = await fs.readdir(dir, { withFileTypes: true });
+    for (const item of items) {
+      const full = path.join(dir, item.name);
+      if (item.isDirectory()) {
+        out.push(...(await listDiskMp3Files(full)));
+      } else if (item.isFile() && item.name.endsWith('.mp3')) {
+        out.push(path.resolve(full));
+      }
+    }
+  } catch {
+    // voices dir may not exist yet
+  }
+  return out;
 }
 
 export async function auditVoiceAssets(): Promise<VoiceAuditReport> {
   const manifest = await scanAndSyncManifest();
   const seenIds = new Set<string>();
+  const registeredPaths = new Set<string>();
   const duplicateIds: string[] = [];
   const missingOrPending: string[] = [];
   const failedIds: string[] = [];
@@ -881,6 +1050,8 @@ export async function auditVoiceAssets(): Promise<VoiceAuditReport> {
   const missingNpcLines: string[] = [];
   const invalidFiles: Array<{ id: string; reason: string }> = [];
   const voiceIdentityMismatches: Array<{ id: string; expected: string; actual: string }> = [];
+  const byChapter: Record<string, CoverageBucket> = {};
+  const byCharacter: Record<string, CoverageBucket> = {};
 
   let validGenerated = 0;
   let totalBytes = 0;
@@ -890,12 +1061,18 @@ export async function auditVoiceAssets(): Promise<VoiceAuditReport> {
     if (seenIds.has(e.id)) duplicateIds.push(e.id);
     seenIds.add(e.id);
 
+    const chBucket = (byChapter[e.chapter] ??= { total: 0, generated: 0, pending: 0, failed: 0, percent: 0 });
+    const spBucket = (byCharacter[e.speaker] ??= { total: 0, generated: 0, pending: 0, failed: 0, percent: 0 });
+    chBucket.total++;
+    spBucket.total++;
+
     const expectedVoice = resolveGeminiVoice(e.speaker, e.imitating);
     if (e.voiceName !== expectedVoice) {
       voiceIdentityMismatches.push({ id: e.id, expected: expectedVoice, actual: e.voiceName });
     }
 
     const diskPath = resolveSafeVoiceFilePath(e);
+    registeredPaths.add(path.resolve(diskPath));
     let existsValid = false;
     try {
       const st = await fs.stat(diskPath);
@@ -911,17 +1088,44 @@ export async function auditVoiceAssets(): Promise<VoiceAuditReport> {
 
     if (e.status === 'generated' && existsValid) {
       validGenerated++;
+      chBucket.generated++;
+      spBucket.generated++;
       totalDurationSec += e.durationSec;
       if (e.durationSec <= 0.1) {
         invalidFiles.push({ id: e.id, reason: `Invalid duration (${e.durationSec}s)` });
       }
     } else {
-      if (e.status === 'failed') failedIds.push(e.id);
-      else missingOrPending.push(e.id);
+      if (e.status === 'failed') {
+        failedIds.push(e.id);
+        chBucket.failed++;
+        spBucket.failed++;
+      } else {
+        missingOrPending.push(e.id);
+        chBucket.pending++;
+        spBucket.pending++;
+      }
       if (e.speaker === 'arif' && e.isInnerThought) missingInnerMonologues.push(e.id);
-      if (e.speaker === 'dadi' || e.speaker === 'boatman' || e.speaker === 'maya') missingNpcLines.push(e.id);
+      if (
+        e.speaker === 'dadi' ||
+        e.speaker === 'boatman' ||
+        e.speaker === 'maya' ||
+        e.speaker === 'villager_male' ||
+        e.speaker === 'villager_female' ||
+        e.speaker === 'villager_elder'
+      ) {
+        missingNpcLines.push(e.id);
+      }
     }
   }
+
+  for (const b of [...Object.values(byChapter), ...Object.values(byCharacter)]) {
+    b.percent = b.total > 0 ? Math.round((b.generated / b.total) * 1000) / 10 : 100;
+  }
+
+  const diskMp3s = await listDiskMp3Files(VOICES_ROOT_DIR);
+  const orphanFiles = diskMp3s
+    .filter((abs) => !registeredPaths.has(abs))
+    .map((abs) => path.relative(PROJECT_ROOT, abs));
 
   return {
     totalLines: manifest.entries.length,
@@ -931,8 +1135,11 @@ export async function auditVoiceAssets(): Promise<VoiceAuditReport> {
     missingInnerMonologues,
     missingNpcLines,
     duplicateIds,
+    orphanFiles,
     invalidFiles,
     voiceIdentityMismatches,
+    byChapter,
+    byCharacter,
     totalBytes,
     totalDurationSec: Math.round(totalDurationSec * 100) / 100,
   };
@@ -1114,7 +1321,9 @@ function wrapPcmAsWav(pcmBuffer: Buffer, sampleRate = 24000, channels = 1, bitsP
 
 async function transcodeWavToMp3(wavBuffer: Buffer, outMp3Path: string): Promise<{ durationSec: number; fileSizeBytes: number }> {
   await fs.mkdir(path.dirname(outMp3Path), { recursive: true });
-  const tmpWav = path.join(os.tmpdir(), `nishi_tts_${crypto.randomBytes(8).toString('hex')}.wav`);
+  const rand = crypto.randomBytes(8).toString('hex');
+  const tmpWav = path.join(os.tmpdir(), `nishi_tts_${rand}.wav`);
+  const tmpMp3 = `${outMp3Path}.${rand}.tmp.mp3`;
   try {
     await fs.writeFile(tmpWav, wavBuffer);
     await execFileAsync('ffmpeg', [
@@ -1132,11 +1341,11 @@ async function transcodeWavToMp3(wavBuffer: Buffer, outMp3Path: string): Promise
       '64k',
       '-af',
       'loudnorm=I=-16:TP=-1.5:LRA=11',
-      outMp3Path,
+      tmpMp3,
     ]);
 
-    const st = await fs.stat(outMp3Path);
-    if (!st.isFile() || st.size < 400) {
+    const st = await fs.stat(tmpMp3);
+    if (!st.isFile() || st.size < 500) {
       throw new Error(`Transcoded MP3 is unexpectedly small (${st.size} bytes)`);
     }
 
@@ -1145,11 +1354,13 @@ async function transcodeWavToMp3(wavBuffer: Buffer, outMp3Path: string): Promise
       const { stdout } = await execFileAsync('ffprobe', [
         '-v',
         'error',
+        '-select_streams',
+        'a:0',
         '-show_entries',
         'format=duration',
         '-of',
         'default=noprint_wrappers=1:nokey=1',
-        outMp3Path,
+        tmpMp3,
       ]);
       const parsed = parseFloat(stdout.trim());
       if (Number.isFinite(parsed) && parsed > 0) {
@@ -1160,128 +1371,207 @@ async function transcodeWavToMp3(wavBuffer: Buffer, outMp3Path: string): Promise
       durationSec = Math.round((Math.max(0, wavBuffer.length - 44) / (24000 * 2)) * 100) / 100;
     }
 
-    if (durationSec <= 0.1) {
+    if (durationSec <= 0.25) {
       throw new Error(`Measured audio duration is invalid (${durationSec}s)`);
     }
 
+    // Atomic move so incomplete or corrupt files are never exposed as ready assets
+    await fs.rename(tmpMp3, outMp3Path);
     return { durationSec, fileSizeBytes: st.size };
+  } catch (err) {
+    await fs.unlink(tmpMp3).catch(() => {});
+    throw err;
   } finally {
     await fs.unlink(tmpWav).catch(() => {});
   }
 }
 
-let quota38Exhausted = true;
+export class QuotaExhaustedError extends Error {
+  public readonly isDailyQuota: boolean;
+  constructor(message: string, isDailyQuota = false) {
+    super(message);
+    this.name = 'QuotaExhaustedError';
+    this.isDailyQuota = isDailyQuota;
+  }
+}
+
+function parseRetryDelayMs(errMsg: string): number | null {
+  const m = errMsg.match(/retry(?:Delay| in)\s*[:"]?\s*(\d+(?:\.\d+)?)s/i);
+  if (!m) return null;
+  const sec = parseFloat(m[1]);
+  if (!Number.isFinite(sec) || sec <= 0) return null;
+  return Math.min(35_000, Math.ceil(sec * 1000) + 600);
+}
+
+function isDailyQuotaMessage(errMsg: string): boolean {
+  const lower = errMsg.toLowerCase();
+  return (
+    lower.includes('perday') ||
+    lower.includes('per_day') ||
+    lower.includes('daily') ||
+    lower.includes('rpd') ||
+    lower.includes('quota exceeded for metric') && lower.includes('day')
+  );
+}
+
+let model38FlashExhausted = false;
+let model38LiteExhausted = false;
+let model25Exhausted = false;
 let lastTtsRequestAt = 0;
+
+export function resetQuotaCircuitBreakers(): void {
+  model38FlashExhausted = false;
+  model38LiteExhausted = false;
+  model25Exhausted = false;
+}
 
 export async function generateSingleVoiceAsset(
   entry: VoiceManifestEntry,
-  maxRetries = 3,
+  maxRetries = 2,
 ): Promise<{ durationSec: number; fileSizeBytes: number; modelUsed: string }> {
   const ai = getTtsClient();
   const spokenText = sanitizeTextForSpeech(entry.textBn);
   const outMp3Path = resolveSafeVoiceFilePath(entry);
 
+  // Build ordered candidate models for this entry without using paid-only models
+  const candidates: Array<'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' | 'gemini-2.5-flash-preview-tts'> = [];
+  if (entry.model === 'gemini-3.8-flash-tts') {
+    if (!model38FlashExhausted) candidates.push('gemini-3.8-flash-tts');
+    if (!model38LiteExhausted) candidates.push('gemini-3.8-flash-lite-tts');
+    if (!model25Exhausted) candidates.push('gemini-2.5-flash-preview-tts');
+  } else {
+    if (!model38LiteExhausted) candidates.push('gemini-3.8-flash-lite-tts');
+    if (!model38FlashExhausted) candidates.push('gemini-3.8-flash-tts');
+    if (!model25Exhausted) candidates.push('gemini-2.5-flash-preview-tts');
+  }
+
+  if (candidates.length === 0) {
+    throw new QuotaExhaustedError('All free-tier Gemini TTS model quotas are currently exhausted.', true);
+  }
+
   let lastErr: unknown;
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
-    const use25Fallback = quota38Exhausted || attempt >= 2;
-    const modelToUse = use25Fallback ? 'gemini-2.5-flash-preview-tts' : entry.model;
-    if (use25Fallback) {
-      const waitMs = Math.max(0, 6400 - (Date.now() - lastTtsRequestAt));
+  for (const modelToUse of candidates) {
+    const is25 = modelToUse === 'gemini-2.5-flash-preview-tts';
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      // Smooth per-request pacing to avoid burst RPM throttling
+      const minGapMs = is25 ? 6200 : 1800;
+      const waitMs = Math.max(0, minGapMs - (Date.now() - lastTtsRequestAt));
       if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
       lastTtsRequestAt = Date.now();
-    }
-    try {
-      const response = use25Fallback
-        ? await ai.models.generateContent({
-            model: 'gemini-2.5-flash-preview-tts',
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  {
-                    text: `Say naturally in Bangladeshi Bengali (${entry.speakingStyle}): ${spokenText}`,
-                  },
-                ],
-              },
-            ],
-            config: {
-              responseModalities: ['AUDIO'],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: {
-                    voiceName: entry.voiceName,
-                  },
-                },
-              },
-            },
-          })
-        : await ai.models.generateContent({
-            model: entry.model,
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  {
-                    text: spokenText,
-                    speechMetadata: {
-                      style: entry.speakingStyle,
+
+      try {
+        const response = is25
+          ? await ai.models.generateContent({
+              model: 'gemini-2.5-flash-preview-tts',
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      text: `Say naturally in Bangladeshi Bengali (${entry.speakingStyle}): ${spokenText}`,
                     },
-                  } as Record<string, unknown>,
-                ],
-              },
-            ],
-            config: {
-              responseModalities: ['AUDIO'],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: {
-                    voiceName: entry.voiceName,
+                  ],
+                },
+              ],
+              config: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: {
+                      voiceName: entry.voiceName,
+                    },
                   },
                 },
               },
-            },
-          });
+            })
+          : await ai.models.generateContent({
+              model: modelToUse,
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      text: spokenText,
+                      speechMetadata: {
+                        style: entry.speakingStyle,
+                      },
+                    } as Record<string, unknown>,
+                  ],
+                },
+              ],
+              config: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: {
+                      voiceName: entry.voiceName,
+                    },
+                  },
+                },
+              },
+            });
 
-      const part = response.candidates?.[0]?.content?.parts?.[0];
-      const base64Audio = part?.inlineData?.data;
-      if (!base64Audio) {
-        throw new Error('Gemini TTS response contained no inlineData audio.');
-      }
+        const part = response.candidates?.[0]?.content?.parts?.[0];
+        const base64Audio = part?.inlineData?.data;
+        if (!base64Audio) {
+          throw new Error('Gemini TTS response contained no inlineData audio.');
+        }
 
-      const rawBuf = Buffer.from(base64Audio, 'base64');
-      if (rawBuf.length < 512) {
-        throw new Error(`Gemini TTS returned corrupted/empty audio (${rawBuf.length} bytes).`);
-      }
+        const rawBuf = Buffer.from(base64Audio, 'base64');
+        if (rawBuf.length < 512) {
+          throw new Error(`Gemini TTS returned corrupted/empty audio (${rawBuf.length} bytes).`);
+        }
 
-      const isRiffWav =
-        rawBuf.length > 12 &&
-        rawBuf.subarray(0, 4).toString('ascii') === 'RIFF' &&
-        rawBuf.subarray(8, 12).toString('ascii') === 'WAVE';
-      const wavBuf = isRiffWav ? rawBuf : wrapPcmAsWav(rawBuf);
+        const isRiffWav =
+          rawBuf.length > 12 &&
+          rawBuf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+          rawBuf.subarray(8, 12).toString('ascii') === 'WAVE';
+        const wavBuf = isRiffWav ? rawBuf : wrapPcmAsWav(rawBuf);
 
-      const { durationSec, fileSizeBytes } = await transcodeWavToMp3(wavBuf, outMp3Path);
-      return { durationSec, fileSizeBytes, modelUsed: modelToUse };
-    } catch (err: unknown) {
-      lastErr = err;
-      const msg = err instanceof Error ? err.message : String(err);
-      const isRateLimit = msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED');
-      if (isRateLimit && !use25Fallback) {
-        quota38Exhausted = true;
-        // Retry immediately on gemini-2.5-flash-preview-tts
-        continue;
+        const { durationSec, fileSizeBytes } = await transcodeWavToMp3(wavBuf, outMp3Path);
+        return { durationSec, fileSizeBytes, modelUsed: modelToUse };
+      } catch (err: unknown) {
+        lastErr = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        const isNotFound = msg.includes('404') || msg.includes('NOT_FOUND');
+        const isRateLimit = msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED');
+        const isDaily = isDailyQuotaMessage(msg);
+
+        if (isNotFound || (isRateLimit && isDaily)) {
+          if (modelToUse === 'gemini-3.8-flash-tts') model38FlashExhausted = true;
+          if (modelToUse === 'gemini-3.8-flash-lite-tts') model38LiteExhausted = true;
+          if (modelToUse === 'gemini-2.5-flash-preview-tts') model25Exhausted = true;
+          // Move immediately to next candidate model instead of hammering exhausted quota
+          break;
+        }
+
+        if (isRateLimit) {
+          if (attempt < maxRetries) {
+            const delayMs = parseRetryDelayMs(msg) ?? (is25 ? 12_000 : 6_000);
+            await new Promise((r) => setTimeout(r, delayMs));
+            continue;
+          }
+          // Exhausted retries on this model — trip its breaker and try next candidate
+          if (modelToUse === 'gemini-3.8-flash-tts') model38FlashExhausted = true;
+          if (modelToUse === 'gemini-3.8-flash-lite-tts') model38LiteExhausted = true;
+          if (modelToUse === 'gemini-2.5-flash-preview-tts') model25Exhausted = true;
+          break;
+        }
+
+        // Transient non-quota error
+        if (attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, 1500));
+          continue;
+        }
+        break;
       }
-      if (attempt < maxRetries && isRateLimit) {
-        await new Promise((r) => setTimeout(r, 9500));
-        continue;
-      }
-      if (attempt < maxRetries) {
-        await new Promise((r) => setTimeout(r, 1500));
-        continue;
-      }
-      break;
     }
   }
 
+  if (model38FlashExhausted && model38LiteExhausted && model25Exhausted) {
+    const msg = lastErr instanceof Error ? lastErr.message : String(lastErr);
+    throw new QuotaExhaustedError(`Gemini TTS quota exhausted across available free-tier models: ${msg}`, true);
+  }
   throw lastErr instanceof Error ? lastErr : new Error(String(lastErr));
 }
 
@@ -1309,15 +1599,17 @@ export interface BatchGenerationResult {
   generatedNow: number;
   skippedCached: number;
   failedNow: number;
+  quotaStopped: boolean;
   cancelled: boolean;
   requestsMade: number;
   manifest: VoiceManifest;
 }
 
 export async function runVoiceGenerationBatch(options: BatchGenerationOptions = {}): Promise<BatchGenerationResult> {
+  resetQuotaCircuitBreakers();
   const manifest = await scanAndSyncManifest();
 
-  let filtered = manifest.entries.filter((e) => {
+  const filtered = manifest.entries.filter((e) => {
     if (options.ids && options.ids.length > 0 && !options.ids.includes(e.id)) return false;
     if (options.chapter && e.chapter !== options.chapter) return false;
     if (options.character && e.speaker !== options.character) return false;
@@ -1325,26 +1617,33 @@ export async function runVoiceGenerationBatch(options: BatchGenerationOptions = 
     return true;
   });
 
-  // Interleave flash-tts and flash-lite-tts so per-model RPM buckets balance evenly
-  const flashItems = filtered.filter((e) => e.model === 'gemini-3.8-flash-tts');
-  const liteItems = filtered.filter((e) => e.model === 'gemini-3.8-flash-lite-tts');
-  let targets: VoiceManifestEntry[] = [];
-  const maxLen = Math.max(flashItems.length, liteItems.length);
-  for (let i = 0; i < maxLen; i++) {
-    if (flashItems[i]) targets.push(flashItems[i]);
-    if (liteItems[i]) targets.push(liteItems[i]);
-  }
+  // Sort strictly by 9-tier canonical priority (mandatory story -> inner thoughts -> instructions -> Maya -> Nishi -> Final Diary -> Endings -> Supporting NPCs -> Optional ambience)
+  const CHAPTER_ORDER: Record<string, number> = {
+    prologue: 0,
+    chapter1: 1,
+    chapter2: 2,
+    chapter3: 3,
+    chapter4: 4,
+    chapter5: 5,
+    chapter6: 6,
+    global: 7,
+  };
+  let targets: VoiceManifestEntry[] = [...filtered].sort((a, b) => {
+    const tierDiff = (a.generationTier ?? 5) - (b.generationTier ?? 5);
+    if (tierDiff !== 0) return tierDiff;
+    return (CHAPTER_ORDER[a.chapter] ?? 9) - (CHAPTER_ORDER[b.chapter] ?? 9);
+  });
 
   if (options.limit && options.limit > 0) {
     targets = targets.slice(0, options.limit);
   }
 
-  const concurrency = Math.max(1, Math.min(2, options.concurrency ?? 2));
+  // Serial execution (concurrency 1) guarantees clean quota pacing & deterministic priority order
+  const concurrency = Math.max(1, Math.min(2, options.concurrency ?? 1));
   let generatedNow = 0;
   let failedNow = 0;
   let requestsMade = 0;
   let completedInBatch = 0;
-  let consecutiveRateLimits = 0;
   let quotaExhausted = false;
   let cancelled = false;
   let queueIndex = 0;
@@ -1368,7 +1667,6 @@ export async function runVoiceGenerationBatch(options: BatchGenerationOptions = 
       requestsMade++;
       try {
         const res = await generateSingleVoiceAsset(entry, 2);
-        consecutiveRateLimits = 0;
         entry.status = 'generated';
         entry.durationSec = res.durationSec;
         entry.fileSizeBytes = res.fileSizeBytes;
@@ -1387,14 +1685,23 @@ export async function runVoiceGenerationBatch(options: BatchGenerationOptions = 
         });
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
-        if (message.includes('429') || message.includes('RESOURCE_EXHAUSTED')) {
-          consecutiveRateLimits++;
-          if (consecutiveRateLimits >= 3) {
-            quotaExhausted = true;
-          }
-        } else {
-          consecutiveRateLimits = 0;
+        if (err instanceof QuotaExhaustedError || message.includes('429') || message.includes('RESOURCE_EXHAUSTED')) {
+          // Stop batch safely on quota exhaustion and keep this & remaining entries cleanly pending for later resume
+          quotaExhausted = true;
+          entry.status = 'pending';
+          entry.errorMessage = `Paused by API quota: ${message.slice(0, 180)}`;
+          entry.updatedAt = new Date().toISOString();
+          await persistSafely();
+          options.onProgress?.({
+            currentId: entry.id,
+            completedInBatch,
+            totalInBatch: targets.length,
+            status: 'skipped',
+            error: entry.errorMessage,
+          });
+          return;
         }
+
         entry.status = 'failed';
         entry.errorMessage = message.slice(0, 240);
         entry.updatedAt = new Date().toISOString();
@@ -1409,9 +1716,6 @@ export async function runVoiceGenerationBatch(options: BatchGenerationOptions = 
           error: entry.errorMessage,
         });
       }
-
-      // Smooth pacing between requests to stay under per-minute quotas
-      await new Promise((r) => setTimeout(r, 1200));
     }
   };
 
@@ -1423,6 +1727,7 @@ export async function runVoiceGenerationBatch(options: BatchGenerationOptions = 
     generatedNow,
     skippedCached: manifest.stats.generatedCount - generatedNow,
     failedNow,
+    quotaStopped: quotaExhausted,
     cancelled,
     requestsMade,
     manifest,

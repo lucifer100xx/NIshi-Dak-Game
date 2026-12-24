@@ -35,6 +35,7 @@ interface VoiceStudioProps {
 export const VoiceStudio: React.FC<VoiceStudioProps> = ({ onClose }) => {
   // Auth token stays in React state ONLY (never persisted in localStorage)
   const [token, setToken] = useState<string | null>(null);
+  const [studioEnabled, setStudioEnabled] = useState<boolean>(true);
   const [passcodeConfigured, setPasscodeConfigured] = useState<boolean | null>(null);
   const [hasGeminiKey, setHasGeminiKey] = useState(false);
   const [passcodeInput, setPasscodeInput] = useState('');
@@ -52,7 +53,8 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({ onClose }) => {
   useEffect(() => {
     fetch('/api/dev/voices/auth-status')
       .then((r) => r.json())
-      .then((data: { passcodeConfigured: boolean; hasGeminiKey: boolean }) => {
+      .then((data: { enabled?: boolean; passcodeConfigured: boolean; hasGeminiKey: boolean }) => {
+        setStudioEnabled(data.enabled !== false);
         setPasscodeConfigured(data.passcodeConfigured);
         setHasGeminiKey(data.hasGeminiKey);
       })
@@ -250,7 +252,25 @@ export const VoiceStudio: React.FC<VoiceStudioProps> = ({ onClose }) => {
       </div>
 
       {/* Developer Passcode Gate */}
-      {!token ? (
+      {!studioEnabled ? (
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="w-full max-w-md bg-[#0c1320] border border-slate-800 rounded-xl p-6 space-y-3 shadow-2xl">
+            <div className="flex items-center gap-3 text-amber-300">
+              <Lock className="w-5 h-5" />
+              <h2 className="text-lg font-semibold">Voice Studio Disabled</h2>
+            </div>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Developer Voice Studio is disabled in this production deployment. Pre-generated Bengali voice assets continue to play normally in-game. To enable Voice Studio, configure <code className="text-slate-200">VOICE_STUDIO_PASSCODE</code> on the server.
+            </p>
+            <button
+              onClick={onClose}
+              className="w-full py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium text-sm transition"
+            >
+              Return to Game
+            </button>
+          </div>
+        </div>
+      ) : !token ? (
         <div className="flex-1 flex items-center justify-center p-6">
           <form
             onSubmit={handleAuthSubmit}

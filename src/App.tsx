@@ -4,12 +4,14 @@ import { GameHUD } from './components/GameHUD';
 import { Inventory, JournalTabId } from './components/Inventory';
 import { MainMenu } from './components/MainMenu';
 import { MobileControls } from './components/MobileControls';
+import { OrientationPrompt } from './components/OrientationPrompt';
 import {
   ChapterCompleteOverlay,
   CutsceneOverlay,
   DeathScreen,
   EndingOverlay,
   FlashbackOverlay,
+  LoadingScreenOverlay,
   PhotoModeOverlay,
 } from './components/Overlays';
 import { PauseMenu } from './components/PauseMenu';
@@ -17,6 +19,7 @@ import { PuzzleModal } from './components/PuzzleModal';
 import { SettingsMenu } from './components/SettingsMenu';
 import { VoiceStudio } from './components/VoiceStudio';
 import { GameEngine } from './game/GameEngine';
+import { ITEM_CATALOG } from './game/i18n';
 import { createDefaultFlags, SaveManager } from './game/SaveManager';
 import {
   ActivePuzzle,
@@ -26,7 +29,10 @@ import {
   HUDSnapshot,
   ProfileProgress,
   SaveData,
+  TouchLayoutOffsets,
 } from './game/types';
+import { useFullscreen } from './hooks/useFullscreen';
+import { useViewport } from './hooks/useViewport';
 
 const INITIAL_HUD: HUDSnapshot = {
   gameState: 'MENU',
@@ -35,6 +41,7 @@ const INITIAL_HUD: HUDSnapshot = {
   nightmareMode: false,
   objective: { bn: '', en: '' },
   fear: 0,
+  fearTier: 'low',
   stamina: 100,
   isExhausted: false,
   lanternFuel: 100,
@@ -42,11 +49,16 @@ const INITIAL_HUD: HUDSnapshot = {
   lanternMalfunction: false,
   hasLantern: false,
   isHiding: false,
+  isPeeking: false,
+  peekDir: 0,
   isCrouching: false,
   activeHidingSpotLabel: null,
   nearbyHidingSpotLabel: null,
   inSafeZone: false,
+  isReplayMode: false,
+  loadingProgress: null,
   enemyState: 'DORMANT',
+  nishiForm: 'stalker',
   enemyAwareness: 0,
   enemyDistance: 999,
   nearbyInteractable: null,
@@ -118,8 +130,12 @@ const INITIAL_HUD: HUDSnapshot = {
 };
 
 export default function App() {
+  const gameRootRef = useRef<HTMLDivElement | null>(null);
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
+
+  const viewport = useViewport();
+  const fullscreen = useFullscreen(gameRootRef);
 
   const [settings, setSettings] = useState<GameSettings>(() => SaveManager.loadSettings());
   const [savedGame, setSavedGame] = useState<SaveData | null>(() => SaveManager.loadGame());
@@ -128,7 +144,8 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showInventory, setShowInventory] = useState(false);
   const [inventoryInitialTab, setInventoryInitialTab] = useState<JournalTabId>('items');
-  const [isTouchDevice, setIsTouchDevice] = useState(false);
+  const [customizeTouchLayout, setCustomizeTouchLayout] = useState(false);
+  const [portraitDismissed, setPortraitDismissed] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [showPerfOverlay, setShowPerfOverlay] = useState(false);
   const [showVoiceStudio, setShowVoiceStudio] = useState<boolean>(() => {
@@ -140,13 +157,31 @@ export default function App() {
   });
   const preMuteVolRef = useRef(settings.masterVolume);
 
-  // Detect touch capability once on mount
+  // Reset portrait dismissal cleanly once player rotates to landscape
   useEffect(() => {
-    const touch =
-      'ontouchstart' in window ||
-      navigator.maxTouchPoints > 0 ||
-      window.matchMedia('(pointer: coarse)').matches;
-    setIsTouchDevice(touch);
+    if (viewport.isLandscape && portraitDismissed) {
+      setPortraitDismissed(false);
+    }
+  }, [viewport.isLandscape, portraitDismissed]);
+
+  // Auto-clear non-blocking fullscreen warning toast after 4s
+  useEffect(() => {
+    if (!fullscreen.error) return;
+    const id = window.setTimeout(() => fullscreen.clearError(), 4000);
+    return () => window.clearTimeout(id);
+  }, [fullscreen.error, fullscreen.clearError]);
+
+  // Unlock Web Audio cleanly on first mobile touch / pointer gesture
+  useEffect(() => {
+    const unlockOnce = () => {
+      engineRef.current?.unlockAudio();
+    };
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    window.addEventListener('keydown', unlockOnce, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
   }, []);
 
   // Mount isolated Three.js GameEngine exactly once
@@ -160,7 +195,11 @@ export default function App() {
       initialSettings,
       (snapshot) => {
         setHud(snapshot);
-        if (snapshot.gameState === 'MENU' || snapshot.gameState === 'ENDING' || snapshot.gameState === 'CHAPTER_COMPLETE') {
+        if (
+          snapshot.gameState === 'MENU' ||
+          snapshot.gameState === 'ENDING' ||
+          snapshot.gameState === 'CHAPTER_COMPLETE'
+        ) {
           setSavedGame(SaveManager.loadGame());
           setProfile(SaveManager.loadProfile());
         }
@@ -177,6 +216,18 @@ export default function App() {
       engineRef.current = null;
     };
   }, []);
+
+  // Portrait Orientation Prompt during active gameplay/cutscenes (safely pauses engine without restarting)
+  const showOrientationPrompt =
+    viewport.isMobile &&
+    viewport.isPortrait &&
+    !portraitDismissed &&
+    !hud.webglError &&
+    (hud.gameState === 'PLAYING' || hud.gameState === 'CUTSCENE');
+
+  useEffect(() => {
+    engineRef.current?.setOrientationPaused(showOrientationPrompt);
+  }, [showOrientationPrompt]);
 
   // Keyboard shortcuts (Escape, Menu Quick-Start, Hidden Dev Voice Studio Ctrl+Shift+V, Hidden Dev Perf Ctrl+Shift+P)
   useEffect(() => {
@@ -195,7 +246,10 @@ export default function App() {
       if (showVoiceStudio) return;
 
       if (e.code === 'Escape') {
-        if (showSettings) {
+        if (customizeTouchLayout) {
+          e.preventDefault();
+          setCustomizeTouchLayout(false);
+        } else if (showSettings) {
           e.preventDefault();
           setShowSettings(false);
         } else if (showInventory) {
@@ -215,13 +269,28 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hud.gameState, hud.webglError, showSettings, showInventory, showVoiceStudio, settings.difficulty]);
+  }, [
+    hud.gameState,
+    hud.webglError,
+    showSettings,
+    showInventory,
+    showVoiceStudio,
+    customizeTouchLayout,
+    settings.difficulty,
+  ]);
 
   const handleSettingsChange = useCallback((next: GameSettings) => {
     setSettings(next);
     setIsMuted(next.masterVolume <= 0.001);
     engineRef.current?.updateSettings(next);
   }, []);
+
+  const handleUpdateTouchOffsets = useCallback(
+    (offsets: TouchLayoutOffsets) => {
+      handleSettingsChange({ ...settings, touchLayoutOffsets: offsets });
+    },
+    [settings, handleSettingsChange],
+  );
 
   const handleSelectDifficulty = useCallback(
     (difficulty: DifficultyMode) => {
@@ -248,27 +317,57 @@ export default function App() {
     });
   }, [settings, handleSettingsChange]);
 
-  const handleNewGame = useCallback((nightmareMode = false) => {
-    setShowInventory(false);
-    setShowSettings(false);
-    engineRef.current?.startNewGame(nightmareMode);
-  }, []);
+  const maybeStartFullscreen = useCallback(() => {
+    if (settings.startInFullscreen && fullscreen.isSupported && !fullscreen.isFullscreen) {
+      void fullscreen.enterFullscreen(viewport.isMobile);
+    }
+  }, [settings.startInFullscreen, fullscreen, viewport.isMobile]);
+
+  const handleNewGame = useCallback(
+    (nightmareMode = false) => {
+      maybeStartFullscreen();
+      setShowInventory(false);
+      setShowSettings(false);
+      setCustomizeTouchLayout(false);
+      engineRef.current?.startNewGame(nightmareMode);
+    },
+    [maybeStartFullscreen],
+  );
 
   const handleContinue = useCallback(() => {
+    maybeStartFullscreen();
     setShowInventory(false);
     setShowSettings(false);
+    setCustomizeTouchLayout(false);
     engineRef.current?.continueGame();
-  }, []);
+  }, [maybeStartFullscreen]);
 
-  const handleSelectChapter = useCallback((chapter: ChapterId, nightmareMode = false) => {
-    setShowInventory(false);
-    setShowSettings(false);
-    engineRef.current?.startChapter(chapter, nightmareMode);
-  }, []);
+  const handleSelectChapter = useCallback(
+    (chapter: ChapterId, nightmareMode = false) => {
+      maybeStartFullscreen();
+      setShowInventory(false);
+      setShowSettings(false);
+      setCustomizeTouchLayout(false);
+      engineRef.current?.startChapter(chapter, nightmareMode);
+    },
+    [maybeStartFullscreen],
+  );
+
+  const handleReplayChapter = useCallback(
+    (chapter: ChapterId, nightmareMode = false) => {
+      maybeStartFullscreen();
+      setShowInventory(false);
+      setShowSettings(false);
+      setCustomizeTouchLayout(false);
+      engineRef.current?.replayChapter(chapter, nightmareMode);
+    },
+    [maybeStartFullscreen],
+  );
 
   const handleMainMenu = useCallback(() => {
     setShowInventory(false);
     setShowSettings(false);
+    setCustomizeTouchLayout(false);
     setSavedGame(SaveManager.loadGame());
     setProfile(SaveManager.loadProfile());
     engineRef.current?.loadMenuScene();
@@ -285,17 +384,14 @@ export default function App() {
     document.body.removeChild(link);
   }, [hud.chapter]);
 
-  const handleSolvePuzzle = useCallback(
-    (puzzleId: ActivePuzzle['id'], choice: string) => {
-      return (
-        engineRef.current?.solvePuzzle(puzzleId, choice) ?? {
-          success: false,
-          feedback: { bn: 'আবার চেষ্টা করো।', en: 'Try again.' },
-        }
-      );
-    },
-    [],
-  );
+  const handleSolvePuzzle = useCallback((puzzleId: ActivePuzzle['id'], choice: string) => {
+    return (
+      engineRef.current?.solvePuzzle(puzzleId, choice) ?? {
+        success: false,
+        feedback: { bn: 'আবার চেষ্টা করো।', en: 'Try again.' },
+      }
+    );
+  }, []);
 
   const showTouchUI =
     hud.gameState === 'PLAYING' &&
@@ -307,7 +403,8 @@ export default function App() {
     !showInventory &&
     !showSettings &&
     !showVoiceStudio &&
-    (isTouchDevice || settings.forceTouchControls);
+    !showOrientationPrompt &&
+    (viewport.isTouchDevice || settings.forceTouchControls || customizeTouchLayout);
 
   const canPhotoMode =
     hud.enemyState !== 'CHASING' &&
@@ -316,23 +413,36 @@ export default function App() {
     !hud.voiceEncounter &&
     !hud.activeFlashback;
 
+  const canCustomizeTouch = hud.gameState === 'PLAYING' || hud.gameState === 'PAUSED';
+
   return (
-    <div className="relative w-full h-full overflow-hidden bg-[#080A0C]">
+    <div
+      ref={gameRootRef}
+      className="relative w-full h-[100dvh] overflow-hidden bg-[#080A0C]"
+    >
       {/* Isolated WebGL Viewport Container */}
-      <div ref={canvasMountRef} className="absolute inset-0 w-full h-full" />
+      <div ref={canvasMountRef} className="absolute inset-0 w-full h-full nishi-play-surface" />
 
       {/* Subtle atmospheric film grain layer */}
       <div className="film-grain fixed inset-0 z-[5]" />
 
+      {/* Non-blocking Fullscreen Status Toast (when browser blocks or restricts fullscreen) */}
+      {fullscreen.error && (
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-xl bg-[#0D151E]/95 border border-[#FFB65C]/45 text-xs text-[#F2E2C4] max-w-[88vw] text-center shadow-lg nishi-safe-top">
+          {fullscreen.error}
+        </div>
+      )}
+
       {/* WebGL Recovery Overlay */}
       {hud.webglError && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-[#080A0C]/95">
-          <div className="max-w-md w-full bg-[#0E151D] border border-white/15 p-6 space-y-4 text-center">
+          <div className="max-w-md w-full rounded-xl bg-[#0E151D] border border-white/15 p-6 space-y-4 text-center">
             <h2 className="font-display text-xl text-[#FFB65C]">Graphics Recovery</h2>
             <p className="text-sm text-[#C8D3DC]">{hud.webglError}</p>
             <button
+              type="button"
               onClick={() => window.location.reload()}
-              className="px-5 py-2.5 bg-[#FFB65C] text-[#080A0C] text-sm font-semibold cursor-pointer"
+              className="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#FFB65C] text-[#080A0C] text-sm font-semibold cursor-pointer"
             >
               Reload Game
             </button>
@@ -342,16 +452,55 @@ export default function App() {
 
       {/* MAIN MENU */}
       {hud.gameState === 'MENU' && !hud.webglError && (
-        <MainMenu
-          settings={settings}
-          savedGame={savedGame}
-          profile={profile}
-          onNewGame={handleNewGame}
-          onContinue={handleContinue}
-          onSelectChapter={handleSelectChapter}
-          onSelectDifficulty={handleSelectDifficulty}
-          onOpenSettings={() => setShowSettings(true)}
-          onToggleLanguage={handleToggleLanguage}
+        <>
+          <MainMenu
+            settings={settings}
+            viewport={viewport}
+            fullscreen={fullscreen}
+            savedGame={savedGame}
+            profile={profile}
+            onNewGame={handleNewGame}
+            onContinue={handleContinue}
+            onSelectChapter={handleSelectChapter}
+            onReplayChapter={handleReplayChapter}
+            onSelectDifficulty={handleSelectDifficulty}
+            onOpenJournal={() => {
+              setInventoryInitialTab(savedGame ? 'items' : 'memories');
+              setShowInventory(true);
+            }}
+            onOpenSettings={() => setShowSettings(true)}
+            onToggleLanguage={handleToggleLanguage}
+          />
+          {showInventory && (
+            <Inventory
+              items={(savedGame?.inventory ?? [])
+                .map((id) => ITEM_CATALOG[id])
+                .filter((x): x is NonNullable<typeof x> => Boolean(x))}
+              clues={[]}
+              journal={[]}
+              flags={savedGame?.flags ?? createDefaultFlags()}
+              chapter={savedGame?.chapter ?? 'prologue'}
+              profile={profile}
+              unlockedMemories={savedGame?.unlockedMemories ?? profile.unlockedMemories ?? []}
+              subtitleHistory={[]}
+              language={settings.language}
+              isTouchDevice={viewport.isTouchDevice}
+              initialTab={inventoryInitialTab}
+              onUseItem={() => {}}
+              onReplayDialogue={() => {}}
+              onReplayMemory={() => {}}
+              onClose={() => setShowInventory(false)}
+            />
+          )}
+        </>
+      )}
+
+      {/* REAL-PROGRESS CHAPTER LOADING SCREEN */}
+      {hud.gameState === 'LOADING' && hud.loadingProgress && (
+        <LoadingScreenOverlay
+          progress={hud.loadingProgress}
+          language={settings.language}
+          viewport={viewport}
         />
       )}
 
@@ -360,7 +509,10 @@ export default function App() {
         <CutsceneOverlay
           cutscene={hud.cutscene}
           language={settings.language}
-          onSkip={() => engineRef.current?.skipCutscene()}
+          viewport={viewport}
+          fullscreen={fullscreen}
+          letterboxMode={settings.cinematicLetterbox}
+          onSkip={() => engineRef.current?.skipCinematic()}
         />
       )}
 
@@ -370,6 +522,8 @@ export default function App() {
           <GameHUD
             hud={hud}
             settings={settings}
+            viewport={viewport}
+            fullscreen={fullscreen}
             isMuted={isMuted}
             showPerfOverlay={showPerfOverlay}
             onPause={() => engineRef.current?.pauseGame()}
@@ -377,13 +531,18 @@ export default function App() {
               setInventoryInitialTab('items');
               setShowInventory(true);
             }}
+            onOpenSettings={() => {
+              engineRef.current?.pauseGame();
+              setShowSettings(true);
+            }}
             onToggleMute={handleToggleMute}
             onShowHint={() => engineRef.current?.showCurrentHint()}
             onTogglePhotoMode={() => engineRef.current?.togglePhotoMode()}
-            onSkipCinematic={() => engineRef.current?.skipDialogue()}
+            onSkipCinematic={() => engineRef.current?.skipCinematic()}
+            onTriggerInteract={() => engineRef.current?.input.triggerTouchAction('interact')}
           />
 
-          {/* Smooth V5.1 Fade Transition Curtain (sleep, freshen-up, outfit change) */}
+          {/* Smooth Fade Transition Curtain (sleep, freshen-up, outfit change) */}
           {hud.screenFade && hud.screenFade.opacity > 0.01 && (
             <div
               className="fixed inset-0 z-30 flex items-center justify-center bg-[#040608] pointer-events-none px-6 text-center transition-opacity duration-150"
@@ -405,6 +564,7 @@ export default function App() {
             <FlashbackOverlay
               flashback={hud.activeFlashback}
               language={settings.language}
+              viewport={viewport}
               onTogglePause={() => engineRef.current?.toggleDialoguePause()}
               onClose={() => engineRef.current?.closeFlashback()}
             />
@@ -413,19 +573,22 @@ export default function App() {
           {hud.photoMode && (
             <PhotoModeOverlay
               language={settings.language}
+              viewport={viewport}
               onNudge={(dx, dy, dz) => engineRef.current?.nudgePhotoCamera(dx, dy, dz)}
               onCapture={handleCapturePhoto}
               onClose={() => engineRef.current?.togglePhotoMode()}
             />
           )}
 
-          {!hud.activeFlashback && !hud.photoMode && (
+          {!hud.activeFlashback && !hud.photoMode && !customizeTouchLayout && (
             <Dialogue
               dialogue={hud.dialogue}
               dialogueState={hud.dialogueState}
               subtitleHistory={hud.subtitleHistory}
               voiceEncounter={hud.voiceEncounter}
               settings={settings}
+              viewport={viewport}
+              touchControlsActive={showTouchUI}
               onVoiceChoice={(action) => engineRef.current?.resolveVoiceChoice(action)}
               onSkipDialogue={() => engineRef.current?.skipDialogue()}
               onTogglePause={() => engineRef.current?.toggleDialoguePause()}
@@ -450,9 +613,11 @@ export default function App() {
               journal={hud.journal}
               flags={hud.flags}
               chapter={hud.chapter}
+              profile={profile}
               unlockedMemories={hud.unlockedMemories}
               subtitleHistory={hud.subtitleHistory}
               language={settings.language}
+              isTouchDevice={viewport.isTouchDevice}
               initialTab={inventoryInitialTab}
               onUseItem={(id) => engineRef.current?.useInventoryItem(id)}
               onReplayDialogue={(entry) => engineRef.current?.replayDialogueEntry(entry)}
@@ -465,11 +630,17 @@ export default function App() {
             <MobileControls
               input={engineRef.current.input}
               settings={settings}
+              viewport={viewport}
               hasLantern={hud.hasLantern}
               lanternOn={hud.lanternOn}
               canInteract={Boolean(hud.nearbyInteractable)}
               canHide={Boolean(hud.nearbyHidingSpotLabel)}
               isHidingActive={Boolean(hud.activeHidingSpotLabel)}
+              isSitting={hud.isSitting}
+              isCrouching={hud.isCrouching}
+              customizationMode={customizeTouchLayout}
+              onUpdateOffsets={handleUpdateTouchOffsets}
+              onExitCustomization={() => setCustomizeTouchLayout(false)}
             />
           )}
         </>
@@ -479,7 +650,10 @@ export default function App() {
       {hud.gameState === 'PAUSED' && !showSettings && !showInventory && (
         <PauseMenu
           language={settings.language}
+          viewport={viewport}
+          fullscreen={fullscreen}
           canPhotoMode={canPhotoMode}
+          isReplayMode={hud.isReplayMode}
           onResume={() => engineRef.current?.resumeGame()}
           onOpenJournal={() => {
             setInventoryInitialTab('journal');
@@ -505,9 +679,11 @@ export default function App() {
           journal={hud.journal}
           flags={hud.flags}
           chapter={hud.chapter}
+          profile={profile}
           unlockedMemories={hud.unlockedMemories}
           subtitleHistory={hud.subtitleHistory}
           language={settings.language}
+          isTouchDevice={viewport.isTouchDevice}
           initialTab={inventoryInitialTab}
           onUseItem={(id) => engineRef.current?.useInventoryItem(id)}
           onReplayDialogue={(entry) => engineRef.current?.replayDialogueEntry(entry)}
@@ -528,6 +704,7 @@ export default function App() {
           assistActive={hud.assistActive}
           canSkipLevel={hud.canSkipLevel}
           language={settings.language}
+          viewport={viewport}
           onRetry={() => engineRef.current?.retryCheckpoint()}
           onRestartChapter={() => engineRef.current?.restartChapter()}
           onToggleAssist={() => engineRef.current?.toggleAssistMode()}
@@ -562,9 +739,28 @@ export default function App() {
       {showSettings && (
         <SettingsMenu
           settings={settings}
+          viewport={viewport}
+          fullscreen={fullscreen}
+          canCustomizeTouchLayout={canCustomizeTouch}
           voiceDiagnostics={hud.voiceDiagnostics}
           onChange={handleSettingsChange}
+          onStartCustomizeTouchLayout={() => {
+            setShowSettings(false);
+            if (hud.gameState === 'PAUSED') {
+              engineRef.current?.resumeGame();
+            }
+            setCustomizeTouchLayout(true);
+          }}
           onClose={() => setShowSettings(false)}
+        />
+      )}
+
+      {/* PORTRAIT-TO-LANDSCAPE ORIENTATION PROMPT (Mobile Gameplay Only) */}
+      {showOrientationPrompt && (
+        <OrientationPrompt
+          language={settings.language}
+          fullscreen={fullscreen}
+          onContinuePortrait={() => setPortraitDismissed(true)}
         />
       )}
 

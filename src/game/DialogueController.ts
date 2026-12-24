@@ -312,12 +312,13 @@ export class DialogueController {
     if (!this.activeLine || this.isPaused || this.state !== 'PLAYING_DIALOGUE') return;
 
     if (this.audioDriven) {
-      // Safety net: if Web Audio ended without callback or clock passed duration + buffer, complete cleanly
       const st = this.voiceEngine.getMainPlaybackState();
+      // Never advance audio clock while Web Audio is suspended (e.g., mobile background/rotation/fullscreen transition)
+      if (st.paused) return;
       this.fallbackElapsed += dt;
       if (!st.active && this.fallbackElapsed > 0.35) {
         this.advanceLine();
-      } else if (this.fallbackElapsed > Math.max(this.fallbackDuration + 2.5, 45)) {
+      } else if (this.fallbackElapsed > Math.max(this.fallbackDuration + 6.0, 55)) {
         this.voiceEngine.stopMain();
         this.advanceLine();
       }
@@ -490,9 +491,11 @@ export class DialogueController {
     if (en.includes('boatman') || bn.includes('মাঝি')) return 'boatman';
     if (en.includes('dadi') || en.includes('grandmother') || bn.includes('দাদি')) return 'dadi';
     if (en.includes('maya') || bn.includes('মায়া')) return 'maya';
+    if (en.includes('elderly villager') || bn.includes('বৃদ্ধ গ্রামবাসী')) return 'villager_elder';
+    if (en.includes('female villager') || bn.includes('গৃহিণী')) return 'villager_female';
+    if (en.includes('villager') || en.includes('tea') || bn.includes('দোকানি') || bn.includes('গ্রামের লোক')) return 'villager_male';
     if (en.includes('zamindar') || bn.includes('জমিদার')) return 'zamindar';
     if (en.includes('narrator') || bn.includes('কথক')) return 'narrator';
-    if (en.includes('villager') || en.includes('tea') || bn.includes('দোকানি')) return 'villager';
     return 'arif';
   }
 

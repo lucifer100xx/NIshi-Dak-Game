@@ -1,0 +1,1395 @@
+# NISHI: THE MIDNIGHT CALL
+## V5.4 — Ultimate Horror, Character & Cinematic Overhaul
+
+### ROLE AND OBJECTIVE
+
+Act as a complete professional game development team consisting of:
+
+- Senior Game Developer
+- Three.js Graphics Engineer
+- 3D Character Artist
+- Technical Animator
+- Cinematic Director
+- Psychological Horror Designer
+- Level Designer
+- Gameplay Programmer
+- UI/UX Designer
+- Sound Designer
+- Performance Optimization Engineer
+- Quality Assurance Engineer
+
+Your objective is to upgrade the existing NISHI: The Midnight Call V5.3 into a polished, emotionally engaging, visually consistent, cinematic Bangladeshi psychological horror adventure.
+
+The game should no longer feel like a collection of procedural demonstrations. Every character, environment, animation, interaction, cinematic, and horror event should feel connected to a coherent story.
+
+Actually implement the changes in the existing project. Do not merely describe an implementation plan.
+
+---
+
+# 1. EXISTING PROJECT AND PROVIDED RESOURCES
+
+The current project is NISHI V5.3 — Visual Realism, Living World & Gameplay Polish Update.
+
+Two additional asset packs are provided:
+
+1. NISHI_3D_Asset_Pack.zip
+2. NISHI_Realistic_Character_Pack.zip
+
+Extract, inspect, validate, and organize these resources before integrating them.
+
+The second pack contains upgraded semi-realistic character models, while the first contains environmental props, equipment, textures, and other supporting resources.
+
+Use Character Pack V2.0 as the primary character resource and Asset Pack V1.0 for suitable props.
+
+Do not blindly replace existing assets. Compare quality, compatibility, performance, proportions, and functionality before replacing anything.
+
+Preserve superior existing assets whenever the provided replacement is less suitable.
+
+Do not require additional paid 3D generation services, Meshy API credits, or external subscriptions.
+
+# 2. STRICT PRESERVATION REQUIREMENTS
+
+Preserve all existing functional systems:
+
+- All seven campaign chapters, from Prologue through Chapter 6.
+- Complete canonical V5.0 story.
+- Maya Rahman's three-year disappearance timeline.
+- The 80-year-old Zamindar Flood Tragedy.
+- Chapter 5 Final Diary revelation.
+- All three canonical endings:
+  - নতুন ভোর
+  - আরেকটি হারানো প্রাণ
+  - ভুলে যাওয়া সত্য
+- V5.1 river boat opening.
+- Existing V5.3 animated river water and weather systems.
+- All 28 functional hiding spots.
+- Enemy AI and stealth mechanics.
+- Existing puzzles and mission progression.
+- Existing checkpoints.
+- Wardrobe, umbrella, and backpack systems.
+- DialogueController and CinematicDirector.
+- Existing journal and collectibles.
+- Story, Normal, and Nightmare difficulty modes.
+- Three-failure assistance system.
+- Optional level skipping with Bengali recap.
+- Accessibility options.
+- Mobile and desktop controls.
+- Backward-compatible Save v3 migration.
+- Existing audio assets and mappings.
+
+Do not rewrite the game from scratch.
+
+Do not change the underlying rendering engine or framework unnecessarily.
+
+Do not reveal Maya's actual fate before Chapter 5.
+
+Do not introduce the optional Maya bonus chapter in this update.
+
+# 3. TEMPORARILY DEFER VOICE GENERATION
+
+The latest project report identifies:
+
+- 99 registered Bengali voice lines.
+- 38 valid recorded MP3 files.
+- 61 pending voice files.
+- Gemini TTS quota exhaustion.
+
+Do not generate new voice assets during this update.
+
+Do not repeatedly retry exhausted APIs.
+
+Preserve:
+
+- Existing recorded MP3s.
+- Existing voice IDs.
+- Voice manifest.
+- Pending voice generation queue.
+- Voice generation scripts.
+- Bengali browser speech synthesis fallback.
+- Subtitle fallback.
+- Voice Diagnostics.
+- Auto Fallback, Recorded Only, and Subtitles Only modes.
+
+If new dialogue is necessary, register it as pending without claiming the corresponding recording exists.
+
+Existing voice playback must continue functioning normally.
+
+Do not advance spoken dialogue before playback finishes unless the player explicitly skips it.
+
+Inner thoughts must not animate Arif's mouth.
+
+---
+
+# PHASE A — COMPLETE PROJECT AND ASSET AUDIT
+
+Before modifying the project:
+
+1. Inspect the complete source code and current architecture.
+2. Locate all character rendering and animation systems.
+3. Identify every NPC and enemy model.
+4. Inspect every supplied GLB model.
+5. Inspect skeletons, skin weights, animation clips, morph targets, and attachment sockets.
+6. Check material and texture compatibility.
+7. Identify scale and coordinate-system differences.
+8. Determine which models require optimization or adaptation.
+9. Inspect existing camera, collision, interaction, and equipment systems.
+10. Create a recoverable backup or version-control snapshot.
+
+Never assume supplied assets are production-ready simply because their file structures are valid.
+
+Create a clear implementation plan internally, then execute it.
+
+# PHASE B — NEW 3D CHARACTER INTEGRATION
+
+Integrate the upgraded character models into the existing game.
+
+## B1. Arif
+
+Use the supplied upgraded Arif models.
+
+Support all five outfits:
+
+- Arrival outfit.
+- Indoor outfit.
+- Sleeping outfit.
+- Morning outfit.
+- Exploration outfit.
+
+Arif must retain the same face, hairstyle, body proportions, and identity across all outfits.
+
+Change outfits only at appropriate narrative transitions.
+
+Examples:
+
+- Arrival outfit during the river journey.
+- Indoor outfit when staying at the residence.
+- Sleeping outfit when going to bed.
+- Morning outfit after waking or washing.
+- Exploration outfit during outdoor investigations.
+
+Do not randomly change clothing during active gameplay.
+
+Preserve rain wetness, mud effects, and indoor drying.
+
+## B2. Maya Rahman
+
+Integrate the upgraded Maya models.
+
+Preserve a consistent facial identity across present-day appearances, photographs, memories, and flashbacks.
+
+Improve her:
+
+- Facial appearance.
+- Hair.
+- Clothing.
+- Eye contact.
+- Natural posture.
+- Emotional expressions.
+- Walking and sitting animations.
+
+Memory sequences should feel warm, human, nostalgic, and emotionally meaningful.
+
+Do not use Maya's model in a way that prematurely reveals her actual fate.
+
+## B3. Supporting Characters
+
+Replace or improve applicable existing characters using the provided models:
+
+- Grandmother.
+- Boatman.
+- Male villagers.
+- Female villagers.
+- Elderly villagers.
+
+Preserve each character's canonical identity and role.
+
+If an existing character does not match a provided asset, adapt an appropriate model without introducing contradictory appearances or names.
+
+Use lightweight variants for distant background NPCs.
+
+## B4. Character Materials
+
+Improve supplied materials using the existing rendering engine.
+
+Where practical, implement:
+
+- Natural skin coloration.
+- Skin roughness variation.
+- Improved eye materials.
+- Natural hair shading.
+- Fabric roughness.
+- Clothing folds.
+- Contact shadows.
+- Subtle ambient occlusion.
+- Appropriate wetness response.
+- Balanced character lighting.
+
+Avoid plastic-looking skin, excessive gloss, overly bright eyes, unnatural proportions, or inconsistent material styles.
+
+The objective is to make the supplied models look as believable as possible without falsely claiming photorealistic quality.
+
+# PHASE C — THREE FORMS OF NISHI
+
+Integrate all three supplied Nishi character models.
+
+The forms represent an escalating supernatural manifestation, not three unrelated enemies.
+
+Preserve existing canonical lore and enemy mechanics.
+
+## C1. The Mimic
+
+Model: nishi.glb
+
+Use primarily during early mystery and psychological horror sequences.
+
+Characteristics:
+
+- Almost human appearance.
+- Pale skin.
+- Long dark hair.
+- Unnatural stillness.
+- Disturbing eye contact.
+- Subtle head tilting.
+- Slow movement.
+- Familiar appearance at a distance.
+
+Behavior:
+
+- Appear briefly near distant trees.
+- Stand near windows or isolated paths.
+- Disappear when the player loses sight of it.
+- Remain mysterious rather than constantly attacking.
+
+The player should initially question whether the figure is human.
+
+## C2. The Stalker
+
+Model: nishi_stalker.glb
+
+Use during appropriate middle-campaign encounters.
+
+Characteristics:
+
+- More disturbing facial appearance.
+- Unnatural posture.
+- Elongated fingers.
+- Disordered hair.
+- Slightly irregular movements.
+- Stronger supernatural presence.
+
+Behavior:
+
+- Follow Arif from a distance.
+- Watch from behind environmental cover.
+- Investigate suspicious sounds.
+- Participate in existing chase sequences.
+- Search nearby areas when Arif hides.
+
+Use visual suspense before initiating a chase.
+
+Do not make every appearance an immediate attack.
+
+## C3. The Wraith
+
+Model: nishi_wraith.glb
+
+Reserve primarily for appropriate late-game revelations and climactic encounters.
+
+Characteristics:
+
+- Most frightening supernatural appearance.
+- Distorted silhouette.
+- Unnatural eyes.
+- Abnormal movement.
+- Torn clothing.
+- Long irregular hair.
+- Strong environmental presence.
+
+Add:
+
+- Restrained supernatural shadow effects.
+- Subtle fog disturbance.
+- Unnatural animation timing.
+- Contextual lighting reactions.
+- Carefully controlled horror reveals.
+
+Avoid excessive blood, cheap flashing effects, and repetitive jump scares.
+
+Fear should primarily come from appearance, movement, atmosphere, uncertainty, and narrative significance.
+
+## C4. Transformation System
+
+Where compatible with existing story events, implement controlled transitions between Nishi's forms.
+
+Possible visual techniques:
+
+- Brief environmental darkness.
+- Shadow concealment.
+- Hair or silhouette transitions.
+- Fog occlusion.
+- Controlled material blending.
+
+Do not visibly replace one model with another in a crude instantaneous manner.
+
+Preserve enemy health, AI state, position, navigation, and encounter progression during visual transitions.
+
+Different forms must not break existing enemy collision or mandatory escape routes.
+
+---
+
+# PHASE D — PROFESSIONAL CHARACTER ANIMATION
+
+Inspect the animation clips supplied with the assets.
+
+Reuse compatible animations and adapt or replace incompatible ones.
+
+Implement smooth transitions between:
+
+- Idle.
+- Walking.
+- Running.
+- Sprinting.
+- Crouching.
+- Crouch walking.
+- Sitting.
+- Standing up.
+- Sleeping.
+- Waking.
+- Talking.
+- Inspecting objects.
+- Hiding.
+- Holding equipment.
+- Rowing.
+- Fear reactions.
+
+Use the project's existing animation controller where possible.
+
+## D1. Movement Quality
+
+Fix:
+
+- Foot sliding.
+- Floating feet.
+- Robotic movement.
+- Abrupt turning.
+- Unnatural arm movement.
+- Incorrect walking speed.
+- Animation snapping.
+- Character clipping.
+- Unnatural slopes and stair traversal.
+
+Synchronize animation speed with actual movement speed.
+
+Use smooth acceleration, deceleration, and animation blending.
+
+Keep controls responsive.
+
+## D2. Facial Animation
+
+Preserve and improve:
+
+- Natural blinking.
+- Eye movement.
+- Head tracking.
+- Lip synchronization.
+- MouthOpen morph targets.
+- Relevant emotional expressions.
+
+During spoken dialogue, animate the mouth using actual voice playback where available.
+
+During inner thoughts, the mouth must remain still.
+
+For missing recordings, use a restrained text-only presentation instead of fake audio-amplitude animation.
+
+## D3. Equipment Attachment
+
+Validate all supplied attachment sockets.
+
+Correctly attach:
+
+- Umbrella.
+- Lantern.
+- Flashlight.
+- Backpack.
+- Keys.
+- Letters.
+- Diaries.
+- Other handheld objects.
+
+Do not use arbitrary world-space offsets.
+
+Use bone sockets or reliable character-local attachment transforms.
+
+Ensure the left-hand umbrella grip and right-hand lantern support remain compatible.
+
+Test attachment alignment during idle, walking, turning, sitting, and relevant interactions.
+
+# PHASE E — BOAT OPENING FINAL POLISH
+
+Preserve the improved V5.3 river environment and six-shot cinematic.
+
+Integrate the upgraded Arif and Boatman models.
+
+Verify:
+
+- Both characters sit naturally.
+- Hips align with the boat seats.
+- Feet remain supported.
+- Hands do not intersect the boat.
+- The Boatman's hands correctly grip the oar.
+- Oar movement synchronizes with water contact.
+- Both characters follow the boat's motion.
+- Backpack placement remains correct.
+- Facial animation works during dialogue.
+- Camera framing remains natural.
+- Boat docking and disembarking remain functional.
+
+Improve the river scene further where necessary:
+
+- Distant fishing boats.
+- More natural riverbank vegetation.
+- Believable cloud reflections.
+- Subtle water surface variation.
+- Natural shoreline foam.
+- Oar ripples.
+- Gentle boat wake.
+- Appropriate moving birds.
+- Atmospheric Bangladeshi afternoon lighting.
+
+Do not replace the existing improved water shader with a flat surface.
+
+Preserve all existing opening dialogue and story information.
+
+The opening should feel peaceful and nostalgic before gradually becoming unsettling.
+
+# PHASE F — UMBRELLA, BACKPACK AND CLOTHING REGRESSION FIXES
+
+Revalidate the existing context-aware equipment system using the new character models.
+
+## Umbrella Rules
+
+- Open only during outdoor rain.
+- Remain closed during clear weather.
+- Close before entering a sheltered area.
+- Never appear above Arif while sleeping or hiding.
+- Stow during sprinting and incompatible interactions.
+- Keep the handle correctly aligned with the hand.
+- Keep the canopy above the head.
+- Prevent intersection with hair, face, shoulders, walls, and ceilings.
+- Preserve rain protection and umbrella shadow behavior.
+
+Test from front, rear, side, overhead, and normal gameplay perspectives.
+
+## Backpack Rules
+
+- Worn during appropriate travel and exploration.
+- Placed beside Arif inside the boat.
+- Removed when resting at home.
+- Placed near the bed or appropriate furniture.
+- Never visible while sleeping.
+- Never duplicated.
+- Preserve inventory contents independently from the visible prop.
+
+## Clothing Rules
+
+Preserve all five outfit states.
+
+Make clothing changes believable and context-aware.
+
+Do not allow outfit changes to reset mission progress, equipment, animations, or player position.
+
+---
+
+# PHASE G — CENTRAL PSYCHOLOGICAL HORROR DIRECTOR
+
+Implement or refine a centralized HorrorDirector system.
+
+The system should evaluate:
+
+- Current chapter.
+- Narrative progression.
+- Player position.
+- Fear level.
+- Weather.
+- Time of day.
+- Nearby hiding locations.
+- Active dialogue.
+- Recent horror events.
+- Recent deaths.
+- Player difficulty.
+- Current enemy state.
+
+Use a controlled mixture of scripted events and optional randomized atmospheric events.
+
+## Horror Event Library
+
+Implement appropriate events using existing lore:
+
+1. Distant human-shaped silhouette.
+2. Shadow passing a window.
+3. Unexplained footsteps.
+4. Lantern flickering.
+5. Door moving without explanation.
+6. Unexpected curtain movement.
+7. Brief environmental silence.
+8. Familiar object changing position.
+9. Figure disappearing behind a tree.
+10. Abnormal water reflection.
+11. Distant figure watching Arif.
+12. Brief unexplained movement inside an abandoned room.
+13. Footsteps stopping when Arif stops.
+14. Bamboo moving without surrounding wind.
+15. Temporary changes in familiar environmental details.
+
+Use existing audio resources where available.
+
+Events requiring unavailable recordings must remain pending or use appropriate non-verbal environmental effects.
+
+## Horror Event Rules
+
+- Use cooldowns.
+- Prevent constant repetition.
+- Avoid simultaneous conflicting events.
+- Never interrupt essential dialogue.
+- Never interfere with mandatory puzzles.
+- Never corrupt mission states.
+- Respect hiding protection.
+- Respect accessibility settings.
+- Avoid cheap scares immediately after checkpoint loading.
+- Do not reveal canonical secrets early.
+- Do not introduce unavoidable deaths through random events.
+
+Horror should build gradually.
+
+Peaceful exploration and emotional scenes must remain meaningful.
+
+Do not keep the player under constant attack.
+
+# PHASE H — ADVANCED FEAR AND TENSION SYSTEM
+
+Improve the existing fear system without making gameplay frustrating.
+
+Use a graduated fear model.
+
+## Low Fear
+
+- Normal posture.
+- Normal movement.
+- Calm breathing.
+
+## Moderate Fear
+
+- More frequent environmental observation.
+- Subtle breathing changes.
+- Mild tension in body language.
+
+## High Fear
+
+- Slight hand trembling.
+- Subtle lantern movement.
+- More noticeable heartbeat.
+- Worried facial expressions.
+
+## Extreme Fear
+
+- Restrained visual tension.
+- Stronger breathing.
+- Increased heartbeat.
+- Controlled peripheral effects.
+
+Fear must never remove essential player control.
+
+Do not introduce excessive blur, motion sickness, severe flashing, or unreadable darkness.
+
+Allow fear to decrease naturally in safe situations.
+
+Integrate fear with the HorrorDirector and existing enemy systems.
+
+All intense visual effects must respect accessibility settings.
+
+# PHASE I — ADVANCED HIDING AND STEALTH
+
+Preserve and audit all 28 existing hiding locations.
+
+Improve the experience of each hiding type.
+
+## Wardrobe
+
+- Functional door.
+- Correct entry position.
+- Appropriate hiding animation.
+- Limited view through a believable opening.
+- Muffled environmental sound.
+
+## Under Bed
+
+- Low camera position.
+- Correct character alignment.
+- Appropriate exit transition.
+
+## Bamboo Thicket
+
+- Natural foliage obstruction.
+- Appropriate crouching posture.
+- Controlled visibility.
+
+## Haystack and Other Hiding Locations
+
+- Correct player alignment.
+- Suitable visual framing.
+- Clear interaction prompts.
+- Consistent enemy detection rules.
+
+Add optional limited peeking where mechanically appropriate.
+
+Peeking must not accidentally expose the player unless clearly communicated.
+
+Preserve lantern-related stealth rules.
+
+Audit the second playable level especially carefully because the player previously reported insufficient hiding locations.
+
+Every mandatory chase must have reachable and functional escape opportunities.
+
+# PHASE J — ENEMY AI AND CHASE IMPROVEMENTS
+
+Build upon the existing enemy AI rather than replacing stable systems unnecessarily.
+
+Maintain understandable AI states:
+
+- Idle.
+- Patrol.
+- Suspicious.
+- Investigation.
+- Detection.
+- Chase.
+- Search.
+- Retreat.
+- Return to patrol.
+
+Improve:
+
+- Obstacle detection.
+- Last-known-player-position tracking.
+- Search behavior.
+- Environmental navigation.
+- State transitions.
+- Enemy animation synchronization.
+- Fair detection.
+- Anti-camping behavior.
+- Safe checkpoint restoration.
+
+Enemies must not unfairly see through solid walls.
+
+Enemies must not permanently block mandatory exits.
+
+Do not create impossible escape sequences.
+
+Nishi's visual form may affect atmosphere and animation, but any mechanical changes must preserve gameplay fairness.
+
+Maintain appropriate difficulty differences.
+
+Retain the existing 3.2-second post-checkpoint grace protection unless testing demonstrates a better compatible value.
+
+# PHASE K — EMOTIONAL STORYTELLING AND MAYA MEMORIES
+
+Strengthen the emotional relationship between Arif and Maya.
+
+The player should care about Maya as a person, not merely as a mystery objective.
+
+Add or improve compatible optional memory experiences using:
+
+- Old photographs.
+- Existing letters.
+- Personal belongings.
+- Familiar locations.
+- Existing diary entries.
+- Short environmental flashbacks.
+- Arif's emotional reactions.
+- Meaningful moments of silence.
+
+Use warm, nostalgic lighting for memories.
+
+Use colder, darker visual treatment for present-day mystery sequences.
+
+Transitions between past and present should be smooth and cinematic.
+
+Do not invent major contradictory backstory.
+
+Do not add new canonical revelations.
+
+Do not reveal Maya's fate before Chapter 5.
+
+Keep the three-year timeline consistent.
+
+Register any necessary new voice lines as pending rather than generating them.
+
+# PHASE L — COMPLETE CINEMATIC OVERHAUL
+
+Audit all important story cinematics across the seven chapters.
+
+Improve:
+
+- Camera composition.
+- Camera movement.
+- Character positioning.
+- Eye contact.
+- Facial expressions.
+- Body language.
+- Scene lighting.
+- Environmental continuity.
+- Depth of field where appropriate.
+- Dialogue synchronization.
+- Gameplay handoff.
+
+Use different camera techniques for different emotional situations.
+
+## Peaceful Scenes
+
+- Wider camera angles.
+- Natural colors.
+- Calm movement.
+
+## Mystery Scenes
+
+- Restrained close-ups.
+- Controlled environmental framing.
+- Slow camera movement.
+
+## Horror Scenes
+
+- Uncomfortable but readable framing.
+- Atmospheric lighting.
+- Strategic visual concealment.
+
+## Emotional Scenes
+
+- Close-ups of eyes and facial expressions.
+- Meaningful pauses.
+- Natural character reactions.
+
+## Final Diary Revelation
+
+Treat Chapter 5's Final Diary as a major emotional turning point.
+
+Improve the visual presentation, character reactions, lighting, and existing dialogue timing without rewriting its canonical content.
+
+## Three Endings
+
+Give each existing ending a distinct cinematic presentation.
+
+Preserve the exact canonical outcomes.
+
+Improve:
+
+- Final camera sequence.
+- Environmental atmosphere.
+- Character emotion.
+- Ending title.
+- Transition to credits.
+- Existing journal completion information.
+
+Do not reduce the endings to plain text screens.
+
+All cinematics must retain explicit Skip support.
+
+Skipping must correctly update all required gameplay and narrative states.
+
+---
+
+# PHASE M — ENVIRONMENTAL INTERACTIONS
+
+Make important environments feel physically interactive.
+
+Improve existing or add suitable optional interactions for:
+
+- Doors.
+- Windows.
+- Chairs.
+- Beds.
+- Wooden wardrobes.
+- Lanterns.
+- Light switches.
+- Letters.
+- Diaries.
+- Photographs.
+- Backpack.
+- Water containers.
+- Tube wells.
+- Household objects.
+
+Use the supplied prop models when they improve quality.
+
+Align hands, bodies, furniture, and interaction positions.
+
+Avoid floating objects or interactions occurring at unrealistic distances.
+
+Important clues should support a simple examination view.
+
+Allow players to inspect relevant objects from different angles where practical.
+
+Do not turn the game into a tedious household simulator.
+
+Optional interactions must not unnecessarily delay the main story.
+
+# PHASE N — LIVING BANGLADESHI WORLD
+
+Preserve and refine the V5.3 living village.
+
+Add environmental authenticity where suitable:
+
+- Tin-roof houses.
+- Bamboo fences.
+- Rural courtyards.
+- Fishing equipment.
+- Village ghats.
+- Tea stalls.
+- Wooden benches.
+- Agricultural tools.
+- Clotheslines.
+- Tube wells.
+- Ponds.
+- Natural vegetation.
+- Chickens.
+- Ducks.
+- Cats.
+- Dogs.
+- Distant village activity.
+
+NPC activity must respond to the chapter and story context.
+
+During daytime, the village should feel naturally inhabited.
+
+During evening, villagers gradually return home.
+
+At night, appropriate isolation and silence should become more noticeable.
+
+Do not abruptly remove visible NPCs in front of the player.
+
+Use controlled transitions, distance-based despawning, or narrative scene changes.
+
+Do not add cheerful village activity during scenes requiring supernatural isolation.
+
+# PHASE O — GRAPHICS AND ATMOSPHERIC QUALITY
+
+Maintain a coherent visual style across the supplied character models and existing environments.
+
+Improve where supported:
+
+- Character lighting.
+- Contact shadows.
+- Skin shading.
+- Fabric materials.
+- Moonlight.
+- Lantern lighting.
+- Wet ground reflections.
+- Water reflections.
+- Fog.
+- Ambient occlusion.
+- Shadow softness.
+- Subtle bloom.
+- Color grading.
+- Exposure control.
+- Hair movement.
+- Wind-driven vegetation.
+- Dust particles.
+- Fireflies.
+
+Avoid excessively dark gameplay.
+
+Players must be able to identify paths, doors, clues, and hiding locations.
+
+Do not use excessive bloom, chromatic aberration, blur, or camera shake.
+
+Maintain the established Bangladeshi rural horror aesthetic.
+
+Preserve all existing weather functionality.
+
+Rain must not penetrate closed roofs or sheltered interiors.
+
+# PHASE P — PROFESSIONAL UI/UX REDESIGN
+
+Redesign and polish the interface using a consistent cinematic horror visual identity.
+
+## Visual Direction
+
+- Dark charcoal and muted green colors.
+- Warm lantern-inspired accents.
+- Restrained blood-red danger indicators.
+- Atmospheric backgrounds.
+- Clean Bengali typography.
+- Existing Noto Sans Bengali support.
+- Minimal visual clutter.
+- Smooth transitions.
+- Clear navigation.
+
+Avoid generic neon gaming dashboards.
+
+## Main Menu
+
+Improve the main menu with an atmospheric existing-game scene or lightweight animated background.
+
+Include:
+
+- Continue.
+- New Game.
+- Chapters.
+- Settings.
+- Journal access where appropriate.
+- Credits.
+
+Display the correct game version.
+
+## Continue Game
+
+Show available information:
+
+- Current chapter.
+- Checkpoint.
+- Save timestamp.
+- Difficulty.
+- Relevant progress.
+
+Never display invented progress information.
+
+## Chapter Replay
+
+Allow replay of completed chapters where compatible with the save architecture.
+
+Keep replay progress separate from the primary campaign save.
+
+Prevent replay from duplicating collectibles, rewards, journal entries, or ending flags.
+
+## Loading Screens
+
+Use appropriate existing environment imagery or rendered backgrounds.
+
+Provide Bengali gameplay tips and spoiler-free atmospheric text.
+
+Display accurate loading progress where available.
+
+Do not use fake progress percentages.
+
+## Journal
+
+Preserve the existing seven-tab journal.
+
+Improve its visual presentation with:
+
+- Old paper styling.
+- Readable Bengali text.
+- Photographs.
+- Letters.
+- Diary entries.
+- Discovered lore.
+- Progress indicators.
+
+Do not show undiscovered spoilers.
+
+## Inventory
+
+Improve:
+
+- Item icons.
+- Selected item information.
+- Required puzzle item identification.
+- Clear inventory navigation.
+- Optional 3D item previews.
+
+Use supplied props for previews when practical.
+
+## Pause Menu
+
+Include:
+
+- Resume.
+- Restart Checkpoint.
+- Settings.
+- Journal.
+- Main Menu.
+
+Ensure the game and active dialogue pause correctly.
+
+## Death Screen
+
+Preserve the existing assistance system.
+
+Provide:
+
+- Retry.
+- Restart Checkpoint.
+- Settings.
+- Contextual Hint.
+- Assist Mode when eligible.
+- Optional Skip Level after the required failure threshold.
+
+Skipping must require confirmation.
+
+## Ending Screen
+
+Include the appropriate canonical ending title, completed campaign information, credits, and safe replay options.
+
+Do not expose undiscovered alternative endings without player consent.
+
+# PHASE Q — MOBILE AND DESKTOP EXPERIENCE
+
+Maintain responsive gameplay on desktop and mobile browsers.
+
+Improve mobile controls:
+
+- Movement joystick.
+- Camera control.
+- Interaction.
+- Sprint.
+- Crouch.
+- Lantern.
+- Hiding.
+- Pause.
+- Dialogue skip.
+
+Ensure controls do not overlap subtitles or objective text.
+
+Use touch-friendly button sizes.
+
+Respect mobile safe areas.
+
+Prevent accidental interaction during camera movement.
+
+Support smooth switching between keyboard/mouse and touch controls where appropriate.
+
+Preserve all existing desktop key bindings unless a clear conflict requires correction.
+
+# PHASE R — ASSET MANAGEMENT AND PERFORMANCE
+
+Organize the supplied resources into the existing project's asset structure.
+
+Use a structure similar to:
+
+public/assets/nishi3d/
+    characters/
+    enemies/
+    props/
+    textures/
+    manifests/
+
+Adapt this structure to the actual project rather than creating unnecessary duplicate directories.
+
+Implement reliable asset loading.
+
+Use asynchronous loading, caching, and appropriate fallback behavior.
+
+Do not download every character and prop at startup.
+
+Load only necessary assets for the current chapter.
+
+Preload important upcoming resources where practical.
+
+## Character Optimization
+
+- Reuse compatible geometry.
+- Reuse shared textures.
+- Avoid duplicate materials.
+- Use appropriate texture sizes.
+- Use simplified distant NPC models.
+- Reduce animation updates for distant inactive characters.
+- Apply frustum culling.
+- Dispose unused resources correctly.
+
+Do not replace complex supplied models without evaluating their performance.
+
+Create optimized variants where necessary.
+
+## Graphics Presets
+
+Preserve Low, Medium, High, Cinematic, and Auto settings.
+
+Ensure:
+
+Low:
+- Simplified shadows.
+- Reduced particles.
+- Simplified water.
+- Lightweight distant characters.
+- Limited post-processing.
+
+Medium:
+- Balanced quality and performance.
+
+High:
+- Improved lighting, character materials, water, and environmental detail.
+
+Cinematic:
+- Enhanced supported visual effects.
+
+Auto:
+- Select a suitable quality level based on measured performance and supported capabilities.
+
+Target smooth performance on a Windows 11 laptop with AMD Ryzen 5 7535HS, NVIDIA RTX 2050, and 8 GB RAM.
+
+Also maintain a playable lower-quality mobile configuration.
+
+Treat 60 FPS desktop and 30 FPS mobile as optimization targets, not guaranteed results.
+
+Do not claim measured performance without actual measurements.
+
+# PHASE S — SAVE, CHECKPOINT AND PROGRESSION VALIDATION
+
+Validate existing saved games after integrating the new assets and systems.
+
+Preserve:
+
+- Chapter.
+- Checkpoint.
+- Mission flags.
+- Inventory.
+- Puzzle state.
+- Journal.
+- Ending progression.
+- Wardrobe.
+- Equipment.
+- Weather.
+- Difficulty.
+- Settings.
+
+Save and restore any newly introduced persistent states safely.
+
+Do not save temporary animation states that could cause softlocks after loading.
+
+Ensure that loading during or after a cinematic produces a valid gameplay state.
+
+Test:
+
+- New Game.
+- Continue.
+- Save migration.
+- Death and retry.
+- Checkpoint restart.
+- Chapter replay.
+- Cinematic skip.
+- Optional level skip.
+- Ending completion.
+
+# PHASE T — FULL CAMPAIGN TESTING
+
+This phase is mandatory.
+
+A successful production build does not prove that the game looks correct or plays correctly.
+
+Use actual browser gameplay testing whenever possible.
+
+If Chromium or Playwright is missing, attempt to configure the project's permitted local testing environment.
+
+If browser testing remains unavailable, clearly report the limitation.
+
+Do not fabricate screenshots, gameplay recordings, or FPS results.
+
+## Character Tests
+
+Verify:
+
+- All upgraded character models load.
+- Correct scale.
+- Ground alignment.
+- Animation compatibility.
+- Facial morph behavior.
+- Equipment attachment.
+- Sitting and sleeping posture.
+- Outfit transitions.
+- Collision compatibility.
+- All three Nishi models.
+
+## Environment Tests
+
+Verify:
+
+- Opening river.
+- Boat movement.
+- Docking.
+- River water.
+- Village interiors.
+- Rain.
+- Umbrella.
+- Weather transitions.
+- Lighting.
+- Fog.
+- Environmental collision.
+
+## Gameplay Tests
+
+Verify:
+
+- All seven chapters.
+- All mandatory puzzles.
+- All 28 hiding locations.
+- Every mandatory chase.
+- Enemy AI.
+- HorrorDirector events.
+- Fear system.
+- Required interactions.
+- Checkpoints.
+- Three-failure assistance.
+- Mobile controls.
+- Desktop controls.
+- Three canonical endings.
+
+## Audio Regression Tests
+
+Verify:
+
+- Existing 38 valid MP3 recordings.
+- Dialogue mappings.
+- Pending voice entries.
+- Subtitle fallback.
+- Browser Bengali voice fallback.
+- Explicit skip.
+- Pause and resume.
+- No overlapping dialogue.
+- No fake lip movement during inner thoughts.
+
+Do not generate pending recordings.
+
+# PHASE U — REQUIRED SCREENSHOTS
+
+When browser rendering and screenshot tools are available, capture actual gameplay screenshots of:
+
+1. Upgraded main menu.
+2. Arif in arrival outfit.
+3. Arif in indoor outfit.
+4. Arif holding an umbrella.
+5. Arif holding umbrella and lantern.
+6. River boat wide shot.
+7. Boatman and Arif conversation.
+8. Maya memory sequence.
+9. Nishi — The Mimic.
+10. Nishi — The Stalker.
+11. Nishi — The Wraith.
+12. Wardrobe hiding.
+13. Under-bed hiding.
+14. Village daytime.
+15. Village nighttime.
+16. Rainy bamboo forest.
+17. Improved journal.
+18. Mobile gameplay interface.
+19. A major cinematic.
+20. Ending screen.
+
+These must be actual game screenshots, not AI-generated concept images presented as gameplay.
+
+# PHASE V — FINAL QUALITY GATE
+
+Before considering the update complete:
+
+- Run the production build.
+- Run TypeScript checks.
+- Run available linting.
+- Run existing automated tests.
+- Run asset validation.
+- Check browser console errors.
+- Check missing asset requests.
+- Check save compatibility.
+- Check animation transitions.
+- Check memory usage where measurable.
+- Check gameplay progression.
+
+Fix discovered regressions.
+
+Prioritize completion in this order:
+
+P0 — Critical:
+- Game progression.
+- Character model compatibility.
+- Animation and collision.
+- Equipment positioning.
+- Save compatibility.
+- Mandatory puzzles and encounters.
+
+P1 — High:
+- Nishi's three forms.
+- HorrorDirector.
+- Cinematic improvements.
+- Hiding and enemy behavior.
+- Emotional storytelling.
+
+P2 — Medium:
+- UI/UX improvements.
+- Environmental details.
+- Optional interactions.
+- Graphics polish.
+
+P3 — Optional:
+- Additional decorative effects.
+- Advanced item previews.
+- Nonessential visual enhancements.
+
+Do not sacrifice stable gameplay to implement optional effects.
+
+# FINAL VERSION
+
+Update the game version to:
+
+NISHI: The Midnight Call — V5.4
+
+Ultimate Horror, Character & Cinematic Overhaul
+
+# FINAL DELIVERY REPORT
+
+Provide a truthful implementation report containing:
+
+1. Completed features.
+2. Supplied assets successfully integrated.
+3. Assets rejected or adapted and why.
+4. Character models used.
+5. Animation compatibility results.
+6. Nishi's three forms and their implemented appearances.
+7. HorrorDirector events.
+8. Cinematic improvements.
+9. Emotional storytelling improvements.
+10. UI/UX changes.
+11. Gameplay improvements.
+12. Bugs discovered and fixed.
+13. Modified and newly created files.
+14. Build and typecheck results.
+15. Actual browser gameplay tests.
+16. Screenshots when available.
+17. Measured performance when available.
+18. Remaining issues.
+19. Unverified features.
+20. Audio generation status.
+
+Clearly distinguish between:
+
+- Implemented.
+- Structurally validated.
+- Runtime tested.
+- Manually playtested.
+- Deferred.
+- Unverified.
+
+Do not mark the entire campaign as verified solely because the build succeeds.
+
+Do not claim the supplied semi-realistic models are photorealistic.
+
+Do not claim missing audio has been generated.
+
+Do not claim unsupported performance measurements.
+
+# FINAL CREATIVE VISION
+
+The finished game should feel like an authentic Bangladeshi psychological horror adventure.
+
+A peaceful river journey introduces the player to a familiar rural world.
+
+That world gradually becomes uncomfortable, mysterious, and frightening.
+
+Arif should feel like a believable human being rather than a rigid game object.
+
+Maya should feel like a meaningful emotional presence.
+
+Nishi should become progressively more disturbing as the story advances.
+
+The village should feel alive during peaceful moments and unnaturally isolated during horror sequences.
+
+Every cinematic, character movement, environmental interaction, and supernatural appearance should contribute to atmosphere and emotional storytelling.
+
+Prioritize quality, consistency, immersion, fair gameplay, and actual implementation over the number of newly added features.
+
+Begin by inspecting the existing project and supplied asset packs. Then implement the complete upgrade in dependency order, validating each phase before proceeding.

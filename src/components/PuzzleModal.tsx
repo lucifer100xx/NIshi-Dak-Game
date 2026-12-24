@@ -82,12 +82,12 @@ export const PuzzleModal: React.FC<PuzzleModalProps> = ({
   const canUnlockSecret = Boolean(puzzle.data?.canUnlockSecret);
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-[#06090D]/82 pointer-events-auto">
-      <div className="max-w-lg w-full bg-[#0A0F15]/98 border border-white/15 p-6 sm:p-7 space-y-5 max-h-[88vh] overflow-y-auto">
-        <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-3">
-          <div className="space-y-1">
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 bg-[#06090D]/84 pointer-events-auto nishi-safe-top nishi-safe-bottom nishi-safe-x">
+      <div className="max-w-lg w-full rounded-xl bg-[#0A0F15]/98 border border-white/15 p-4 sm:p-6 space-y-4 max-h-[92dvh] nishi-scroll-surface">
+        <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-2.5">
+          <div className="space-y-0.5 min-w-0">
             <h2
-              className={`text-lg sm:text-xl text-[#FFB65C] ${
+              className={`text-base sm:text-xl text-[#FFB65C] ${
                 language === 'bn' ? 'font-bengali font-semibold' : 'font-display'
               }`}
             >
@@ -98,8 +98,9 @@ export const PuzzleModal: React.FC<PuzzleModalProps> = ({
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-xs text-[#829CB0] hover:text-[#F0EAE0] cursor-pointer px-2 py-1"
+            className="shrink-0 min-h-[40px] px-3 rounded-lg bg-[#121B24] hover:bg-[#1C2A38] border border-white/10 text-xs text-[#9EB4C6] hover:text-[#F0EAE0] cursor-pointer"
           >
             {t(UI_STRINGS.close, language)}
           </button>
@@ -453,8 +454,9 @@ const ChoiceCard: React.FC<{
   onClick: () => void;
 }> = ({ title, desc, language, danger, highlight, onClick }) => (
   <button
+    type="button"
     onClick={onClick}
-    className={`w-full text-left p-4 border transition-colors cursor-pointer space-y-1 ${
+    className={`w-full min-h-[52px] rounded-lg text-left p-3 sm:p-4 border transition-colors cursor-pointer space-y-1 ${
       highlight
         ? 'bg-[#1D1A12] hover:bg-[#2A2315] border-[#FFB65C]/70'
         : danger
@@ -463,7 +465,7 @@ const ChoiceCard: React.FC<{
     }`}
   >
     <div
-      className={`text-sm font-medium ${
+      className={`text-xs sm:text-sm font-medium ${
         highlight ? 'text-[#FFD08A]' : danger ? 'text-[#E8C8C8]' : 'text-[#F0EAE0]'
       } ${language === 'bn' ? 'font-bengali' : ''}`}
     >

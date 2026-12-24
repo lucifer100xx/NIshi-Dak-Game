@@ -17,7 +17,35 @@ const SAVE_KEY = 'nishi_midnight_call_save_v1';
 const SETTINGS_KEY = 'nishi_midnight_call_settings_v1';
 const PROFILE_KEY = 'nishi_midnight_call_profile_v2';
 
+export function createDefaultMobileControlsSettings() {
+  return {
+    touchSensitivity: 1.0,
+    touchControlSize: 'normal' as const,
+    joystickSize: 1.0,
+    actionButtonSize: 1.0,
+    hudScale: 1.0,
+    touchOpacity: 0.84,
+    cameraSensitivity: 1.0,
+    invertCameraY: false,
+    leftHandedMode: false,
+    floatingJoystick: true,
+    touchVibration: true,
+    touchDeadZone: 0.12,
+    touchSprintToggle: false,
+    forceTouchControls: false,
+    touchLayoutOffsets: {
+      joystickX: 0,
+      joystickY: 0,
+      actionsX: 0,
+      actionsY: 0,
+    },
+  };
+}
+
 export function createDefaultSettings(): GameSettings {
+  const isTouch =
+    typeof window !== 'undefined' &&
+    ('ontouchstart' in window || (navigator.maxTouchPoints ?? 0) > 0);
   return {
     graphics: 'auto',
     difficulty: 'normal',
@@ -28,21 +56,22 @@ export function createDefaultSettings(): GameSettings {
     environmentVolume: 0.85,
     voiceVolume: 0.92,
     whisperVolume: 0.88,
+    horrorEffectsVolume: 0.88,
     sfxVolume: 0.85,
     language: 'bn',
     subtitles: true,
     subtitleSize: 'normal',
-    subtitleBgOpacity: 0.88,
+    subtitleBgOpacity: 0.82,
+    cinematicLetterbox: 'auto',
+    startInFullscreen: false,
+    mobileFpsTarget: isTouch ? 30 : 60,
     directionalCues: true,
     guidanceEnabled: true,
     cameraShake: true,
     reducedFlashing: false,
     reducedLoudSounds: false,
     reducedHorrorIntensity: false,
-    touchSensitivity: 1.0,
-    touchControlSize: 'normal',
-    touchSprintToggle: false,
-    forceTouchControls: false,
+    ...createDefaultMobileControlsSettings(),
     voiceFallbackMode: 'auto',
   };
 }
@@ -281,12 +310,35 @@ export class SaveManager {
         environmentVolume: clampNum(parsed.environmentVolume, 0, 1, defaults.environmentVolume),
         voiceVolume: clampNum(parsed.voiceVolume, 0, 1, defaults.voiceVolume),
         whisperVolume: clampNum(parsed.whisperVolume, 0, 1, defaults.whisperVolume),
+        horrorEffectsVolume: clampNum(
+          parsed.horrorEffectsVolume ?? parsed.whisperVolume,
+          0,
+          1,
+          defaults.horrorEffectsVolume,
+        ),
         sfxVolume: clampNum(parsed.sfxVolume, 0, 1, defaults.sfxVolume),
         subtitleSize:
-          parsed.subtitleSize === 'small' || parsed.subtitleSize === 'normal' || parsed.subtitleSize === 'large'
+          parsed.subtitleSize === 'small' ||
+          parsed.subtitleSize === 'normal' ||
+          parsed.subtitleSize === 'large' ||
+          parsed.subtitleSize === 'xlarge'
             ? parsed.subtitleSize
             : defaults.subtitleSize,
         subtitleBgOpacity: clampNum(parsed.subtitleBgOpacity, 0.35, 0.95, defaults.subtitleBgOpacity),
+        cinematicLetterbox:
+          parsed.cinematicLetterbox === 'auto' ||
+          parsed.cinematicLetterbox === 'on' ||
+          parsed.cinematicLetterbox === 'off'
+            ? parsed.cinematicLetterbox
+            : defaults.cinematicLetterbox,
+        startInFullscreen:
+          typeof parsed.startInFullscreen === 'boolean'
+            ? parsed.startInFullscreen
+            : defaults.startInFullscreen,
+        mobileFpsTarget:
+          parsed.mobileFpsTarget === 30 || parsed.mobileFpsTarget === 60
+            ? parsed.mobileFpsTarget
+            : defaults.mobileFpsTarget,
         directionalCues:
           typeof parsed.directionalCues === 'boolean' ? parsed.directionalCues : defaults.directionalCues,
         guidanceEnabled:
@@ -298,6 +350,26 @@ export class SaveManager {
             ? parsed.reducedHorrorIntensity
             : defaults.reducedHorrorIntensity,
         touchSensitivity: clampNum(parsed.touchSensitivity, 0.5, 1.5, defaults.touchSensitivity),
+        joystickSize: clampNum(parsed.joystickSize, 0.75, 1.35, defaults.joystickSize),
+        actionButtonSize: clampNum(parsed.actionButtonSize, 0.8, 1.35, defaults.actionButtonSize),
+        hudScale: clampNum(parsed.hudScale, 0.75, 1.25, defaults.hudScale),
+        touchOpacity: clampNum(parsed.touchOpacity, 0.35, 1.0, defaults.touchOpacity),
+        cameraSensitivity: clampNum(parsed.cameraSensitivity, 0.4, 2.0, defaults.cameraSensitivity),
+        invertCameraY:
+          typeof parsed.invertCameraY === 'boolean' ? parsed.invertCameraY : defaults.invertCameraY,
+        leftHandedMode:
+          typeof parsed.leftHandedMode === 'boolean' ? parsed.leftHandedMode : defaults.leftHandedMode,
+        floatingJoystick:
+          typeof parsed.floatingJoystick === 'boolean' ? parsed.floatingJoystick : defaults.floatingJoystick,
+        touchVibration:
+          typeof parsed.touchVibration === 'boolean' ? parsed.touchVibration : defaults.touchVibration,
+        touchDeadZone: clampNum(parsed.touchDeadZone, 0.06, 0.28, defaults.touchDeadZone),
+        touchLayoutOffsets: {
+          joystickX: clampNum(parsed.touchLayoutOffsets?.joystickX, -140, 140, 0),
+          joystickY: clampNum(parsed.touchLayoutOffsets?.joystickY, -120, 80, 0),
+          actionsX: clampNum(parsed.touchLayoutOffsets?.actionsX, -140, 140, 0),
+          actionsY: clampNum(parsed.touchLayoutOffsets?.actionsY, -120, 80, 0),
+        },
         voiceFallbackMode:
           parsed.voiceFallbackMode === 'auto' ||
           parsed.voiceFallbackMode === 'mp3_only' ||

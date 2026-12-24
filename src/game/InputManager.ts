@@ -3,6 +3,7 @@ export interface InputState {
   moveZ: number; // -1 to 1 (negative = deeper into scene, positive = toward camera)
   run: boolean;
   crouch: boolean;
+  peekDir: -1 | 0 | 1;
   jumpJustPressed: boolean;
   interactJustPressed: boolean;
   lanternJustPressed: boolean;
@@ -20,20 +21,29 @@ export class InputManager {
   public touchMoveZ = 0;
   public touchRun = false;
   public touchCrouch = false;
+  public touchPeekDir: -1 | 0 | 1 = 0;
   public touchSensitivity = 1.0;
+  private touchLookDeltaX = 0;
+  private touchLookDeltaY = 0;
 
   private onKeyDownBound: (e: KeyboardEvent) => void;
   private onKeyUpBound: (e: KeyboardEvent) => void;
   private onBlurBound: () => void;
+  private onVisibilityBound: () => void;
 
   constructor() {
     this.onKeyDownBound = this.onKeyDown.bind(this);
     this.onKeyUpBound = this.onKeyUp.bind(this);
     this.onBlurBound = this.onBlur.bind(this);
+    this.onVisibilityBound = () => {
+      if (document.hidden) this.onBlur();
+    };
 
     window.addEventListener('keydown', this.onKeyDownBound);
     window.addEventListener('keyup', this.onKeyUpBound);
     window.addEventListener('blur', this.onBlurBound);
+    window.addEventListener('orientationchange', this.onBlurBound);
+    document.addEventListener('visibilitychange', this.onVisibilityBound);
   }
 
   private onKeyDown(e: KeyboardEvent): void {
@@ -64,10 +74,28 @@ export class InputManager {
   private onBlur(): void {
     this.heldKeys.clear();
     this.justPressed.clear();
+    this.jumpBufferTimer = 0;
     this.touchMoveX = 0;
     this.touchMoveZ = 0;
     this.touchRun = false;
     this.touchCrouch = false;
+    this.touchPeekDir = 0;
+    this.touchLookDeltaX = 0;
+    this.touchLookDeltaY = 0;
+  }
+
+  public addTouchLook(dx: number, dy: number): void {
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+    this.touchLookDeltaX = Math.max(-180, Math.min(180, this.touchLookDeltaX + dx));
+    this.touchLookDeltaY = Math.max(-180, Math.min(180, this.touchLookDeltaY + dy));
+  }
+
+  public consumeTouchLook(): { dx: number; dy: number } {
+    const dx = this.touchLookDeltaX;
+    const dy = this.touchLookDeltaY;
+    this.touchLookDeltaX = 0;
+    this.touchLookDeltaY = 0;
+    return { dx, dy };
   }
 
   public triggerTouchAction(action: 'jump' | 'interact' | 'lantern' | 'inventory' | 'pause'): void {
@@ -104,6 +132,12 @@ export class InputManager {
     const moveX = Math.abs(kbX) > 0.01 ? kbX : tx;
     const moveZ = Math.abs(kbZ) > 0.01 ? kbZ : tz;
 
+    let kbPeek: -1 | 0 | 1 = 0;
+    if (this.heldKeys.has('KeyQ')) kbPeek = -1;
+    else if (this.heldKeys.has('KeyR')) kbPeek = 1;
+
+    const peekDir: -1 | 0 | 1 = kbPeek !== 0 ? kbPeek : this.touchPeekDir;
+
     const state: InputState = {
       moveX,
       moveZ,
@@ -116,6 +150,7 @@ export class InputManager {
         this.heldKeys.has('ControlLeft') ||
         this.heldKeys.has('ControlRight') ||
         this.touchCrouch,
+      peekDir,
       jumpJustPressed: this.justPressed.has('Space') || this.jumpBufferTimer > 0,
       interactJustPressed: this.justPressed.has('KeyE') || this.justPressed.has('Enter'),
       lanternJustPressed: this.justPressed.has('KeyF'),
@@ -142,5 +177,7 @@ export class InputManager {
     window.removeEventListener('keydown', this.onKeyDownBound);
     window.removeEventListener('keyup', this.onKeyUpBound);
     window.removeEventListener('blur', this.onBlurBound);
+    window.removeEventListener('orientationchange', this.onBlurBound);
+    document.removeEventListener('visibilitychange', this.onVisibilityBound);
   }
 }

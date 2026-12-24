@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { NishiRig } from '../assets/CharacterBuilder';
 import { CollisionSystem } from './CollisionSystem';
-import { DifficultyMode, EnemyState } from './types';
+import { DifficultyMode, EnemyState, NishiForm } from './types';
 
 export interface EnemyUpdateInput {
   playerPos: THREE.Vector3;
@@ -38,6 +38,7 @@ export interface EnemyUpdateEvents {
 export class EnemyAI {
   public rig: NishiRig;
   public state: EnemyState = 'DORMANT';
+  public form: NishiForm = 'stalker';
   public position = new THREE.Vector3(0, 0, -8);
   public active = false;
   public forcedChase = false;
@@ -54,9 +55,40 @@ export class EnemyAI {
   private graceTimer = 0;
   private retreatTargetX = 0;
 
+  // V5.4 Controlled non-snapping form transformation shroud
+  private pendingForm: NishiForm | null = null;
+  private formTransitionTimer = 0;
+  private formTransitionDuration = 1.15;
+  private formSwappedMidTransition = false;
+
   constructor(rig: NishiRig) {
     this.rig = rig;
     this.rig.root.visible = false;
+    this.rig.setForm('stalker');
+  }
+
+  public setFormImmediate(form: NishiForm): void {
+    this.form = form;
+    this.pendingForm = null;
+    this.formTransitionTimer = 0;
+    this.formSwappedMidTransition = false;
+    this.rig.setForm(form);
+    this.rig.setTransitionVeil(0, this.animTime);
+  }
+
+  /**
+   * Smoothly transforms Nishi into another form concealed inside a brief swirling
+   * shadow/mist shroud (never snaps abruptly in plain sight, never breaks AI state or chase fairness).
+   */
+  public transitionToForm(target: NishiForm, immediate = false): void {
+    if (target === this.form && !this.pendingForm) return;
+    if (immediate || !this.active || this.state === 'DORMANT') {
+      this.setFormImmediate(target);
+      return;
+    }
+    this.pendingForm = target;
+    this.formTransitionTimer = this.formTransitionDuration;
+    this.formSwappedMidTransition = false;
   }
 
   public configure(options: {
@@ -68,6 +100,7 @@ export class EnemyAI {
     patrolMaxX?: number;
     forcedChase?: boolean;
     graceSec?: number;
+    form?: NishiForm;
   }): void {
     this.active = options.active;
     this.state = options.state;
@@ -79,6 +112,9 @@ export class EnemyAI {
     this.awareness = this.state === 'CHASING' ? 100 : 0;
     this.stateTimer = 0;
     this.graceTimer = options.graceSec ?? (this.forcedChase ? 1.2 : 3.2);
+    if (options.form) {
+      this.setFormImmediate(options.form);
+    }
     this.rig.root.visible = this.active && this.state !== 'DORMANT';
     this.rig.root.position.copy(this.position);
   }
@@ -428,39 +464,111 @@ export class EnemyAI {
     const faceAngle = Math.atan2(dx, dz);
     this.rig.root.rotation.y = faceAngle;
 
-    // Unnatural horror procedural animations
+    // Controlled non-snapping visual form transition veil (swaps active form at peak shadow shroud)
+    if (this.formTransitionTimer > 0 && this.pendingForm) {
+      this.formTransitionTimer = Math.max(0, this.formTransitionTimer - dt);
+      const progress = 1 - this.formTransitionTimer / this.formTransitionDuration;
+      const veilIntensity = Math.sin(THREE.MathUtils.clamp(progress, 0, 1) * Math.PI);
+      this.rig.setTransitionVeil(veilIntensity, this.animTime);
+      if (!this.formSwappedMidTransition && progress >= 0.48) {
+        this.form = this.pendingForm;
+        this.rig.setForm(this.form);
+        this.formSwappedMidTransition = true;
+      }
+      if (this.formTransitionTimer <= 0) {
+        if (!this.formSwappedMidTransition && this.pendingForm) {
+          this.form = this.pendingForm;
+          this.rig.setForm(this.form);
+        }
+        this.pendingForm = null;
+        this.rig.setTransitionVeil(0, this.animTime);
+      }
+    } else {
+      this.rig.setTransitionVeil(0, this.animTime);
+    }
+
+    // Form-specific psychological horror animations (Mimic = eerie stillness; Stalker = uncanny hunched stalk; Wraith = towering dread)
     const isChaseOrWarn = this.state === 'CHASING' || this.state === 'AMBUSH_WARNING';
-    const gait = this.state === 'CHASING' ? 9.8 : 4.0;
-    const legAmp = speed > 0.5 ? (this.state === 'CHASING' ? 0.62 : 0.32) : 0.04;
+    const isMimic = this.form === 'mimic';
+    const isWraith = this.form === 'wraith';
+
+    const gait = this.state === 'CHASING' ? (isWraith ? 10.2 : 9.4) : isMimic ? 2.9 : 4.2;
+    const legAmp = speed > 0.5 ? (this.state === 'CHASING' ? 0.62 : isMimic ? 0.2 : 0.36) : 0.025;
     this.rig.leftLeg.rotation.x = Math.sin(this.animTime * gait) * legAmp;
     this.rig.rightLeg.rotation.x = -Math.sin(this.animTime * gait) * legAmp;
 
-    // Erratic unnatural head tilt & silhouette distortion
-    const listeningTilt = this.state === 'LISTENING' ? 0.45 : 0;
-    const twitch = Math.sin(this.animTime * 12.3) > 0.91 ? 0.42 : 0;
-    this.rig.head.rotation.z = Math.sin(this.animTime * 2.1) * 0.16 + twitch + listeningTilt;
-    this.rig.torso.rotation.x = this.state === 'CHASING' ? 0.36 : this.state === 'AMBUSH_WARNING' ? 0.25 : 0.12;
+    // Unnatural head tilt & silhouette distortion tailored to active form
+    const listeningTilt = this.state === 'LISTENING' ? 0.44 : 0;
+    const twitch = isMimic
+      ? Math.sin(this.animTime * 4.2) > 0.975
+        ? 0.1
+        : 0
+      : isWraith
+        ? Math.sin(this.animTime * 15.6) > 0.84
+          ? 0.5
+          : 0
+        : Math.sin(this.animTime * 11.4) > 0.91
+          ? 0.34
+          : 0;
+    this.rig.head.rotation.z =
+      Math.sin(this.animTime * (isMimic ? 0.95 : 2.2)) * (isMimic ? 0.06 : 0.17) + twitch + listeningTilt;
+    this.rig.head.rotation.x = isMimic
+      ? -0.04
+      : isWraith
+        ? Math.sin(this.animTime * 3.1) * 0.14 - 0.08
+        : 0.08 + Math.sin(this.animTime * 2.4) * 0.06;
+    this.rig.torso.rotation.x =
+      this.state === 'CHASING'
+        ? isWraith
+          ? 0.4
+          : 0.34
+        : this.state === 'AMBUSH_WARNING'
+          ? 0.25
+          : isMimic
+            ? 0.03
+            : 0.16;
 
-    // Subtle supernatural silhouette distortion during warning/luring
-    const distort = isChaseOrWarn ? 1 + Math.sin(this.animTime * 24) * 0.04 : 1;
-    this.rig.root.scale.set(distort, 1 + (distort - 1) * 1.4, distort);
+    // Subtle vertical hover/distort on Wraith form during chase or ambush warning
+    const distort = isChaseOrWarn ? 1 + Math.sin(this.animTime * (isWraith ? 26 : 18)) * (isWraith ? 0.045 : 0.022) : 1;
+    this.rig.root.scale.set(distort, 1 + (distort - 1) * 1.35, distort);
+    if (isWraith) {
+      this.rig.root.position.y = 0.07 + Math.sin(this.animTime * 2.8) * 0.055;
+    } else {
+      this.rig.root.position.y = 0;
+    }
 
-    // Reaching clawed arms
-    const armReach = this.state === 'CHASING' ? -1.32 : this.state === 'AMBUSH_WARNING' ? -0.95 : -0.24;
-    this.rig.leftArm.rotation.x = armReach + Math.sin(this.animTime * gait) * 0.26;
-    this.rig.rightArm.rotation.x = armReach - Math.sin(this.animTime * gait) * 0.26;
+    // Arms: Mimic stays unnaturally still at sides; Stalker hunches & reaches forward; Wraith lunges with wide clawed arms
+    const armReach =
+      this.state === 'CHASING'
+        ? isWraith
+          ? -1.46
+          : -1.22
+        : this.state === 'AMBUSH_WARNING'
+          ? -0.96
+          : isMimic
+            ? -0.04
+            : -0.32;
+    const armSwing = isMimic ? 0.06 : isWraith ? 0.28 : 0.24;
+    const armSpread = isWraith ? 0.24 : isMimic ? 0.05 : 0.14;
+    this.rig.leftArm.rotation.x = armReach + Math.sin(this.animTime * gait) * armSwing;
+    this.rig.rightArm.rotation.x = armReach - Math.sin(this.animTime * gait) * armSwing;
+    this.rig.leftArm.rotation.z = -armSpread;
+    this.rig.rightArm.rotation.z = armSpread;
 
-    // Wet swaying hair tendrils
+    // Wet swaying hair tendrils (wild symmetrical billowing on Wraith, damp cling on Stalker)
+    const hairSpeed = isWraith ? 4.8 : isMimic ? 1.5 : 2.9;
+    const hairAmp = isWraith ? 0.16 : isMimic ? 0.035 : 0.075;
     this.rig.hairStrands.forEach((strand, idx) => {
-      strand.rotation.z = Math.sin(this.animTime * 3.2 + idx * 1.4) * 0.08;
+      const baseSpread = isWraith ? Math.sin((idx / Math.max(1, this.rig.hairStrands.length - 1)) * Math.PI * 1.56 + 0.7) * 0.32 : 0;
+      strand.rotation.z = baseSpread + Math.sin(this.animTime * hairSpeed + idx * 1.3) * hairAmp;
     });
 
-    // Orbiting dark shadow wisps
-    this.rig.smokeGroup.rotation.y = this.animTime * (isChaseOrWarn ? 2.4 : 1.3);
-    this.rig.smokeGroup.position.y = 1.45 + Math.sin(this.animTime * 2.2) * 0.16;
+    // Orbiting dark shadow wisps (strongest on Wraith)
+    this.rig.smokeGroup.rotation.y = this.animTime * (isChaseOrWarn ? 2.6 : isWraith ? 1.7 : 1.0);
+    this.rig.smokeGroup.position.y = (isWraith ? 1.48 : 1.15) + Math.sin(this.animTime * 2.2) * 0.15;
 
     // Reflective eyes glint brighter when stalking/warning/chasing
-    const eyeScale = this.state === 'AMBUSH_WARNING' ? 1.65 : this.state === 'CHASING' ? 1.4 : 0.88;
+    const eyeScale = isMimic ? 1.0 : this.state === 'AMBUSH_WARNING' ? 1.65 : this.state === 'CHASING' ? 1.42 : 0.98;
     this.rig.eyes.forEach((e) => e.scale.setScalar(eyeScale));
 
     return events;

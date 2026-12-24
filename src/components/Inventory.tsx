@@ -1,8 +1,12 @@
-import React, { useState } from 'react';
-import { Play, RotateCcw } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Eye, Lock, Play, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
+import {
+  CHARACTER_PORTRAIT_BY_ID,
+  CHARACTER_PORTRAITS,
+  isCharacterPortraitUnlocked,
+} from '../data/characterPortraits';
 import { ALL_CHAPTERS, CHAPTER_META, EVIDENCE_NODES, t, UI_STRINGS } from '../game/i18n';
 import {
-  CHARACTER_BIOS,
   FOLKLORE_ENTRIES,
   MEMORY_FLASHBACKS,
   MISSING_VILLAGERS,
@@ -14,6 +18,7 @@ import {
   JournalEntry,
   Language,
   LocalizedText,
+  ProfileProgress,
   StoryFlags,
   SubtitleHistoryEntry,
 } from '../game/types';
@@ -33,9 +38,11 @@ interface InventoryProps {
   journal: JournalEntry[];
   flags: StoryFlags;
   chapter: ChapterId;
+  profile?: ProfileProgress;
   unlockedMemories: string[];
   subtitleHistory: SubtitleHistoryEntry[];
   language: Language;
+  isTouchDevice?: boolean;
   initialTab?: JournalTabId;
   onUseItem: (itemId: string) => void;
   onReplayDialogue: (entry: SubtitleHistoryEntry) => void;
@@ -49,9 +56,11 @@ export const Inventory: React.FC<InventoryProps> = ({
   journal,
   flags,
   chapter,
+  profile,
   unlockedMemories,
   subtitleHistory,
   language,
+  isTouchDevice = false,
   initialTab = 'items',
   onUseItem,
   onReplayDialogue,
@@ -60,11 +69,24 @@ export const Inventory: React.FC<InventoryProps> = ({
 }) => {
   const [selectedId, setSelectedId] = useState<string>(items[0]?.id ?? '');
   const [tab, setTab] = useState<JournalTabId>(initialTab);
+  const [inspectingItem, setInspectingItem] = useState<InventoryItem | null>(null);
+  const [rot, setRot] = useState<{ x: number; y: number }>({ x: 4, y: -6 });
+  const [zoom, setZoom] = useState<number>(1);
+  const dragRef = useRef<{ active: boolean; x: number; y: number }>({ active: false, x: 0, y: 0 });
+
+  const openInspector = (item: InventoryItem) => {
+    setRot({ x: 4, y: -6 });
+    setZoom(1);
+    setInspectingItem(item);
+  };
 
   const selected = items.find((i) => i.id === selectedId) ?? items[0] ?? null;
   const chapterIdx = ALL_CHAPTERS.indexOf(chapter);
+  const portraitCtx = { chapter, flags, profile };
+  const unlockedPortraitCount = CHARACTER_PORTRAITS.filter((entry) =>
+    isCharacterPortraitUnlocked(entry, portraitCtx),
+  ).length;
   const unlockedEvidence = EVIDENCE_NODES.filter((n) => Boolean(flags[n.requiredFlag]));
-  const unlockedCharacters = CHARACTER_BIOS.filter((c) => !c.unlockedByFlag || Boolean(flags[c.unlockedByFlag]));
   const unlockedMissing = MISSING_VILLAGERS.filter((m) => Boolean(flags[m.requiredFlag]));
   const unlockedHistory = VILLAGE_HISTORY_RECORDS.filter((h) => Boolean(flags[h.requiredFlag]));
   const unlockedFolklore = FOLKLORE_ENTRIES.filter(
@@ -77,7 +99,11 @@ export const Inventory: React.FC<InventoryProps> = ({
   const tabs: { id: JournalTabId; label: LocalizedText; count?: string }[] = [
     { id: 'items', label: { bn: 'জিনিসপত্র ও চিঠি', en: 'Items & Letters' }, count: `${items.length}` },
     { id: 'journal', label: { bn: 'আরিফের ডায়েরি', en: "Arif's Diary" }, count: `${journal.length}` },
-    { id: 'characters', label: { bn: 'পরিচিত চরিত্র', en: 'Characters' }, count: `${unlockedCharacters.length}` },
+    {
+      id: 'characters',
+      label: { bn: 'পরিচিত চরিত্র', en: 'Characters' },
+      count: `${unlockedPortraitCount}/${CHARACTER_PORTRAITS.length}`,
+    },
     {
       id: 'records',
       label: { bn: 'নিখোঁজ ও ইতিহাস', en: 'Missing & History' },
@@ -93,16 +119,17 @@ export const Inventory: React.FC<InventoryProps> = ({
   ];
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 sm:p-4 bg-[#06090D]/86 pointer-events-auto">
-      <div className="max-w-4xl w-full bg-[#0A0F15]/98 border border-white/15 p-5 sm:p-7 space-y-5 max-h-[88vh] flex flex-col">
-        {/* Header Tabs */}
-        <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 bg-[#06090D]/86 pointer-events-auto nishi-safe-top nishi-safe-bottom nishi-safe-x">
+      <div className="max-w-4xl w-full rounded-xl bg-[#0A0F15]/98 border border-white/15 p-3.5 sm:p-6 space-y-3 sm:space-y-4 max-h-[92dvh] flex flex-col overflow-hidden">
+        {/* Single-Row Horizontally Scrollable Header Tabs */}
+        <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5 shrink-0">
+          <div className="flex items-center gap-x-3.5 overflow-x-auto whitespace-nowrap pr-2">
             {tabs.map((item) => (
               <button
                 key={item.id}
+                type="button"
                 onClick={() => setTab(item.id)}
-                className={`text-xs sm:text-sm pb-1 border-b-2 transition-colors cursor-pointer ${
+                className={`shrink-0 min-h-[38px] text-xs sm:text-sm pb-1 border-b-2 transition-colors cursor-pointer ${
                   tab === item.id
                     ? 'border-[#FFB65C] text-[#F0EAE0]'
                     : 'border-transparent text-[#7D8D9A] hover:text-[#C8D3DC]'
@@ -114,16 +141,18 @@ export const Inventory: React.FC<InventoryProps> = ({
             ))}
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="shrink-0 text-xs text-[#829CB0] hover:text-[#FFB65C] cursor-pointer px-2 py-1"
+            className="shrink-0 min-h-[40px] px-3 rounded-lg bg-[#121B24] hover:bg-[#1B2836] border border-white/10 text-xs text-[#9EB4C6] hover:text-[#FFB65C] cursor-pointer flex items-center gap-1"
           >
-            {t(UI_STRINGS.close, language)} [Tab]
+            <X className="w-3.5 h-3.5" />
+            <span>{isTouchDevice ? t(UI_STRINGS.close, language) : `${t(UI_STRINGS.close, language)} [Tab]`}</span>
           </button>
         </div>
 
         {/* Tab 1: Items & Important Letters */}
         {tab === 'items' && (
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-5 flex-1 min-h-0 overflow-y-auto">
+          <div className="grid grid-cols-1 sm:grid-cols-5 gap-3.5 sm:gap-5 flex-1 min-h-0 nishi-scroll-surface">
             <div className="sm:col-span-2 space-y-1.5">
               {items.length === 0 ? (
                 <p className="text-sm text-[#778A8E]">
@@ -149,7 +178,7 @@ export const Inventory: React.FC<InventoryProps> = ({
               )}
             </div>
 
-            <div className="sm:col-span-3 bg-[#0E151D]/80 border border-white/10 p-4 space-y-3">
+            <div className="sm:col-span-3 bg-[#12100C]/92 border border-[#E5B468]/22 p-4 space-y-3">
               {selected ? (
                 <>
                   <div className="flex items-center justify-between gap-2">
@@ -160,30 +189,41 @@ export const Inventory: React.FC<InventoryProps> = ({
                     >
                       {t(selected.name, language)}
                     </h3>
-                    <span className="text-[10px] uppercase tracking-wider text-[#829CB0] border border-white/10 px-2 py-0.5">
+                    <span className="text-[10px] uppercase tracking-wider text-[#B6A78E] border border-[#E5B468]/25 px-2 py-0.5">
                       {selected.category}
                     </span>
                   </div>
-                  <p className={`text-sm text-[#C8D3DC] leading-relaxed ${language === 'bn' ? 'font-bengali' : ''}`}>
+                  <p className={`text-sm text-[#D6CEC0] leading-relaxed ${language === 'bn' ? 'font-bengali' : ''}`}>
                     {t(selected.description, language)}
                   </p>
                   {selected.readableText && (
-                    <div className="p-3.5 bg-[#121B24] border border-[#FFB65C]/25 text-sm text-[#EAE0CE] leading-relaxed">
+                    <div className="p-3.5 bg-[#1B160F] border border-[#E5B468]/30 text-sm text-[#F2E6D2] leading-relaxed">
                       <p className={language === 'bn' ? 'font-bengali-serif' : 'italic'}>
                         {t(selected.readableText, language)}
                       </p>
                     </div>
                   )}
-                  {selected.usable && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
                     <button
-                      onClick={() => onUseItem(selected.id)}
-                      className={`px-4 py-2 bg-[#FFB65C] hover:bg-[#FFC477] text-[#080A0C] text-xs font-semibold cursor-pointer transition-colors ${
+                      onClick={() => openInspector(selected)}
+                      className={`px-3.5 py-2 bg-[#1B242E] hover:bg-[#263442] border border-[#E5B468]/40 text-[#F2E2C4] text-xs cursor-pointer transition-colors flex items-center gap-1.5 ${
                         language === 'bn' ? 'font-bengali' : ''
                       }`}
                     >
-                      {t(UI_STRINGS.useItem, language)}
+                      <Eye className="w-3.5 h-3.5 text-[#FFB65C]" />
+                      <span>{language === 'bn' ? 'ঘুরিয়ে পরীক্ষা করুন' : 'Inspect Closer'}</span>
                     </button>
-                  )}
+                    {selected.usable && (
+                      <button
+                        onClick={() => onUseItem(selected.id)}
+                        className={`px-4 py-2 bg-[#FFB65C] hover:bg-[#FFC477] text-[#080A0C] text-xs font-semibold cursor-pointer transition-colors ${
+                          language === 'bn' ? 'font-bengali' : ''
+                        }`}
+                      >
+                        {t(UI_STRINGS.useItem, language)}
+                      </button>
+                    )}
+                  </div>
                 </>
               ) : null}
             </div>
@@ -192,21 +232,21 @@ export const Inventory: React.FC<InventoryProps> = ({
 
         {/* Tab 2: Arif's Diary & Field Clues */}
         {tab === 'journal' && (
-          <div className="space-y-3 overflow-y-auto flex-1 pr-1">
+          <div className="space-y-3 nishi-scroll-surface flex-1 pr-1">
             {journal.map((entry) => (
               <div
                 key={entry.id}
-                className="p-4 bg-[#0E151D] border border-white/10 space-y-1.5"
+                className="p-4 bg-[#14110C] border border-[#E5B468]/25 space-y-1.5"
               >
                 <div className="flex items-center justify-between text-xs text-[#FFB65C]">
                   <span className={language === 'bn' ? 'font-bengali-serif font-semibold' : 'font-display'}>
                     {t(entry.title, language)}
                   </span>
-                  <span className="font-mono-num text-[#778A8E]">
+                  <span className="font-mono-num text-[#9A8B73]">
                     {CHAPTER_META[entry.chapter].number}
                   </span>
                 </div>
-                <p className={`text-sm text-[#D6DCE2] leading-relaxed ${language === 'bn' ? 'font-bengali' : ''}`}>
+                <p className={`text-sm text-[#EAE0CE] leading-relaxed ${language === 'bn' ? 'font-bengali' : ''}`}>
                   {t(entry.body, language)}
                 </p>
               </div>
@@ -228,24 +268,102 @@ export const Inventory: React.FC<InventoryProps> = ({
           </div>
         )}
 
-        {/* Tab 3: Known Characters (revealed only after discovery) */}
+        {/* Tab 3: Known Characters & Nishi Entities (V5.6 Realistic Portraits, Spoiler-Gated) */}
         {tab === 'characters' && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 overflow-y-auto flex-1 pr-1">
-            {unlockedCharacters.map((c) => (
-              <div key={c.id} className="p-4 bg-[#0E151D] border border-white/10 space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className={`text-base text-[#FFB65C] ${language === 'bn' ? 'font-bengali-serif font-semibold' : 'font-display'}`}>
-                    {t(c.name, language)}
-                  </h4>
-                  <span className={`text-[11px] text-[#8FA2B2] ${language === 'bn' ? 'font-bengali' : ''}`}>
-                    {t(c.role, language)}
-                  </span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 nishi-scroll-surface flex-1 pr-1">
+            {CHARACTER_PORTRAITS.map((entry) => {
+              const unlocked = isCharacterPortraitUnlocked(entry, portraitCtx);
+              const showLateReveal = Boolean(
+                unlocked && entry.lateRevealDescription && flags.foundMayaFinalDiary,
+              );
+              if (!unlocked) {
+                return (
+                  <div
+                    key={entry.id}
+                    className="p-3.5 bg-[#0B1016] border border-white/8 flex items-center gap-3.5"
+                  >
+                    <div className="w-20 h-24 sm:w-24 sm:h-28 shrink-0 bg-[#070A0E] border border-white/10 flex flex-col items-center justify-center gap-1.5 text-[#566470]">
+                      <Lock className="w-5 h-5 opacity-75" />
+                      <span className="text-[10px] font-mono-num tracking-widest uppercase">LOCKED</span>
+                    </div>
+                    <div className="space-y-1.5 min-w-0">
+                      <h4
+                        className={`text-sm text-[#7D8C98] ${
+                          language === 'bn' ? 'font-bengali-serif font-semibold' : 'font-display'
+                        }`}
+                      >
+                        {entry.isHorrorEntity
+                          ? language === 'bn'
+                            ? 'অজানা ছায়া'
+                            : 'Unknown Apparition'
+                          : language === 'bn'
+                            ? 'অপরিচিত চরিত্র'
+                            : 'Undiscovered Character'}
+                      </h4>
+                      <p
+                        className={`text-xs text-[#697885] leading-relaxed ${
+                          language === 'bn' ? 'font-bengali' : ''
+                        }`}
+                      >
+                        {t(entry.spoilerLockedHint, language)}
+                      </p>
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div
+                  key={entry.id}
+                  className={`p-3.5 border flex items-start gap-3.5 ${
+                    entry.isHorrorEntity
+                      ? 'bg-[#120D10] border-[#7D2B2B]/45'
+                      : 'bg-[#0E151D] border-white/12'
+                  }`}
+                >
+                  <img
+                    src={entry.portraitUrl}
+                    alt={t(entry.name, language)}
+                    loading="lazy"
+                    className="w-20 h-24 sm:w-24 sm:h-28 object-cover object-top shrink-0 border border-white/15 bg-[#080C11]"
+                  />
+                  <div className="space-y-1.5 min-w-0 flex-1">
+                    <div>
+                      <h4
+                        className={`text-sm sm:text-base leading-snug ${
+                          entry.isHorrorEntity ? 'text-[#E37A7A]' : 'text-[#FFB65C]'
+                        } ${language === 'bn' ? 'font-bengali-serif font-semibold' : 'font-display'}`}
+                      >
+                        {t(entry.name, language)}
+                      </h4>
+                      <span
+                        className={`block text-[11px] text-[#8FA2B2] ${
+                          language === 'bn' ? 'font-bengali' : ''
+                        }`}
+                      >
+                        {t(entry.role, language)}
+                      </span>
+                    </div>
+                    <p
+                      className={`text-xs text-[#D0D8DF] leading-relaxed ${
+                        language === 'bn' ? 'font-bengali' : ''
+                      }`}
+                    >
+                      {t(entry.description, language)}
+                    </p>
+                    {showLateReveal && entry.lateRevealDescription && (
+                      <p
+                        className={`text-xs text-[#F2D39C] leading-relaxed pt-1.5 border-t border-[#E5B468]/20 ${
+                          language === 'bn' ? 'font-bengali' : ''
+                        }`}
+                      >
+                        {t(entry.lateRevealDescription, language)}
+                      </p>
+                    )}
+                  </div>
                 </div>
-                <p className={`text-xs sm:text-sm text-[#D0D8DF] leading-relaxed ${language === 'bn' ? 'font-bengali' : ''}`}>
-                  {t(c.bio, language)}
-                </p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
@@ -480,6 +598,141 @@ export const Inventory: React.FC<InventoryProps> = ({
           </div>
         )}
       </div>
+
+      {/* V5.4 Interactive Clue & Artifact Examination Modal (Drag-Rotate + Zoom, Mobile Scroll-Safe) */}
+      {inspectingItem && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-4 bg-[#05070A]/94 pointer-events-auto nishi-safe-top nishi-safe-bottom nishi-safe-x">
+          <div className="max-w-2xl w-full max-h-[92dvh] nishi-scroll-surface rounded-xl bg-[#0C1117] border border-[#E5B468]/40 p-4 sm:p-6 space-y-3.5">
+            <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.22em] text-[#FFB65C]">
+                  {language === 'bn' ? 'সূত্র ও নিদর্শন পরীক্ষা' : 'Artifact Examination'}
+                </p>
+                <h3 className={`text-base sm:text-lg text-[#F4EFE6] ${language === 'bn' ? 'font-bengali-serif font-semibold' : 'font-display'}`}>
+                  {t(inspectingItem.name, language)}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectingItem(null)}
+                className="w-10 h-10 rounded-lg bg-[#141D27] text-[#9EB0BE] hover:text-[#FFB65C] flex items-center justify-center cursor-pointer"
+                aria-label="Close inspection"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div
+              onPointerDown={(e) => {
+                dragRef.current = { active: true, x: e.clientX, y: e.clientY };
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }}
+              onPointerMove={(e) => {
+                if (!dragRef.current.active) return;
+                const dx = e.clientX - dragRef.current.x;
+                const dy = e.clientY - dragRef.current.y;
+                dragRef.current.x = e.clientX;
+                dragRef.current.y = e.clientY;
+                setRot((prev) => ({
+                  x: Math.max(-28, Math.min(28, prev.x - dy * 0.28)),
+                  y: Math.max(-36, Math.min(36, prev.y + dx * 0.34)),
+                }));
+              }}
+              onPointerUp={() => {
+                dragRef.current.active = false;
+              }}
+              className="relative min-h-[180px] sm:min-h-[250px] flex items-center justify-center overflow-hidden bg-[#070A0E] border border-white/10 p-4 sm:p-6 cursor-grab active:cursor-grabbing select-none nishi-play-surface"
+              style={{ perspective: '900px' }}
+            >
+              <div
+                className={`w-full max-w-md p-6 border transition-transform duration-75 ${
+                  inspectingItem.category === 'photograph'
+                    ? 'bg-[#261F17] border-[#D8C5A2]/50 text-[#F2E6D2]'
+                    : inspectingItem.category === 'diary' || inspectingItem.category === 'evidence'
+                      ? 'bg-[#1D170F] border-[#E5B468]/45 text-[#F4E9D6]'
+                      : inspectingItem.category === 'key'
+                        ? 'bg-[#16191D] border-[#C99A52]/55 text-[#EAE2D4]'
+                        : 'bg-[#15181C] border-[#82B89A]/40 text-[#E6ECEA]'
+                }`}
+                style={{
+                  transform: `scale(${zoom}) rotateX(${rot.x}deg) rotateY(${rot.y}deg)`,
+                }}
+              >
+                <div className="flex items-center justify-between text-[10px] uppercase tracking-widest opacity-70 pb-2 mb-3 border-b border-current/20">
+                  <span>{inspectingItem.category}</span>
+                  <span>
+                    {inspectingItem.chapterFound ? CHAPTER_META[inspectingItem.chapterFound].number : 'ARCHIVE'}
+                  </span>
+                </div>
+                {inspectingItem.id === 'family_photo' &&
+                  isCharacterPortraitUnlocked(CHARACTER_PORTRAIT_BY_ID.maya, portraitCtx) && (
+                    <div className="mb-3 flex items-center gap-3 p-2 bg-[#1A140E] border border-[#D8C5A2]/35">
+                      <img
+                        src={CHARACTER_PORTRAIT_BY_ID.maya.portraitUrl}
+                        alt={t(CHARACTER_PORTRAIT_BY_ID.maya.name, language)}
+                        className="w-16 h-20 object-cover object-top shrink-0 sepia brightness-75 contrast-110 border border-[#D8C5A2]/40"
+                      />
+                      <span
+                        className={`text-xs text-[#DFCFAF] leading-snug ${
+                          language === 'bn' ? 'font-bengali-serif' : 'italic'
+                        }`}
+                      >
+                        {language === 'bn'
+                          ? 'বৃষ্টিভেজা ঝাপসা আলোকচিত্র — মায়া, তিন বছর আগে'
+                          : 'Rain-stained keepsake photograph — Maya, three years ago'}
+                      </span>
+                    </div>
+                  )}
+                <p className={`text-sm leading-relaxed mb-3 ${language === 'bn' ? 'font-bengali' : ''}`}>
+                  {t(inspectingItem.description, language)}
+                </p>
+                {inspectingItem.readableText && (
+                  <p
+                    className={`text-sm sm:text-base leading-relaxed pt-3 border-t border-current/20 ${
+                      language === 'bn' ? 'font-bengali-serif text-[#FFF2D8]' : 'italic text-[#FFF2D8]'
+                    }`}
+                  >
+                    “{t(inspectingItem.readableText, language)}”
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#9EB0BE]">
+              <span className={language === 'bn' ? 'font-bengali' : ''}>
+                {language === 'bn'
+                  ? 'টেনে ঘুরিয়ে দেখুন · কাছ থেকে পড়তে জুম ব্যবহার করুন'
+                  : 'Drag to tilt & examine · Use zoom to inspect closer'}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => setZoom((z) => Math.max(0.85, +(z - 0.15).toFixed(2)))}
+                  className="px-2.5 py-1.5 bg-[#121B24] hover:bg-[#1B2835] border border-white/15 cursor-pointer flex items-center gap-1"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <span className="font-mono-num px-1.5">{Math.round(zoom * 100)}%</span>
+                <button
+                  onClick={() => setZoom((z) => Math.min(1.6, +(z + 0.15).toFixed(2)))}
+                  className="px-2.5 py-1.5 bg-[#121B24] hover:bg-[#1B2835] border border-white/15 cursor-pointer flex items-center gap-1"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => {
+                    setRot({ x: 4, y: -6 });
+                    setZoom(1);
+                  }}
+                  className="px-2.5 py-1.5 bg-[#121B24] hover:bg-[#1B2835] border border-white/15 cursor-pointer flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{language === 'bn' ? 'রিসেট' : 'Reset'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

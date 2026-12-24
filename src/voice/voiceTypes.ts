@@ -1,4 +1,4 @@
-import { ChapterId } from '../game/types';
+import type { ChapterId } from '../game/types.ts';
 
 export type VoiceCharacterId =
   | 'arif'
@@ -6,7 +6,10 @@ export type VoiceCharacterId =
   | 'dadi'
   | 'boatman'
   | 'nishi'
-  | 'narrator';
+  | 'narrator'
+  | 'villager_male'
+  | 'villager_female'
+  | 'villager_elder';
 
 export type VoiceEmotion =
   | 'normal'
@@ -46,7 +49,10 @@ export type HorrorEffectPreset =
   | 'bamboo_whisper'
   | 'pond_reflection'
   | 'supernatural_imitation'
-  | 'final_encounter';
+  | 'final_encounter'
+  | 'nishi_mimic'
+  | 'nishi_stalker'
+  | 'nishi_wraith';
 
 export type PrebuiltGeminiVoice = 'Puck' | 'Charon' | 'Kore' | 'Fenrir' | 'Zephyr';
 
@@ -66,6 +72,8 @@ export interface VoiceManifestEntry {
   speaker: VoiceCharacterId;
   imitating?: Exclude<VoiceCharacterId, 'nishi' | 'narrator'> | 'self';
   isInnerThought?: boolean;
+  nishiForm?: 'mimic' | 'stalker' | 'wraith';
+  generationTier?: number; // 1 (highest priority) .. 9 (optional ambience)
   displaySpeakerBn: string;
   displaySpeakerEn: string;
   chapter: ChapterId | 'global';

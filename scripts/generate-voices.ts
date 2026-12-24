@@ -19,18 +19,25 @@ async function main() {
 
   if (args.audit) {
     const report = await auditVoiceAssets();
+    const overallPct = report.totalLines > 0 ? Math.round((report.validGenerated / report.totalLines) * 1000) / 10 : 100;
     console.log('=== NISHI AUDIO AUDIT REPORT ===');
     console.log(`Total Discovered Lines: ${report.totalLines}`);
-    console.log(`Valid Generated MP3s:   ${report.validGenerated}/${report.totalLines} (${Math.round(report.totalBytes / 1024)} KB, ${report.totalDurationSec}s)`);
+    console.log(`Valid Generated MP3s:   ${report.validGenerated}/${report.totalLines} (${overallPct}%, ${Math.round(report.totalBytes / 1024)} KB, ${report.totalDurationSec}s)`);
     console.log(`Missing / Pending:      ${report.missingOrPending.length}`);
     console.log(`Failed:                 ${report.failedIds.length}`);
     console.log(`Missing Inner Thoughts: ${report.missingInnerMonologues.length}`);
     console.log(`Missing NPC Lines:      ${report.missingNpcLines.length}`);
     console.log(`Duplicate IDs:          ${report.duplicateIds.length}`);
+    console.log(`Orphan Disk MP3s:       ${report.orphanFiles.length}`);
     console.log(`Invalid Files:          ${report.invalidFiles.length}`);
     console.log(`Voice ID Mismatches:    ${report.voiceIdentityMismatches.length}`);
+    console.log('Coverage By Chapter:', report.byChapter);
+    console.log('Coverage By Character:', report.byCharacter);
     if (report.missingOrPending.length > 0) {
-      console.log('Missing IDs:', report.missingOrPending.join(', '));
+      console.log('Pending IDs:', report.missingOrPending.join(', '));
+    }
+    if (report.orphanFiles.length > 0) {
+      console.log('Orphan Files:', report.orphanFiles.join(', '));
     }
     if (report.invalidFiles.length > 0) {
       console.log('Invalid Files:', report.invalidFiles);
@@ -66,7 +73,7 @@ async function main() {
     const res = await runVoiceGenerationBatch({
       ids: picks,
       force: Boolean(args.force),
-      concurrency: 2,
+      concurrency: 1,
       onProgress: (p) => {
         console.log(
           `  [${p.completedInBatch}/${p.totalInBatch}] ${p.currentId} -> ${p.status}` +
@@ -76,7 +83,7 @@ async function main() {
       },
     });
     console.log(
-      `[Test Batch Complete] Generated: ${res.generatedNow}, Failed: ${res.failedNow}, Total Generated: ${res.manifest.stats.generatedCount}/${res.manifest.stats.totalLines}`,
+      `[Test Batch Complete] Generated: ${res.generatedNow}, Failed: ${res.failedNow}, QuotaStopped: ${res.quotaStopped}, Total Generated: ${res.manifest.stats.generatedCount}/${res.manifest.stats.totalLines}`,
     );
     if (res.failedNow > 0) process.exitCode = 1;
     return;
@@ -87,9 +94,9 @@ async function main() {
   const ids = typeof args.id === 'string' ? args.id.split(',').map((s) => s.trim()) : undefined;
   const limit = typeof args.limit === 'string' ? parseInt(args.limit, 10) : undefined;
   const force = Boolean(args.force);
-  const concurrency = typeof args.concurrency === 'string' ? parseInt(args.concurrency, 10) : 2;
+  const concurrency = typeof args.concurrency === 'string' ? parseInt(args.concurrency, 10) : 1;
 
-  console.log('[NISHI Voice Pipeline] Starting automated Gemini TTS generation...');
+  console.log('[NISHI Voice Pipeline] Starting priority-ordered resumable Gemini TTS generation...');
   const res = await runVoiceGenerationBatch({
     chapter,
     character,
@@ -101,15 +108,15 @@ async function main() {
       console.log(
         `  [${p.completedInBatch}/${p.totalInBatch}] ${p.currentId} -> ${p.status}` +
           (p.durationSec ? ` (${p.durationSec}s, ${Math.round((p.fileSizeBytes ?? 0) / 1024)}KB)` : '') +
-          (p.error ? ` | ERR: ${p.error}` : ''),
+          (p.error ? ` | NOTE: ${p.error}` : ''),
       );
     },
   });
 
   console.log(
-    `[NISHI Voice Pipeline Done] Targeted: ${res.totalTargeted} | Generated Now: ${res.generatedNow} | Failed: ${res.failedNow} | Overall: ${res.manifest.stats.generatedCount}/${res.manifest.stats.totalLines} (${Math.round(res.manifest.stats.totalBytes / 1024)} KB, ${res.manifest.stats.totalDurationSec}s total)`,
+    `[NISHI Voice Pipeline Done] Targeted: ${res.totalTargeted} | Generated Now: ${res.generatedNow} | Failed: ${res.failedNow} | QuotaStopped: ${res.quotaStopped} | Overall: ${res.manifest.stats.generatedCount}/${res.manifest.stats.totalLines} (${Math.round(res.manifest.stats.totalBytes / 1024)} KB, ${res.manifest.stats.totalDurationSec}s total)`,
   );
-  if (res.failedNow > 0) process.exitCode = 1;
+  if (res.failedNow > 0 && !res.quotaStopped) process.exitCode = 1;
 }
 
 main().catch((err) => {
