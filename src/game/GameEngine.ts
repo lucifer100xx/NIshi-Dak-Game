@@ -1734,6 +1734,10 @@ export class GameEngine {
       }
       const line = data.lines[idx];
       if (!line) return;
+      const nextLine = data.lines[idx + 1];
+      if (nextLine) this.voiceEngine.preloadLine(undefined, nextLine.bn);
+      let advanced = false;
+      const advance = () => { if (!advanced) { advanced = true; playLineAt(idx + 1); } };
       void this.voiceEngine.play({
         textBn: line.bn,
         priority: 'cinematic',
@@ -1746,8 +1750,14 @@ export class GameEngine {
           }
         },
         onEnded: () => {
-          playLineAt(idx + 1);
+          window.setTimeout(advance, 350);
         },
+        onError: () => {
+          // Missing voice: hold subtitle for reading time, then move on
+          window.setTimeout(advance, 3200);
+        },
+      }).then((started) => {
+        if (!started) window.setTimeout(advance, 3200);
       });
     };
     playLineAt(0);

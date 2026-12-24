@@ -242,6 +242,14 @@ export class VoiceAudioEngine {
     });
   }
 
+  /** Preload+decode one line ahead of time so subtitle and voice start together. */
+  public preloadLine(id?: string, textBn?: string): void {
+    void this.loadManifest().then(() => {
+      const entry = this.findEntry(id, textBn);
+      if (entry && entry.status === 'generated') void this.loadBuffer(entry);
+    });
+  }
+
   public updateListener(x: number, y: number, z: number): void {
     this.listenerPos.x = x;
     this.listenerPos.y = y;

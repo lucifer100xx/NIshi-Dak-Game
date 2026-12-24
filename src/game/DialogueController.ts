@@ -61,6 +61,7 @@ export class DialogueController {
   private audioDriven = false;
   private usingFallbackSpeech = false;
   private activeVoiceId: string | null = null;
+  private gapRemaining = 0;
   private fallbackElapsed = 0;
   private fallbackDuration = 4.0;
   private isPaused = false;
@@ -206,6 +207,8 @@ export class DialogueController {
       this.state = 'IDLE';
     }
 
+    // Decode first lines now so voice starts with the subtitle, not after it
+    seq.lines.slice(0, 2).forEach((l) => this.voiceEngine.preloadLine(l.id, l.text.bn));
     this.queue.push(seq);
     if (!this.activeSeq) {
       this.startNextSequence();
@@ -273,6 +276,7 @@ export class DialogueController {
   public skipLine(): void {
     if (!this.activeSeq) return;
     this.playToken++;
+    this.gapRemaining = 0;
     this.voiceEngine.stopMain();
     this.isPaused = false;
     this.audioDriven = false;
@@ -284,6 +288,7 @@ export class DialogueController {
   public skipSequence(): void {
     if (!this.activeSeq) return;
     this.playToken++;
+    this.gapRemaining = 0;
     this.voiceEngine.stopMain();
     this.isPaused = false;
     this.audioDriven = false;
@@ -310,6 +315,13 @@ export class DialogueController {
 
   public update(dt: number): void {
     if (!this.activeLine || this.isPaused || this.state !== 'PLAYING_DIALOGUE') return;
+
+    // Short breath between lines: next subtitle only after voice fully ended + gap
+    if (this.gapRemaining > 0) {
+      this.gapRemaining -= dt;
+      if (this.gapRemaining <= 0) this.advanceLine();
+      return;
+    }
 
     if (this.audioDriven) {
       const st = this.voiceEngine.getMainPlaybackState();
@@ -402,6 +414,10 @@ export class DialogueController {
     }
 
     const line = this.activeSeq.lines[this.lineIndex];
+    // Preload the following lines while this one plays
+    this.activeSeq.lines.slice(this.lineIndex + 1, this.lineIndex + 3)
+      .forEach((l) => this.voiceEngine.preloadLine(l.id, l.text.bn));
+    this.gapRemaining = 0;
     this.activeLine = line;
     this.isPaused = false;
     this.fallbackElapsed = 0;
@@ -461,7 +477,9 @@ export class DialogueController {
           if (token !== this.playToken) return;
           this.audioDriven = false;
           this.usingFallbackSpeech = false;
-          this.advanceLine();
+          // Wait a beat after the voice truly ends before next subtitle
+          this.gapRemaining = 0.35;
+          this.state = 'PLAYING_DIALOGUE';
         },
         onError: (reason) => {
           if (token !== this.playToken) return;
