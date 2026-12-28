@@ -1,6 +1,7 @@
-import { AudioManager } from '../game/AudioManager';
-import { ChapterId, VoiceDiagnosticsSnapshot, VoiceFallbackMode } from '../game/types';
-import { HorrorEffectPreset, VoiceManifest, VoiceManifestEntry } from './voiceTypes';
+import type { AudioManager } from '../game/AudioManager';
+import type { ChapterId, VoiceDiagnosticsSnapshot, VoiceFallbackMode } from '../game/types';
+import type { HorrorEffectPreset, VoiceManifest, VoiceManifestEntry } from './voiceTypes';
+import { VoiceRequestGate, type VoiceRequestTicket } from './VoiceRequestGate.ts';
 
 export interface PlayVoiceOptions {
   id?: string;
@@ -31,7 +32,6 @@ export interface MainVoicePlaybackState {
 
 interface ActiveVoicePlayback {
   source: AudioBufferSourceNode;
-  extraSources: AudioBufferSourceNode[];
   lfoOscillators: OscillatorNode[];
   entry: VoiceManifestEntry;
   priority: 'cinematic' | 'story' | 'ambient';
@@ -83,6 +83,7 @@ export class VoiceAudioEngine {
   private bufferCache = new Map<string, AudioBuffer>();
   private loadingPromises = new Map<string, Promise<AudioBuffer | null>>();
 
+  private readonly requestGate = new VoiceRequestGate();
   private activeMain: ActiveVoicePlayback | null = null;
   private activeAmbient: ActiveVoicePlayback | null = null;
   private activeFallback: ActiveFallbackSpeech | null = null;
@@ -122,8 +123,12 @@ export class VoiceAudioEngine {
 
   public setFallbackMode(mode: VoiceFallbackMode): void {
     this.fallbackMode = mode;
-    if (mode !== 'auto' && this.activeFallback) {
-      this.stopFallbackSpeech(false);
+    if (mode === 'subtitles_only') {
+      this.stopMain();
+    } else if (mode !== 'auto' && this.activeFallback) {
+      this.requestGate.cancel();
+      this.stopFallbackSpeech(true);
+      this.audioManager.setDucking(false);
     }
   }
 
@@ -423,9 +428,19 @@ export class VoiceAudioEngine {
     options: PlayVoiceOptions,
     entry: VoiceManifestEntry | null,
     reason: string,
+    ticket: VoiceRequestTicket,
   ): boolean {
+    if (!this.requestGate.isCurrent(ticket)) return false;
     const priority = options.priority ?? entry?.priority ?? 'story';
-    if (priority === 'ambient') return false;
+    if (priority === 'ambient') {
+      // Ambient lines never use browser speech; only a nonverbal cue when no
+      // recording was available, keeping the existing horror atmosphere.
+      if (this.fallbackMode === 'auto') {
+        this.audioManager.playSubtitleCue(entry?.speaker ?? options.speakerKey ?? 'nishi',
+          Boolean(options.isWhisper), false, options.pan ?? entry?.spatial?.pan ?? 0);
+      }
+      return false;
+    }
     if (this.fallbackMode !== 'auto') {
       this.lastPlayedId = entry?.id ?? options.id ?? null;
       this.lastPlaybackMode = 'subtitle_only';
@@ -449,8 +464,7 @@ export class VoiceAudioEngine {
       return false;
     }
 
-    this.stopMain();
-
+    // The request already owns the exclusive voice lease.
     const synth = window.speechSynthesis;
     try {
       synth.cancel();
@@ -488,8 +502,9 @@ export class VoiceAudioEngine {
     }
 
     const volBus = isWhisper ? this.audioManager.getWhisperGain() : this.audioManager.getVoiceGain();
-    const busGain = volBus ? Math.min(1, Math.max(0.15, volBus.gain.value)) : 0.9;
-    utt.volume = Math.min(1, Math.max(0.12, busGain));
+    const busGain = volBus ? Math.min(1, Math.max(0, volBus.gain.value)) : 0.9;
+    if (busGain <= 0.01) return false;
+    utt.volume = busGain;
 
     const words = spokenText.split(/\s+/).filter(Boolean).length;
     const estDurationSec = Math.max(2.6, Math.min(16, 1.2 + words * 0.44 / utt.rate));
@@ -538,7 +553,6 @@ export class VoiceAudioEngine {
     };
 
     this.activeFallback = fbSlot;
-    this.isPaused = false;
     this.lastPlayedId = entryId;
     this.lastPlaybackMode = 'speech_fallback';
     this.lastFallbackReason = reason;
@@ -551,6 +565,7 @@ export class VoiceAudioEngine {
         this.activeFallback = null;
         this.audioManager.setDucking(false);
       }
+      this.requestGate.finish(ticket);
       fbSlot.onEnded?.();
     };
 
@@ -561,6 +576,7 @@ export class VoiceAudioEngine {
         this.activeFallback = null;
         this.audioManager.setDucking(false);
       }
+      this.requestGate.finish(ticket);
       this.lastPlaybackMode = 'subtitle_only';
       this.lastFallbackReason = `${reason} (speech utterance error)`;
       options.onError?.('fallback_speech_error');
@@ -568,9 +584,14 @@ export class VoiceAudioEngine {
 
     try {
       synth.speak(utt);
+      if (this.isPaused) {
+        fbSlot.pausedAtMs = performance.now();
+        try { synth.pause(); } catch { /* Browser does not support pause. */ }
+      }
       options.onStart?.(synthEntry, estDurationSec, true);
       return true;
     } catch {
+      fbSlot.endedCalled = true;
       this.activeFallback = null;
       this.audioManager.setDucking(false);
       this.lastPlaybackMode = 'subtitle_only';
@@ -580,7 +601,31 @@ export class VoiceAudioEngine {
   }
 
   public async play(options: PlayVoiceOptions): Promise<boolean> {
+    if (this.disposed) return false;
+    const priority = options.priority ?? this.findEntry(options.id, options.textBn)?.priority ?? 'story';
+    // Claim before any await: old decodes can finish out of order and must never start late.
+    const key = options.textBn ? normalizeBn(options.textBn) : (options.id ?? '');
+    const ticket = this.requestGate.begin(key, priority);
+    if (!ticket) return false;
+    this.stopPlayback();
+    let started = false;
+    try {
+      started = await this.playReserved({ ...options, priority }, ticket);
+      return started;
+    } catch {
+      if (this.requestGate.isCurrent(ticket)) {
+        this.stopPlayback();
+        options.onError?.('voice_playback_failed');
+      }
+      return false;
+    } finally {
+      if (!started) this.requestGate.finish(ticket);
+    }
+  }
+
+  private async playReserved(options: PlayVoiceOptions, ticket: VoiceRequestTicket): Promise<boolean> {
     await this.loadManifest();
+    if (!this.requestGate.isCurrent(ticket) || this.disposed) return false;
 
     if (this.fallbackMode === 'subtitles_only') {
       this.lastPlayedId = options.id ?? null;
@@ -596,21 +641,24 @@ export class VoiceAudioEngine {
     const whisperBus = this.audioManager.getWhisperGain();
 
     if (!ctx || !voiceBus || !whisperBus) {
-      if (this.tryPlayBengaliFallbackSpeech(options, entry, 'audio_context_unavailable')) {
+      if (this.tryPlayBengaliFallbackSpeech(options, entry, 'audio_context_unavailable', ticket)) {
         return true;
       }
       options.onError?.('audio_context_unavailable');
       return false;
     }
 
-    if (ctx.state === 'suspended') {
+    if (!this.isPaused && ctx.state === 'suspended') {
       await ctx.resume().catch(() => {});
     }
-    this.isPaused = false;
+    if (!this.requestGate.isCurrent(ticket) || this.disposed) return false;
+    // Resume can resolve after a pause click while the context was suspended.
+    if (this.isPaused && ctx.state === 'running') await ctx.suspend().catch(() => {});
+    if (!this.requestGate.isCurrent(ticket) || this.disposed) return false;
 
     if (!entry || entry.status !== 'generated') {
       const reason = entry ? `voice_not_generated:${entry.id}` : 'voice_entry_missing';
-      if (this.tryPlayBengaliFallbackSpeech(options, entry, reason)) {
+      if (this.tryPlayBengaliFallbackSpeech(options, entry, reason, ticket)) {
         return true;
       }
       options.onError?.(reason);
@@ -620,27 +668,13 @@ export class VoiceAudioEngine {
     const priority = options.priority ?? entry.priority;
     const isAmbient = priority === 'ambient';
 
-    if (isAmbient && (this.activeMain || this.activeFallback)) {
-      return false;
-    }
-    if (!isAmbient) {
-      if (this.activeMain) {
-        this.stopSlot(this.activeMain, false);
-        this.activeMain = null;
-      }
-      if (this.activeFallback) {
-        this.stopFallbackSpeech(false);
-      }
-    }
-    if (isAmbient && this.activeAmbient) {
-      this.stopSlot(this.activeAmbient, false);
-      this.activeAmbient = null;
-    }
-
     const buffer = await this.loadBuffer(entry);
+    if (!this.requestGate.isCurrent(ticket) || this.disposed) return false;
+    // The fallback-mode setting may have changed while a file was decoding.
+    if (this.getFallbackMode() === 'subtitles_only') return false;
     if (!buffer) {
       const reason = `voice_decode_failed:${entry.id}`;
-      if (this.tryPlayBengaliFallbackSpeech(options, entry, reason)) {
+      if (this.tryPlayBengaliFallbackSpeech(options, entry, reason, ticket)) {
         return true;
       }
       options.onError?.(reason);
@@ -697,7 +731,6 @@ export class VoiceAudioEngine {
     const preset: HorrorEffectPreset = isInnerThought
       ? 'inner_monologue'
       : (options.horrorPreset ?? entry.horrorPreset ?? 'normal_human');
-    const extraSources: AudioBufferSourceNode[] = [];
     const lfoOscillators: OscillatorNode[] = [];
 
     // Attach lightweight AnalyserNode tap for external spoken lines (amplitude-driven facial animation)
@@ -720,11 +753,9 @@ export class VoiceAudioEngine {
     this.routeWithHorrorPreset(
       ctx,
       source,
-      buffer,
       preset,
       targetOut,
       cleanupNodes,
-      (sec) => extraSources.push(sec),
       (osc) => lfoOscillators.push(osc),
     );
 
@@ -732,7 +763,6 @@ export class VoiceAudioEngine {
 
     const playback: ActiveVoicePlayback = {
       source,
-      extraSources,
       lfoOscillators,
       entry,
       priority,
@@ -740,7 +770,7 @@ export class VoiceAudioEngine {
       cleanupNodes,
       endedCalled: false,
       startedAtCtxTime: now,
-      pausedAtCtxTime: null,
+      pausedAtCtxTime: this.isPaused ? now : null,
       accumulatedPauseSec: 0,
       durationSec,
       onEnded: options.onEnded,
@@ -763,13 +793,6 @@ export class VoiceAudioEngine {
           // ignore
         }
       }
-      for (const sec of playback.extraSources) {
-        try {
-          sec.stop();
-        } catch {
-          // ignore
-        }
-      }
       this.disconnectNodes(playback.cleanupNodes);
       if (this.activeMain === playback) {
         this.activeMain = null;
@@ -778,13 +801,11 @@ export class VoiceAudioEngine {
       if (this.activeAmbient === playback) {
         this.activeAmbient = null;
       }
+      this.requestGate.finish(ticket);
       playback.onEnded?.();
     };
 
     source.start(now);
-    extraSources.forEach((sec, idx) => {
-      sec.start(now + 0.045 + idx * 0.03);
-    });
     for (const osc of lfoOscillators) {
       osc.start(now);
     }
@@ -802,11 +823,9 @@ export class VoiceAudioEngine {
   private routeWithHorrorPreset(
     ctx: AudioContext,
     source: AudioBufferSourceNode,
-    buffer: AudioBuffer,
     preset: HorrorEffectPreset,
     output: AudioNode,
     cleanupNodes: AudioNode[],
-    addExtraSource: (src: AudioBufferSourceNode) => void,
     addLfo: (osc: OscillatorNode) => void,
   ): void {
     const fxScale = this.reducedHorrorIntensity ? 0.48 : 1.0;
@@ -849,13 +868,13 @@ export class VoiceAudioEngine {
       air.gain.value = 2.6 * fxScale;
       const dryGain = ctx.createGain();
       dryGain.gain.value = 0.98 * peakLimit;
-      const slap = ctx.createDelay(0.25);
-      slap.delayTime.value = 0.068;
+      const slap = ctx.createConvolver();
+      slap.buffer = this.getReverbImpulse(ctx);
       const slapLp = ctx.createBiquadFilter();
       slapLp.type = 'lowpass';
       slapLp.frequency.value = 2100;
       const slapGain = ctx.createGain();
-      slapGain.gain.value = 0.13 * fxScale * peakLimit;
+      slapGain.gain.value = 0.075 * fxScale * peakLimit;
       cleanupNodes.push(air, dryGain, slap, slapLp, slapGain);
       source.connect(hp).connect(air);
       air.connect(dryGain).connect(output);
@@ -864,7 +883,7 @@ export class VoiceAudioEngine {
     }
 
     if (preset === 'nishi_stalker') {
-      // Form 2 — The Stalker: Controlled subtle pitch instability, layered shadow whisper & directional spatial echo
+      // Form 2 — The Stalker: Controlled subtle pitch instability, directional diffuse reverb
       if (source.detune) {
         const lfo = ctx.createOscillator();
         const lfoDepth = ctx.createGain();
@@ -881,36 +900,24 @@ export class VoiceAudioEngine {
       presence.gain.value = 3.0;
       const dryGain = ctx.createGain();
       dryGain.gain.value = 0.94 * peakLimit;
-      const echo = ctx.createDelay(0.5);
-      echo.delayTime.value = 0.19;
+      const echo = ctx.createConvolver();
+      echo.buffer = this.getReverbImpulse(ctx);
       const echoLp = ctx.createBiquadFilter();
       echoLp.type = 'lowpass';
       echoLp.frequency.value = 1650;
       const echoGain = ctx.createGain();
-      echoGain.gain.value = 0.24 * fxScale * peakLimit;
+      echoGain.gain.value = 0.11 * fxScale * peakLimit;
       cleanupNodes.push(presence, dryGain, echo, echoLp, echoGain);
       source.connect(hp).connect(presence);
       presence.connect(dryGain).connect(output);
       presence.connect(echo).connect(echoLp).connect(echoGain).connect(output);
 
-      // Subtle layered shadow whisper (keeps Bengali speech fully intelligible)
-      const shadow = ctx.createBufferSource();
-      shadow.buffer = buffer;
-      shadow.playbackRate.value = source.playbackRate.value * 0.96;
-      const shadowBp = ctx.createBiquadFilter();
-      shadowBp.type = 'bandpass';
-      shadowBp.frequency.value = 1350;
-      shadowBp.Q.value = 1.4;
-      const shadowGain = ctx.createGain();
-      shadowGain.gain.value = 0.15 * fxScale * peakLimit;
-      cleanupNodes.push(shadow, shadowBp, shadowGain);
-      shadow.connect(shadowBp).connect(shadowGain).connect(output);
-      addExtraSource(shadow);
+      // Exactly one speech source. Pitch modulation and diffuse reverb retain atmosphere.
       return;
     }
 
     if (preset === 'nishi_wraith' || preset === 'final_encounter') {
-      // Form 3 — The Wraith: Deep supernatural resonance, dual layered vocal textures, dark reverb & clear speech core
+      // Form 3 — The Wraith: Deep supernatural resonance, dark reverb & clear speech core
       const lowRes = ctx.createBiquadFilter();
       lowRes.type = 'lowshelf';
       lowRes.frequency.value = 190;
@@ -927,40 +934,13 @@ export class VoiceAudioEngine {
       wetLp.type = 'lowpass';
       wetLp.frequency.value = 1900;
       const wetGain = ctx.createGain();
-      wetGain.gain.value = 0.4 * fxScale * peakLimit;
+      wetGain.gain.value = 0.19 * fxScale * peakLimit;
       cleanupNodes.push(lowRes, clarity, dryGain, conv, wetLp, wetGain);
       source.connect(hp).connect(lowRes).connect(clarity);
       clarity.connect(dryGain).connect(output);
       clarity.connect(conv).connect(wetLp).connect(wetGain).connect(output);
 
-      // Deep resonant shadow vocal layer (-190 cents)
-      const deepLayer = ctx.createBufferSource();
-      deepLayer.buffer = buffer;
-      deepLayer.playbackRate.value = source.playbackRate.value * 0.895;
-      const deepLp = ctx.createBiquadFilter();
-      deepLp.type = 'lowpass';
-      deepLp.frequency.value = 980;
-      const deepGain = ctx.createGain();
-      deepGain.gain.value = 0.22 * fxScale * peakLimit;
-      cleanupNodes.push(deepLayer, deepLp, deepGain);
-      deepLayer.connect(deepLp).connect(deepGain).connect(output);
-      addExtraSource(deepLayer);
-
-      // High airy distorted whisper sheen (kept soft so Bengali words remain crystal clear)
-      if (!this.reducedHorrorIntensity) {
-        const whisperLayer = ctx.createBufferSource();
-        whisperLayer.buffer = buffer;
-        whisperLayer.playbackRate.value = source.playbackRate.value * 1.035;
-        const whisperHp = ctx.createBiquadFilter();
-        whisperHp.type = 'bandpass';
-        whisperHp.frequency.value = 2900;
-        whisperHp.Q.value = 2.0;
-        const whisperGain = ctx.createGain();
-        whisperGain.gain.value = 0.085 * peakLimit;
-        cleanupNodes.push(whisperLayer, whisperHp, whisperGain);
-        whisperLayer.connect(whisperHp).connect(whisperGain).connect(output);
-        addExtraSource(whisperLayer);
-      }
+      // Low shelf resonance and dark reverb, without a second/third voice recording.
       return;
     }
 
@@ -971,7 +951,7 @@ export class VoiceAudioEngine {
       lp.frequency.value = 1150;
       lp.Q.value = 1.2;
       const wetGain = ctx.createGain();
-      wetGain.gain.value = 0.22;
+      wetGain.gain.value = 0.12;
       const conv = ctx.createConvolver();
       conv.buffer = this.getReverbImpulse(ctx);
       const dryGain = ctx.createGain();
@@ -993,7 +973,7 @@ export class VoiceAudioEngine {
       const conv = ctx.createConvolver();
       conv.buffer = this.getReverbImpulse(ctx);
       const wetGain = ctx.createGain();
-      wetGain.gain.value = 0.34;
+      wetGain.gain.value = 0.16;
       cleanupNodes.push(lp, dryGain, conv, wetGain);
       source.connect(hp).connect(lp);
       lp.connect(dryGain).connect(output);
@@ -1002,15 +982,15 @@ export class VoiceAudioEngine {
     }
 
     if (preset === 'bamboo_whisper') {
-      // Airy whisper presence boost + subtle slap echo
+      // Airy whisper presence boost + diffuse tail
       const bp = ctx.createBiquadFilter();
       bp.type = 'peaking';
       bp.frequency.value = 2400;
       bp.gain.value = 4.2 * fxScale;
-      const delay = ctx.createDelay(0.5);
-      delay.delayTime.value = 0.17;
+      const delay = ctx.createConvolver();
+      delay.buffer = this.getReverbImpulse(ctx);
       const delayGain = ctx.createGain();
-      delayGain.gain.value = 0.2 * fxScale;
+      delayGain.gain.value = 0.10 * fxScale;
       const dryGain = ctx.createGain();
       dryGain.gain.value = 0.92 * peakLimit;
       cleanupNodes.push(bp, delay, delayGain, dryGain);
@@ -1027,7 +1007,7 @@ export class VoiceAudioEngine {
       const dryGain = ctx.createGain();
       dryGain.gain.value = 0.84;
       const wetGain = ctx.createGain();
-      wetGain.gain.value = 0.38 * fxScale;
+      wetGain.gain.value = 0.16 * fxScale;
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
       lp.frequency.value = 2200;
@@ -1039,30 +1019,19 @@ export class VoiceAudioEngine {
     }
 
     if (preset === 'supernatural_imitation') {
-      // Balanced ghostly undertone layer + dark reverb
+      // Balanced ghostly resonance + dark reverb
       const dryGain = ctx.createGain();
       dryGain.gain.value = 0.95 * peakLimit;
       const conv = ctx.createConvolver();
       conv.buffer = this.getReverbImpulse(ctx);
       const wetGain = ctx.createGain();
-      wetGain.gain.value = 0.28 * fxScale * peakLimit;
+      wetGain.gain.value = 0.14 * fxScale * peakLimit;
       cleanupNodes.push(dryGain, conv, wetGain);
 
       source.connect(hp);
       hp.connect(dryGain).connect(output);
       hp.connect(conv).connect(wetGain).connect(output);
 
-      const ghost = ctx.createBufferSource();
-      ghost.buffer = buffer;
-      ghost.playbackRate.value = source.playbackRate.value * 0.95;
-      const ghostLp = ctx.createBiquadFilter();
-      ghostLp.type = 'lowpass';
-      ghostLp.frequency.value = 1100;
-      const ghostGain = ctx.createGain();
-      ghostGain.gain.value = 0.14 * fxScale * peakLimit;
-      cleanupNodes.push(ghost, ghostLp, ghostGain);
-      ghost.connect(ghostLp).connect(ghostGain).connect(output);
-      addExtraSource(ghost);
       return;
     }
 
@@ -1094,13 +1063,6 @@ export class VoiceAudioEngine {
         // already stopped
       }
     }
-    for (const sec of slot.extraSources) {
-      try {
-        sec.stop();
-      } catch {
-        // already stopped
-      }
-    }
     this.disconnectNodes(slot.cleanupNodes);
     if (fireOnEnded) {
       slot.onEnded?.();
@@ -1115,6 +1077,7 @@ export class VoiceAudioEngine {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
+        if (window.speechSynthesis.paused) window.speechSynthesis.resume();
       } catch {
         // ignore
       }
@@ -1124,35 +1087,32 @@ export class VoiceAudioEngine {
     }
   }
 
-  public stopMain(): void {
+  private stopPlayback(): void {
     if (this.activeMain) {
       this.stopSlot(this.activeMain, false);
       this.activeMain = null;
-      this.audioManager.setDucking(false);
-    }
-    if (this.activeFallback) {
-      this.stopFallbackSpeech(false);
-      this.audioManager.setDucking(false);
-    }
-  }
-
-  public stopAll(): void {
-    if (this.activeMain) {
-      this.stopSlot(this.activeMain, false);
-      this.activeMain = null;
-    }
-    if (this.activeFallback) {
-      this.stopFallbackSpeech(false);
     }
     if (this.activeAmbient) {
       this.stopSlot(this.activeAmbient, false);
       this.activeAmbient = null;
     }
+    if (this.activeFallback) this.stopFallbackSpeech(false);
     this.audioManager.setDucking(false);
   }
 
+  public stopMain(): void {
+    // Also cancel pending fetch/decode and ambient whispers; a scene skip must be silent.
+    this.requestGate.cancel();
+    this.stopPlayback();
+    this.isPaused = false;
+  }
+
+  public stopAll(): void {
+    this.stopMain();
+  }
+
   public isMainSpeaking(): boolean {
-    return this.activeMain !== null || this.activeFallback !== null;
+    return this.requestGate.hasMain() || this.activeMain !== null || this.activeFallback !== null;
   }
 
   public pause(): void {

@@ -6,6 +6,9 @@ interface PuzzleModalProps {
   puzzle: ActivePuzzle;
   language: Language;
   nightmareMode?: boolean;
+  canSkipLevel?: boolean;
+  failedAttempts?: number;
+  onSkipMission?: () => void;
   onSolve: (puzzleId: ActivePuzzle['id'], choice: string) => { success: boolean; feedback: LocalizedText };
   onClose: () => void;
 }
@@ -38,6 +41,9 @@ export const PuzzleModal: React.FC<PuzzleModalProps> = ({
   puzzle,
   language,
   nightmareMode = false,
+  canSkipLevel=false,
+  failedAttempts=0,
+  onSkipMission,
   onSolve,
   onClose,
 }) => {
@@ -45,6 +51,7 @@ export const PuzzleModal: React.FC<PuzzleModalProps> = ({
   const [oathDials, setOathDials] = useState<[number, number, number]>([0, 2, 0]);
   const [photoOrder, setPhotoOrder] = useState<string[]>([]);
   const [hintTier, setHintTier] = useState<number>(0); // 0 hidden, 1..3 progressive
+  const [confirmSkip,setConfirmSkip]=useState(false);
   const [feedback, setFeedback] = useState<LocalizedText | null>(null);
 
   const maxHintTier = nightmareMode ? 1 : 3;
@@ -405,6 +412,10 @@ export const PuzzleModal: React.FC<PuzzleModalProps> = ({
           </div>
         )}
 
+        {failedAttempts>0&&<p className="text-xs text-[#E6BD8B]">{language==='bn'?'ব্যর্থ চেষ্টা: ':'Failed attempts: '}{failedAttempts}/3</p>}
+        {canSkipLevel&&onSkipMission&&<div className="border border-[#FFB65C]/40 rounded p-2 text-xs text-[#FFD6A3]">
+          {confirmSkip?<><p>{language==='bn'?'এই অধ্যায়টি বাংলা সারাংশসহ এড়িয়ে যাবেন?':'Skip this chapter with a recap?'}</p><button className="min-h-[44px] mr-2 px-3 bg-[#FFB65C] text-black rounded" onClick={onSkipMission}>{language==='bn'?'হ্যাঁ, এড়িয়ে যান':'Confirm skip'}</button><button className="min-h-[44px] px-3" onClick={()=>setConfirmSkip(false)}>{language==='bn'?'বাতিল':'Cancel'}</button></>:<button className="min-h-[44px] w-full" onClick={()=>setConfirmSkip(true)}>{language==='bn'?'৩ বার চেষ্টা হয়েছে — মিশন এড়িয়ে যাও':'3 attempts — Skip mission'}</button>}
+        </div>}
         {/* Progressive 3-Tier Hint System */}
         <div className="flex items-center justify-between pt-2 border-t border-white/10">
           <button

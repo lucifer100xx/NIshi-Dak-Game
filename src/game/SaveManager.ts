@@ -48,7 +48,7 @@ export function createDefaultSettings(): GameSettings {
     ('ontouchstart' in window || (navigator.maxTouchPoints ?? 0) > 0);
   return {
     graphics: 'auto',
-    difficulty: 'normal',
+    difficulty: 'story',
     resolutionScale: 1.0,
     brightness: 1.05,
     masterVolume: 0.8,

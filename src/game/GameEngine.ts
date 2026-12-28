@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import {BOAT_DOCK_X,BOAT_DRAFT_Y} from './PrologueRiverLayout';
+import {missionStep,directionForTarget,survivalGuide,automaticAssist,chaseGrace,runStaminaDrain,type MissionGuide} from './MissionGuide';
 import {sceneLightPalette,discoveryQuietSeconds} from './AtmosphereProfile';
 import {completeEvidence,endingForChoice} from './StoryDecision';
 import {closestOptionalInspection} from './AmbientDiscovery';
@@ -494,6 +496,9 @@ export class GameEngine {
             enemyForm: this.enemy?.form ?? null,
             enemyState: this.enemy?.state ?? null,
             hidingSpots: this.collision.hidingSpots.length,
+            playerHiding:this.player?.isHiding??false,
+            lanternOn:this.lantern.isOn,
+            survivalPrompt:this.getSurvivalPrompt(),
             fps: Math.round(this.smoothedFps),
             drawCalls: this.renderer?.info.render.calls ?? 0,
             triangles: this.renderer?.info.render.triangles ?? 0,
@@ -508,6 +513,9 @@ export class GameEngine {
             rigidBatchesRemoved: this.currentLevel?.group.userData.rigidBatchesRemoved ?? 0,
             chapterLight: { sky:this.hemiLight.color.getHexString(),key:this.moonLight.color.getHexString(),rim:this.rimLight.color.getHexString() },
             locationSubtitle: this.locationSubtitle,
+            riverCoverage: this.currentLevel?.group.userData.riverCoverage??null,
+            boatX: this.currentLevel?.dynamicObjects?.riverBoat?.position.x??null,
+            missionGuide:this.getMissionGuide(),
           }),
         };
       }
@@ -625,6 +633,7 @@ export class GameEngine {
 
   public setDifficulty(diff: DifficultyMode): void {
     this.difficulty = diff;
+    this.assistActive = automaticAssist(diff,this.failureCounts[this.chapter]??0);
     this.nightmareMode = diff === 'nightmare';
     this.settings = { ...this.settings, difficulty: diff };
     SaveManager.saveSettings(this.settings);
@@ -893,6 +902,7 @@ export class GameEngine {
     const effDiff: DifficultyMode = nightmareMode ? 'nightmare' : this.settings.difficulty ?? 'normal';
     const fresh = createInitialSave(chapterId, effDiff === 'nightmare');
     fresh.difficulty = effDiff;
+    if(chapterId===this.chapter)fresh.failureCounts={...this.failureCounts};
     const existing = SaveManager.loadGame();
     if (existing) {
       fresh.unlockedChapters = Array.from(new Set([...existing.unlockedChapters, chapterId]));
@@ -1124,7 +1134,7 @@ export class GameEngine {
   }
 
   public showCurrentHint(): void {
-    const hint = CHAPTER_FAILURE_HINTS[this.chapter];
+    const hint = this.getMissionGuide()?.detail ?? CHAPTER_FAILURE_HINTS[this.chapter];
     if (!hint) return;
     this.activeChapterHint = hint;
     this.chapterHintTimer = 9.0;
@@ -1183,6 +1193,13 @@ export class GameEngine {
    * Never auto-skips; preserves collected items/clues, grants ONLY mandatory flags/items
    * (no optional collectibles, achievements, or Secret Ending unlock), and marks assisted completion.
    */
+  public recordFailedPuzzle(puzzleId: ActivePuzzle['id']): void {
+    if(this.activePuzzle?.id!==puzzleId)return;
+    this.failureCounts[this.chapter]=(this.failureCounts[this.chapter]??0)+1;
+    if(!this.isReplayMode){const saved=SaveManager.loadGame();if(saved){saved.failureCounts={...this.failureCounts};SaveManager.saveGame(saved);}}
+    this.emitHUD();
+  }
+
   public skipCurrentLevel(): void {
     const fails = this.failureCounts[this.chapter] ?? 0;
     if (fails < 3) return;
@@ -1211,10 +1228,10 @@ export class GameEngine {
           elapsed: 0,
         },
         () => {
-          const saved = SaveManager.loadGame() ?? createInitialSave('chapter6', this.nightmareMode);
+          const saved = (!this.isReplayMode ? SaveManager.loadGame() : null) ?? createInitialSave('chapter6', this.nightmareMode);
           saved.chapter = 'chapter6';
           saved.checkpointId = 'chapter6_banyan_assisted';
-          saved.playerX = 84;
+          saved.playerX = 93.8;
           saved.playerZ = 0;
           saved.lanternOn = true;
           saved.lanternFuel = Math.max(saved.lanternFuel, 65);
@@ -1224,7 +1241,7 @@ export class GameEngine {
           saved.failureCounts = { ...this.failureCounts };
           saved.assistedCompletions = [...this.assistedCompletions];
           saved.unlockedMemories = [...this.unlockedMemories];
-          SaveManager.saveGame(saved);
+          if(!this.isReplayMode)SaveManager.saveGame(saved);
           this.loadFromSave(saved, false);
         },
       );
@@ -1237,9 +1254,11 @@ export class GameEngine {
 
     // Grant ONLY mandatory progression requirements for the skipped chapter (never optional secrets!)
     if (this.chapter === 'prologue') {
+      mergedFlags.boatArrivalCompleted = true;
       mergedFlags.spokeToBoatman = true;
       mergedFlags.spokeToDadi = true;
     } else if (this.chapter === 'chapter1') {
+      mergedFlags.guidedSleepCompleted = true;
       mergedFlags.gotLantern = true;
       mergedFlags.gotMatches = true;
       mergedFlags.lanternLit = true;
@@ -1291,7 +1310,7 @@ export class GameEngine {
         nextSave.assistedCompletions = [...this.assistedCompletions];
         nextSave.unlockedMemories = [...this.unlockedMemories];
         nextSave.completedDialogueIds = this.dialogueController.getCompletedSequences();
-        SaveManager.saveGame(nextSave);
+        if(!this.isReplayMode)SaveManager.saveGame(nextSave);
         this.loadFromSave(nextSave, false);
       },
     );
@@ -1370,6 +1389,7 @@ export class GameEngine {
     this.inventoryIds = [...save.inventory];
     this.unlockedChapters = Array.from(new Set([...save.unlockedChapters, save.chapter]));
     this.failureCounts = { ...(save.failureCounts ?? {}) };
+    this.assistActive = automaticAssist(this.difficulty,this.failureCounts[this.chapter]??0);
     this.assistedCompletions = [...(save.assistedCompletions ?? [])];
     this.unlockedMemories = Array.from(
       new Set([...(save.unlockedMemories ?? []), ...(SaveManager.loadProfile().unlockedMemories ?? [])]),
@@ -1868,7 +1888,7 @@ export class GameEngine {
     }
 
     if (riverBoat) {
-      riverBoat.position.set(-88, -0.46, -0.7);
+      riverBoat.position.set(-88, BOAT_DRAFT_Y, -0.7);
       riverBoat.updateMatrixWorld(true);
     }
     if (seatAnchorNode) {
@@ -1970,7 +1990,7 @@ export class GameEngine {
           const isPostTail = lineIdx >= lines.length - 1 && !this.dialogueController.isActive();
 
           // Smoothly glide boat from mid-river (-88) to village ghat (-39.8)
-          const targetDockX = -39.8;
+          const targetDockX = BOAT_DOCK_X;
           const remaining = Math.max(0, targetDockX - boatX);
           const cruiseSpeed = isPostTail
             ? Math.min(2.6, remaining * 1.4)
@@ -2379,7 +2399,9 @@ export class GameEngine {
     isWhisper = true,
     priority: 'cinematic' | 'story' | 'ambient' = 'cinematic',
   ): void {
-    this.audio.playNishiVoice(textBn, pan, this.settings.voiceVolume);
+    // VoiceAudioEngine is the sole spoken-voice path. Never stack a procedural
+    // whisper over a recording, nor interrupt an ongoing story line with a scare.
+    if (this.settings.voiceVolume <= 0.01 || this.dialogueController.isActive()) return;
     void this.voiceEngine.play({
       textBn,
       pan,
@@ -2408,11 +2430,6 @@ export class GameEngine {
       chapter: this.chapter,
       sequenceId: opts?.sequenceId,
       onComplete: opts?.onComplete,
-      onLineStart: (line) => {
-        if (line.isWhisper) {
-          this.audio.playNishiVoice(line.text.bn, line.pan ?? 0, this.settings.voiceVolume);
-        }
-      },
     });
   }
 
@@ -2613,7 +2630,7 @@ export class GameEngine {
       this.weather.triggerLightning(this.settings.reducedFlashing);
       this.cameraCtrl.addShake(0.8);
       this.saveCheckpoint('chapter2_chase_start');
-      if (this.enemy && this.player) this.enemy.startChase(this.player.position.x - 10.5);
+      if (this.enemy && this.player) this.enemy.startChase(this.player.position.x - 10.5,chaseGrace(this.difficulty,this.assistActive));
       this.queueDialogue([
         {
           speaker: { bn: 'নিশি', en: 'Nishi' },
@@ -2647,7 +2664,7 @@ export class GameEngine {
         this.cameraCtrl.addShake(0.65);
         this.saveCheckpoint('chapter3_pond_escape');
         if (this.enemy && this.player) {
-          this.enemy.startChase(this.player.position.x - 10.0);
+          this.enemy.startChase(this.player.position.x - 10.0,chaseGrace(this.difficulty,this.assistActive));
         }
         this.queueDialogue([
           {
@@ -2788,7 +2805,7 @@ export class GameEngine {
         this.cameraCtrl.addShake(0.85);
         this.saveCheckpoint('chapter6_storm_escape');
         if (this.enemy && this.player) {
-          this.enemy.startChase(this.player.position.x - 10.5);
+          this.enemy.startChase(this.player.position.x - 10.5,chaseGrace(this.difficulty,this.assistActive));
         }
         this.queueDialogue([
           {
@@ -4122,61 +4139,35 @@ export class GameEngine {
     }
   }
 
+  private getSurvivalPrompt(): LocalizedText | null {
+    if(!this.player||!this.enemy||this.chapter==='prologue')return null;
+    const enemy=this.enemy;
+    if(this.player.isHiding||this.player.activeHidingSpot){
+      if(this.lantern.isOn)return {bn:'লুকিয়ে আছো — এখনই নেভাও চাপো (PC: F)। নিশি সরে না যাওয়া পর্যন্ত বের হয়ো না।',en:'Hidden — douse the lantern now (F). Stay until Nishi retreats.'};
+      return enemy.state==='RETREATING'||enemy.getDistanceTo(this.player.position)>8?{bn:'নিশি সরে যাচ্ছে — নিরাপদ হলে বের হয়ে গন্তব্যের দিকে যাও।',en:'Nishi is moving away. Exit when clear and follow the mission.'}:{bn:'আলো বন্ধ। চুপ করে অপেক্ষা করো; নিশি সরে গেলে বের হও।',en:'Lantern off. Stay still until Nishi leaves.'};
+    }
+    if(this.chapter==='chapter1'&&(!enemy.active||enemy.state==='DORMANT'||enemy.state==='RETREATING'))return null;
+    const p=this.player.position;
+    const danger=enemy.active&&enemy.state!=='DORMANT'&&enemy.state!=='RETREATING'&&(enemy.getDistanceTo(p)<=18||enemy.state==='CHASING'||enemy.state==='AMBUSH_WARNING');
+    const reachable=this.collision.hidingSpots.filter(s=>this.collision.hasLineOfSight(p.x,p.z,s.triggerX,s.triggerZ)).sort((a,b)=>Math.hypot(a.triggerX-p.x,a.triggerZ-p.z)-Math.hypot(b.triggerX-p.x,b.triggerZ-p.z));
+    const spot=reachable[0]??this.collision.findNearestHidingSpot(p.x,p.z,45);
+    if(!spot)return danger?{bn:'নিশি কাছে! দৌড়াও, আলো নেভাও এবং সামনের নিরাপদ পথে যাও।',en:'Nishi is near! Run, douse the lantern, and move toward safety.'}:null;
+    const {direction,distance}=directionForTarget(p.x,p.z,{x:spot.triggerX,z:spot.triggerZ,radius:spot.triggerRadius});
+    if(Math.hypot(p.x-spot.triggerX,p.z-spot.triggerZ)<=spot.triggerRadius){
+      return {bn:'আশ্রয় কাছেই — লুকাও চাপো, তারপর আলো নেভাও। নিশি সরে যাওয়া পর্যন্ত থাকো।',en:'Shelter in reach — Hide, then douse the lantern. Wait until Nishi retreats.'};
+    }
+    return {bn:(danger?'নিশি কাছে! ':'কাছের আশ্রয়: ')+direction.bn+' · '+distance+' মি. কাছে গেলে লুকাও ও আলো নেভাও।',en:(danger?'Nishi nearby! ':'Nearest shelter: ')+direction.en+' · '+distance+'m. Hide and douse the lantern on arrival.'};
+  }
+
+  private getMissionGuide(): MissionGuide | null {
+    if(!this.currentLevel||!this.player)return null;
+    const step=missionStep(this.chapter,this.flags);
+    const match=this.currentLevel.interactables.find(i=>i.id===step.targetId);
+    const target=match?{x:match.position.x,z:match.position.z,radius:match.radius}:step.fallbackX!==undefined?{x:step.fallbackX,z:0,radius:2}:null;
+    return {...step,...directionForTarget(this.player.position.x,this.player.position.z,target),survival:this.getSurvivalPrompt()??survivalGuide(this.chapter,this.enemy?.state??'DORMANT',this.lantern.isOn)};
+  }
   private getCurrentObjective(): LocalizedText {
-    if (this.chapter === 'prologue') {
-      if (!this.flags.boatArrivalCompleted) {
-        return { bn: 'নদী পার হয়ে গ্রামে পৌঁছানো হচ্ছে...', en: 'Crossing the river toward Shimultoli village...' };
-      }
-      return { bn: 'থাকার বাড়িতে পৌঁছাও।', en: 'Reach the house where you will stay.' };
-    }
-    if (this.chapter === 'chapter1') {
-      if (!this.flags.guidedSleepCompleted && !this.flags.gotLantern) {
-        return {
-          bn: 'ঘরে একটু বিশ্রাম নাও এবং বিছানায় [E] চেপে ঘুমানোর প্রস্তুতি নাও।',
-          en: 'Settle into the house (optional daily interactions) and press [E] at the bed to sleep.',
-        };
-      }
-      if (!this.flags.gotLantern) return { bn: 'টেবিল থেকে হারিকেনটি খুঁজে নাও।', en: 'Find the hurricane lantern on the wooden table.' };
-      if (!this.flags.gotMatches) return { bn: 'তাক থেকে দেশলাই খুঁজে হারিকেন জ্বালাও।', en: 'Find the matchbox on the shelf to light the lantern.' };
-      if (!this.flags.readDiary) return { bn: 'জানালা পরীক্ষা করো ও দাদির পুরোনো ডায়েরি পড়ো।', en: 'Check the window and read Dadi’s old diary.' };
-      if (!this.flags.foundBackyardKey) return { bn: 'মাটির কলসের প্রতীক মিলিয়ে পেছনের দরজার চাবি বের করো।', en: 'Solve the clay pot seal to find the backyard key.' };
-      if (!this.flags.unlockedBackDoor) return { bn: 'চাবি দিয়ে পেছনের কাঠের দরজা খোলো।', en: 'Unlock the rear wooden door with the key.' };
-      if (!this.flags.examinedFootprints) return { bn: 'বাড়ির পেছনের কাদায় ভেজা পায়ের ছাপ দেখো।', en: 'Inspect the wet footprints in the muddy backyard.' };
-      return { bn: 'পায়ের ছাপ অনুসরণ করে বাঁশবনের পথে প্রবেশ করো।', en: 'Follow the wet footprints into the bamboo forest.' };
-    }
-    if (this.chapter === 'chapter2') {
-      if (this.flags.forestPathChosen === 'none') return { bn: 'তিন রাস্তার মোড়ে প্রমাণ মিলিয়ে সঠিক পথ বেছে নাও।', en: 'Examine the three-path crossroads and choose the true trail.' };
-      if (!this.flags.foundGateKey) return { bn: 'নিশিকে এড়িয়ে ([C] লুকাও) চায়ের দোকানের পাশে ফটকের চাবি খোঁজো।', en: 'Evade Nishi ([C] hide) and find the gate key near the tea stall.' };
-      if (!this.flags.unlockedForestGate) return { bn: 'বাঁশবনের তালাবদ্ধ ফটকটি খোলো।', en: 'Unlock the padlocked bamboo forest gate ahead.' };
-      return { bn: 'দৌড়াও! [Shift] + [Space] দিয়ে বাধা টপকে আলোর ঘরে পৌঁছাও!', en: 'RUN! Sprint [Shift], jump [Space] over logs, and reach the lit shed!' };
-    }
-    if (this.chapter === 'chapter3') {
-      if (!this.flags.foundPondPhoto) return { bn: 'ভাঙা বাঁশের ঘাটে পড়ে থাকা ১৯৯৮ সালের ছবিটি সংগ্রহ করো।', en: 'Recover the 1998 photograph on the broken bamboo dock.' };
-      if (!this.flags.foundMayaBracelet) return { bn: 'পরিত্যক্ত নৌকার কাছে মায়ার কাঁচের চুড়ি পরীক্ষা করো।', en: 'Inspect the abandoned boat and recover Maya’s bracelet.' };
-      if (!this.flags.solvedReflectionPuzzle) return { bn: 'পুকুরপাড়ের স্তম্ভে পানির প্রতিবিম্বের ধাঁধা সমাধান করো।', en: 'Solve the Pond Reflection Shrine puzzle along the bank.' };
-      return { bn: 'দৌড়াও! ভাঙা বাঁশের সাঁকো টপকে পরিত্যক্ত গ্রামের পথে পৌঁছাও!', en: 'RUN! Leap across the damaged bamboo walkway to the village trailhead!' };
-    }
-    if (this.chapter === 'chapter4') {
-      if (!this.flags.foundMissingRecords) return { bn: 'নিশিকে এড়িয়ে পরিত্যক্ত চায়ের দোকানে নিখোঁজ খাতা খোঁজো।', en: 'Evade Nishi and find the Missing Villagers Ledger at the tea stall.' };
-      if (!this.flags.foundSchoolDiary) return { bn: 'শিমুলতলী প্রাথমিক বিদ্যালয়ের বারান্দায় মায়ার ডায়েরি খোঁজো।', en: 'Reach Shimultoli Primary School and find Maya’s diary page.' };
-      if (!this.flags.solvedPhotoSequence) return { bn: 'বিদ্যালয়ের ছবির বোর্ড সমাধান করে জমিদারবাড়ির নকশা নাও।', en: 'Solve the Photograph Timeline Board to obtain the Mansion Map.' };
-      return { bn: 'গ্রামের শেষ ফটক পেরিয়ে জমিদারবাড়ির রাস্তায় এগিয়ে যাও।', en: 'Unlock the village exit gate and head to the Zamindar Mansion.' };
-    }
-    if (this.chapter === 'chapter5') {
-      if (!this.flags.solvedPortraitPuzzle) return { bn: 'জমিদারবাড়ির তিনটি তৈলচিত্রের ধাঁধা সমাধান করো।', en: 'Solve the Three Zamindar Portraits puzzle in the grand hall.' };
-      if (!this.flags.brokeCorridorLoop) return { bn: 'অন্তহীন বারান্দার অদ্ভুত পরিবর্তন খুঁজে বিভ্রম ভাঙো।', en: 'Spot the anomaly inside the looping corridor and break the illusion.' };
-      if (!this.flags.solvedMansionSeal) return { bn: 'ভূগর্ভস্থ কক্ষে শতবর্ষী শপথের তালা খোলো।', en: 'Unlock the Century Oath Seal in the flooded underground cellar.' };
-      if (!this.flags.foundMayaFinalDiary) return { bn: 'সিন্দুকের ভেতর থেকে মায়ার শেষ ডায়েরি ও গোপন দলিল সংগ্রহ করো।', en: 'Recover Maya’s Final Diary and the 1911 Zamindar Chronicle.' };
-      return { bn: 'ঝড়ের রাতে বটতলার দিকে বেরিয়ে পড়ো।', en: 'Step through the exit arch into the pre-dawn storm.' };
-    }
-    // Chapter 6
-    if (!this.flags.passedFinalIllusion) {
-      return { bn: 'জমিদারবাড়ির প্রাঙ্গণে নিশির চূড়ান্ত বিভ্রম ভেদ করো।', en: 'Confront and break Nishi’s final voice illusion in the courtyard.' };
-    }
-    if (this.flags.finalChoice === 'none') {
-      return { bn: 'ঝড়ের মধ্যে দৌড়ে ভাঙা সাঁকো পার হয়ে প্রাচীন বটতলায় পৌঁছাও!', en: 'Sprint through the storm, cross the broken bridge, and reach the Ancient Banyan!' };
-    }
-    return { bn: 'রাতের অভিশাপ সমাপ্ত।', en: 'The midnight call has ended.' };
+    return missionStep(this.chapter,this.flags).title;
   }
 
   private getNearbyInteractable(): { hint: InteractableHint | null; worldX: number | null } {
@@ -4573,6 +4564,7 @@ export class GameEngine {
       fear: this.fear.value,
       canMove: !totalInputBlock,
       inSafeZone,
+      staminaDrain: runStaminaDrain(this.difficulty,this.assistActive),
       lookTargetX: this.nearbyInteractableX,
       umbrellaTargetOpen: umbrellaTargetOpen ? 1 : 0,
       rainIntensity,
@@ -4953,6 +4945,8 @@ export class GameEngine {
       difficulty: this.difficulty,
       nightmareMode: this.nightmareMode,
       objective: this.getCurrentObjective(),
+      missionGuide: this.getMissionGuide(),
+      survivalPrompt:this.getSurvivalPrompt(),
       fear: Math.round(this.fear.value),
       fearTier: this.fear.getTier(),
       stamina: Math.round(this.player?.stamina ?? 100),

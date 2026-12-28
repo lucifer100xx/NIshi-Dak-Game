@@ -16,6 +16,7 @@ import {
 } from './components/Overlays';
 import { PauseMenu } from './components/PauseMenu';
 import { PuzzleModal } from './components/PuzzleModal';
+import { MissionGuideModal } from './components/MissionGuideModal';
 import { SettingsMenu } from './components/SettingsMenu';
 import { VoiceStudio } from './components/VoiceStudio';
 import { GameEngine } from './game/GameEngine';
@@ -40,6 +41,8 @@ const INITIAL_HUD: HUDSnapshot = {
   difficulty: 'normal',
   nightmareMode: false,
   objective: { bn: '', en: '' },
+  missionGuide: null,
+  survivalPrompt:null,
   fear: 0,
   fearTier: 'low',
   stamina: 100,
@@ -143,6 +146,7 @@ export default function App() {
   const [profile, setProfile] = useState<ProfileProgress>(() => SaveManager.loadProfile());
   const [hud, setHud] = useState<HUDSnapshot>(INITIAL_HUD);
   const [showSettings, setShowSettings] = useState(false);
+  const [showMissionGuide,setShowMissionGuide]=useState(false);
   const [showInventory, setShowInventory] = useState(false);
   const [inventoryInitialTab, setInventoryInitialTab] = useState<JournalTabId>('items');
   const [customizeTouchLayout, setCustomizeTouchLayout] = useState(false);
@@ -386,12 +390,14 @@ export default function App() {
   }, [hud.chapter]);
 
   const handleSolvePuzzle = useCallback((puzzleId: ActivePuzzle['id'], choice: string) => {
-    return (
+    const result = (
       engineRef.current?.solvePuzzle(puzzleId, choice) ?? {
         success: false,
         feedback: { bn: 'আবার চেষ্টা করো।', en: 'Try again.' },
       }
     );
+    if(!result.success)engineRef.current?.recordFailedPuzzle(puzzleId);
+    return result;
   }, []);
 
   const showTouchUI =
@@ -558,7 +564,7 @@ export default function App() {
               setShowSettings(true);
             }}
             onToggleMute={handleToggleMute}
-            onShowHint={() => engineRef.current?.showCurrentHint()}
+            onShowHint={() => {if(hud.gameState==='PLAYING'){engineRef.current?.pauseGame();setShowMissionGuide(true);}}}
             onTogglePhotoMode={() => engineRef.current?.togglePhotoMode()}
             onSkipCinematic={() => engineRef.current?.skipCinematic()}
             onTriggerInteract={() => engineRef.current?.input.triggerTouchAction('interact')}
@@ -624,6 +630,9 @@ export default function App() {
               language={settings.language}
               nightmareMode={hud.nightmareMode}
               onSolve={handleSolvePuzzle}
+              canSkipLevel={hud.canSkipLevel}
+              failedAttempts={hud.currentChapterFailures}
+              onSkipMission={()=>engineRef.current?.skipCurrentLevel()}
               onClose={() => engineRef.current?.closePuzzle()}
             />
           )}
@@ -656,6 +665,8 @@ export default function App() {
               hasLantern={hud.hasLantern}
               lanternOn={hud.lanternOn}
               canInteract={Boolean(hud.nearbyInteractable)}
+              interactId={hud.nearbyInteractable?.id}
+              dangerChase={hud.enemyState==='CHASING'||hud.enemyState==='AMBUSH_WARNING'}
               canHide={Boolean(hud.nearbyHidingSpotLabel)}
               isHidingActive={Boolean(hud.activeHidingSpotLabel)}
               isSitting={hud.isSitting}
@@ -668,8 +679,9 @@ export default function App() {
         </>
       )}
 
+      {showMissionGuide && hud.gameState==='PAUSED' && <MissionGuideModal hud={hud} lang={settings.language} onClose={()=>{setShowMissionGuide(false);engineRef.current?.resumeGame();}} onSkip={()=>{setShowMissionGuide(false);engineRef.current?.resumeGame();engineRef.current?.skipCurrentLevel();}}/>}
       {/* PAUSE MENU */}
-      {hud.gameState === 'PAUSED' && !showSettings && !showInventory && (
+      {hud.gameState === 'PAUSED' && !showSettings && !showInventory && !showMissionGuide && (
         <PauseMenu
           language={settings.language}
           viewport={viewport}

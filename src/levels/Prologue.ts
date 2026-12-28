@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {RIVER_SHORE_X,RIVER_LAND_WIDTH,RIVER_LAND_CENTER,RIVER_WATER_Y,BOAT_DOCK_X,BOAT_DRAFT_Y} from '../game/PrologueRiverLayout';
 import { batchStaticProp } from '../assets/StaticPropBatch';
 import { AssetManager } from '../assets/AssetManager';
 import {
@@ -89,11 +90,12 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
 
   // Sculpted organic multi-material village embankments (mud path + grassy verges + pond bank slopes)
   const leftGround = buildOrganicTerrain(textures, {
-    width: 72,
+    width: RIVER_LAND_WIDTH,
     depth: 54,
-    centerX: -32.5,
+    centerX: RIVER_LAND_CENTER,
     centerZ: -6,
     pondSlopeLeftX: 3.5,
+    pondSlopeRightX: RIVER_SHORE_X,
     wetness: 0.56,
     segmentsX: isLowGraphics ? 36 : 56,
     segmentsZ: isLowGraphics ? 18 : 28,
@@ -133,14 +135,14 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
     depth: 74,
     centerX: -86,
     centerZ: -6,
-    waterY: -0.46,
+    waterY: RIVER_WATER_Y,
     style: 'river',
     quality: effQuality,
     waveAmplitude: 0.082,
     flowSpeed: 0.95,
     nearBankZ: 12.2,
     farBankZ: -14.0,
-    shoreX: -36.6,
+    shoreX: RIVER_SHORE_X,
   });
   group.add(riverWater.mesh);
 
@@ -379,7 +381,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
 
   // Hero Bangladeshi country wooden boat (sculpted hull, interior ribs, floorboards, canopy, no duplicate idle oar)
   const boat = createWoodenBoat(textures, true, false);
-  boat.position.set(-39.8, -0.46, -0.45);
+  boat.position.set(BOAT_DOCK_X, BOAT_DRAFT_Y, -0.45);
   boat.rotation.y = 0.08;
   group.add(boat);
 
@@ -409,7 +411,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   // Shared controller state on boat.userData so GameEngine drives the 6-shot river journey cleanly
   const journeyState = {
     active: false,
-    boatX: -39.8,
+    boatX: BOAT_DOCK_X,
     boatZ: -0.45,
     speed: 0,
     rowPhase: 0,
@@ -694,7 +696,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   );
 
   // Pre-allocated scratch helpers (zero per-frame heap allocations)
-  const boatPose: BoatWavePose = { y: -0.46, pitch: 0, roll: 0 };
+  const boatPose: BoatWavePose = { y: BOAT_DRAFT_Y, pitch: 0, roll: 0 };
   const mooredPose: BoatWavePose = { y: -0.46, pitch: 0, roll: 0 };
   const oarTipWorld = new THREE.Vector3();
   let lastHandledSplashPulse = 0;
@@ -746,6 +748,9 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   const maleVillagerInteractable = interactables[interactables.length - 1];
 
   group.userData.rigidBatchesRemoved = batchesRemoved;
+  const landBox=new THREE.Box3().setFromObject(leftGround,true);
+  const waterBox=new THREE.Box3().setFromObject(riverWater.mesh,true);
+  group.userData.riverCoverage={landMinX:landBox.min.x,waterMinX:waterBox.min.x,waterMaxX:waterBox.max.x,waterY:RIVER_WATER_Y};
   return {
     group,
     spawnPos: new THREE.Vector3(-34.2, 0, 0.2),
@@ -854,7 +859,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
 
       if (journeyState.active) {
         const driftZ = journeyState.boatZ + Math.sin(time * 0.65) * 0.09;
-        sampleBoatWavePose(journeyState.boatX, driftZ, time, -0.46, 0.082, 0.95, 2.2, 0.85, boatPose);
+        sampleBoatWavePose(journeyState.boatX, driftZ, time, BOAT_DRAFT_Y, 0.082, 0.95, 2.2, 0.85, boatPose);
         boat.position.set(journeyState.boatX, boatPose.y, driftZ);
         boat.rotation.y = 0.02 + Math.sin(time * 0.6) * 0.015;
         // Combine wave buoyancy pitch/roll with gentle rhythmic rowing heave
@@ -883,8 +888,8 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
         }
         boatWake.update(dt, time, boat.position.x, boat.position.z, journeyState.speed, -0.46, 0.082, 0.95);
       } else {
-        sampleBoatWavePose(-39.8, -0.65, time, -0.46, 0.068, 0.95, 2.2, 0.85, boatPose);
-        boat.position.set(-39.8, boatPose.y, -0.65);
+        sampleBoatWavePose(BOAT_DOCK_X, -0.65, time, BOAT_DRAFT_Y, 0.068, 0.95, 2.2, 0.85, boatPose);
+        boat.position.set(BOAT_DOCK_X, boatPose.y, -0.65);
         boat.rotation.y = 0.14;
         boat.rotation.z = boatPose.pitch;
         boat.rotation.x = boatPose.roll;

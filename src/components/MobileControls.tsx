@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, Flame, RotateCcw } from 'lucide-react';
 import { InputManager } from '../game/InputManager';
 import { GameSettings, TouchLayoutOffsets } from '../game/types';
+import {shortAction} from '../game/MissionGuide';
 import { ViewportState } from '../hooks/useViewport';
 
 interface MobileControlsProps {
@@ -11,6 +12,8 @@ interface MobileControlsProps {
   hasLantern: boolean;
   lanternOn: boolean;
   canInteract: boolean;
+  interactId?: string|null;
+  dangerChase?: boolean;
   canHide?: boolean;
   isHidingActive?: boolean;
   isSitting?: boolean;
@@ -34,6 +37,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   hasLantern,
   lanternOn,
   canInteract,
+  interactId,
+  dangerChase=false,
   canHide = false,
   isHidingActive = false,
   isSitting = false,
@@ -295,13 +300,11 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
       ? language === 'bn'
         ? 'দাঁড়াও'
         : 'Stand'
-      : canHide && !canInteract
+      : canHide && (!canInteract||dangerChase)
         ? language === 'bn'
           ? 'লুকাও'
           : 'Hide'
-        : language === 'bn'
-          ? 'দেখো'
-          : 'Use';
+        : shortAction(interactId)[language];
 
   const joyTransform = `translate3d(${offsets.joystickX}px, ${offsets.joystickY}px, 0)`;
   const actionsTransform = `translate3d(${offsets.actionsX}px, ${offsets.actionsY}px, 0)`;
@@ -514,7 +517,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               }}
               style={{ width: `${primaryBtnSize}px`, height: `${primaryBtnSize}px` }}
               className={`rounded-full border-2 font-semibold text-xs flex items-center justify-center shadow-lg transition-transform active:scale-95 ${
-                isHidingActive || (canHide && !canInteract)
+                isHidingActive || (canHide && (!canInteract||dangerChase))
                   ? 'bg-[#82B89A] text-[#070B0A] border-[#B6E2C8]'
                   : 'bg-[#FFB65C] text-[#080A0C] border-[#FFE0B0]'
               } ${language === 'bn' ? 'font-bengali' : ''}`}
@@ -543,7 +546,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
                 } ${language === 'bn' ? 'font-bengali' : ''}`}
               >
                 <Flame className="w-3.5 h-3.5" />
-                <span>{language === 'bn' ? 'আলো' : 'Light'}</span>
+                <span>{language === 'bn' ? lanternOn?'নেভাও':'জ্বালাও' : lanternOn?'Douse':'Light'}</span>
               </button>
             )}
 

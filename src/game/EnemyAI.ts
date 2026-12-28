@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {chaseSpeed} from './MissionGuide';
 import { NishiRig } from '../assets/CharacterBuilder';
 import { CollisionSystem } from './CollisionSystem';
 import { DifficultyMode, EnemyState, NishiForm } from './types';
@@ -134,12 +135,12 @@ export class EnemyAI {
     this.rig.root.visible = true;
   }
 
-  public startChase(spawnBehindX: number): void {
+  public startChase(spawnBehindX: number, graceSec = .8): void {
     this.active = true;
     this.forcedChase = true;
     this.state = 'CHASING';
     this.awareness = 100;
-    this.graceTimer = 0.8;
+    this.graceTimer = graceSec;
     this.position.set(spawnBehindX, 0, 0);
     this.rig.root.visible = true;
     this.caughtPlayer = false;
@@ -199,11 +200,10 @@ export class EnemyAI {
       ? input.collision.hasLineOfSight(this.position.x, this.position.z, input.playerPos.x, input.playerPos.z)
       : true;
     const hidingType = input.playerHidingType ?? (input.playerHiding ? 'cover' : 'none');
-    const isEnclosedSafe =
-      hidingType === 'enclosed' &&
-      !input.playerLanternOn &&
-      !input.playerEnteredHidingWhileVisible;
-    const isEffectivelyHidden = input.playerHiding && !input.playerLanternOn && !input.playerEnteredHidingWhileVisible;
+    const gentle=input.difficulty!=='nightmare'&&!input.nightmareMode&&(input.difficulty==='story'||Boolean(input.assistActive));
+    const assistedShelter=gentle&&hidingType==='enclosed'&&input.playerHiding&&!input.playerLanternOn;
+    const isEnclosedSafe = hidingType==='enclosed'&&!input.playerLanternOn&&(!input.playerEnteredHidingWhileVisible||assistedShelter);
+    const isEffectivelyHidden = input.playerHiding && !input.playerLanternOn && (!input.playerEnteredHidingWhileVisible||assistedShelter);
 
     // Safe zone immediately repels Nishi
     if (input.inSafeZone) {
@@ -314,7 +314,7 @@ export class EnemyAI {
           this.stateTimer = 4.5;
         } else if (this.awareness >= 74 && visuallySpotted && !isEffectivelyHidden) {
           this.state = 'AMBUSH_WARNING';
-          this.stateTimer = 0.95;
+          this.stateTimer = diff==='nightmare'?.95:input.assistActive||diff==='story'?1.75:1.25;
           events.justEnteredAmbushWarning = true;
         } else if (visuallySpotted && dist < visualDetectRange * 0.72 && !isEffectivelyHidden) {
           this.lastKnownX = input.playerPos.x;
@@ -336,7 +336,7 @@ export class EnemyAI {
         this.stateTimer -= dt;
         if (this.awareness >= 84 && visuallySpotted && !isEffectivelyHidden) {
           this.state = 'AMBUSH_WARNING';
-          this.stateTimer = 0.85;
+          this.stateTimer = diff==='nightmare'?0.85:input.assistActive||diff==='story'?1.65:1.15;
           events.justEnteredAmbushWarning = true;
         } else if (Math.hypot(targetX - this.position.x, targetZ - this.position.z) < 0.95 || this.stateTimer <= 0) {
           this.state = 'SEARCHING';
@@ -352,11 +352,11 @@ export class EnemyAI {
         this.stateTimer -= dt;
         if (!isEffectivelyHidden && visuallySpotted && dist < visualDetectRange * 0.78) {
           this.state = 'AMBUSH_WARNING';
-          this.stateTimer = 0.75;
+          this.stateTimer = diff==='nightmare'?0.75:input.assistActive||diff==='story'?1.55:1.05;
           events.justEnteredAmbushWarning = true;
         } else if (input.playerHiding && input.playerLanternOn && hasLOS && dist < 3.6) {
           this.state = 'AMBUSH_WARNING';
-          this.stateTimer = 0.75;
+          this.stateTimer = diff==='nightmare'?0.75:input.assistActive||diff==='story'?1.55:1.05;
           events.justEnteredAmbushWarning = true;
         } else if (this.stateTimer <= 0) {
           if (input.playerHiding && !input.playerLanternOn) {
@@ -391,13 +391,11 @@ export class EnemyAI {
         targetX = input.playerPos.x;
         targetZ = input.playerPos.z;
         // Fair chase speed scaled cleanly by difficulty + optional assist mode
-        const baseChase = this.forcedChase ? 4.85 : 4.5;
-        const chaseScale = (diff === 'story' ? 0.8 : diff === 'nightmare' ? 1.07 : 1.0) * (input.assistActive ? 0.84 : 1.0);
-        speed = Math.min(5.28, baseChase * chaseScale);
-        if (this.forcedChase && dist > 15.5) {
-          speed = diff === 'story' || input.assistActive ? 5.55 : 6.65;
-        }
+        speed = chaseSpeed(diff,Boolean(input.assistActive),this.forcedChase,dist);
 
+        // Guided mode: a visible enclosed shelter with the light off breaks even a scripted chase.
+        // Nightmare keeps the original forced-chase rules.
+        if(assistedShelter){this.forcedChase=false;this.lastKnownX=input.playerPos.x;this.lastKnownZ=input.playerPos.z;this.state='SEARCHING';this.stateTimer=2.2;this.awareness=10;this.graceTimer=Math.max(this.graceTimer,2.5);break;}
         if (!this.forcedChase) {
           if (isEnclosedSafe && dist > 2.4) {
             this.lastKnownX = input.playerPos.x;
@@ -421,7 +419,7 @@ export class EnemyAI {
           this.graceTimer <= 0 &&
           !isEnclosedSafe &&
           hasLOS &&
-          dist < 1.12 &&
+          dist < (diff==='story'||input.assistActive?0.82:1.12) &&
           input.playerPos.y < 0.85
         ) {
           this.caughtPlayer = true;

@@ -1,3 +1,4 @@
+import type { MissionGuide } from './MissionGuide';
 export type GameState =
   | 'MENU'
   | 'LOADING'
@@ -418,6 +419,8 @@ export interface HUDSnapshot {
   difficulty: DifficultyMode;
   nightmareMode: boolean;
   objective: LocalizedText;
+  missionGuide: MissionGuide | null;
+  survivalPrompt: LocalizedText | null;
   fear: number;
   fearTier: FearTier;
   stamina: number;

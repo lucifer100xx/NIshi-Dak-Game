@@ -426,7 +426,7 @@ export const DeathScreen: React.FC<{
           </p>
         </div>
 
-        {failures >= 2 && hint && (
+        {failures >= 1 && hint && (
           <div className="p-3 rounded-lg bg-[#101822]/95 border border-[#FFB65C]/30 text-left space-y-1">
             <p className={`text-xs text-[#FFB65C] font-semibold ${language === 'bn' ? 'font-bengali' : 'uppercase tracking-wider'}`}>
               {language === 'bn' ? 'সহায়ক ইঙ্গিত' : 'Survival Hint'}
@@ -441,7 +441,7 @@ export const DeathScreen: React.FC<{
           <div className="p-3 rounded-lg bg-[#141A22] border border-white/15 text-xs text-[#D6DFE6]">
             <p className={language === 'bn' ? 'font-bengali leading-relaxed' : ''}>
               {language === 'bn'
-                ? 'এই অংশটি কঠিন মনে হচ্ছে? চাইলে আবার চেষ্টা করতে পারেন অথবা পরবর্তী অংশে যেতে পারেন।'
+                ? '৩ বার চেষ্টা হয়েছে। আবার খেলুন অথবা মিশন এড়িয়ে পরের অধ্যায়ে যান।'
                 : 'Finding this section difficult? You can try again, turn on Assist Mode, or skip to the next section with a voice recap.'}
             </p>
           </div>
@@ -520,7 +520,7 @@ export const DeathScreen: React.FC<{
                   language === 'bn' ? 'font-bengali' : ''
                 }`}
               >
-                {language === 'bn' ? 'লেভেল এড়িয়ে যান' : 'Skip Level'}
+                {language === 'bn' ? 'মিশন এড়িয়ে যান' : 'Skip Mission'}
               </button>
             )}
 

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import {addGuideShelter} from '../assets/GuideShelters';
+import {GUIDE_SHELTERS} from '../game/ShelterLayout';
 import { batchStaticProp } from '../assets/StaticPropBatch';
 import { buildLocalizedMist, createFoliageAnimator } from '../assets/EnvironmentBuilder';
 import {
@@ -434,6 +436,9 @@ export function buildChapter5Level(deps: LevelBuilderDeps): LevelBuildResult {
       isAvailable: (f) => f.foundMayaFinalDiary && !f.escapedMansion,
     },
   ];
+
+  // Additional visible, reachable shelters fill the gaps along the exploration route.
+  for(const [i,x] of (GUIDE_SHELTERS.chapter5??[]).entries())addGuideShelter(group,collision,textures,'guide_Chapter5Mansion_'+i,x,'crate');
 
   group.userData.rigidBatchesRemoved = batchesRemoved;
 

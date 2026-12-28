@@ -1,5 +1,5 @@
-import { VoiceAudioEngine } from '../voice/VoiceAudioEngine';
-import {
+import type { VoiceAudioEngine } from '../voice/VoiceAudioEngine';
+import type {
   ChapterId,
   DialogueLine,
   DialoguePlaybackHUD,
@@ -59,6 +59,7 @@ export class DialogueController {
   private activeLine: DialogueLine | null = null;
 
   private audioDriven = false;
+  private pendingAudio = false;
   private usingFallbackSpeech = false;
   private activeVoiceId: string | null = null;
   private gapRemaining = 0;
@@ -197,6 +198,18 @@ export class DialogueController {
       recordHistory: options.recordHistory !== false,
     };
 
+    // Repeated taps/rapid interact frames cannot queue the same active sequence twice.
+    // Explicit sequence IDs are authoritative; otherwise only identical ambient sequences
+    // in the same chapter are suppressed. Deliberate repeat after completion still works.
+    const duplicate = (existing: QueuedSequence) => {
+      if (seq.sequenceId && existing.sequenceId === seq.sequenceId) return true;
+      return seq.mode === 'ambient' && existing.mode === 'ambient' &&
+        seq.chapter === existing.chapter && seq.lines.length === existing.lines.length &&
+        seq.lines.every((l, i) => l.id === existing.lines[i].id && l.text.bn === existing.lines[i].text.bn);
+    };
+    if ((!this.isReplaying && this.activeSeq && duplicate(this.activeSeq)) ||
+      this.queue.some(duplicate)) return;
+
     // If a blocking story sequence arrives while an ambient/replay line is playing, preempt cleanly
     if (mode === 'blocking' && this.activeSeq && (this.activeSeq.mode === 'ambient' || this.isReplaying)) {
       this.playToken++;
@@ -246,9 +259,8 @@ export class DialogueController {
     if (!this.isActive() || this.isPaused) return;
     this.isPaused = true;
     this.state = 'PAUSED';
-    if (this.audioDriven) {
-      this.voiceEngine.pause();
-    }
+    // A pending decode can complete while paused; suspend audio before it starts.
+    this.voiceEngine.pause();
     this.onStateChanged?.();
   }
 
@@ -256,10 +268,8 @@ export class DialogueController {
     if (!this.isPaused) return;
     this.isPaused = false;
     if (this.activeLine) {
-      this.state = 'PLAYING_DIALOGUE';
-      if (this.audioDriven) {
-        this.voiceEngine.resume();
-      }
+      this.state = this.pendingAudio ? 'LOADING_AUDIO' : 'PLAYING_DIALOGUE';
+      this.voiceEngine.resume();
     }
     this.onStateChanged?.();
   }
@@ -280,6 +290,7 @@ export class DialogueController {
     this.voiceEngine.stopMain();
     this.isPaused = false;
     this.audioDriven = false;
+    this.pendingAudio = false;
     this.usingFallbackSpeech = false;
     this.state = 'SKIPPED';
     this.advanceLine();
@@ -292,6 +303,7 @@ export class DialogueController {
     this.voiceEngine.stopMain();
     this.isPaused = false;
     this.audioDriven = false;
+    this.pendingAudio = false;
     this.usingFallbackSpeech = false;
     const finished = this.activeSeq;
     this.activeSeq = null;
@@ -355,6 +367,7 @@ export class DialogueController {
     this.activeLine = null;
     this.lineIndex = -1;
     this.audioDriven = false;
+    this.pendingAudio = false;
     this.usingFallbackSpeech = false;
     this.activeVoiceId = null;
     this.isPaused = false;
@@ -395,6 +408,7 @@ export class DialogueController {
       this.activeLine = null;
       this.activeVoiceId = null;
       this.audioDriven = false;
+      this.pendingAudio = false;
       this.isReplaying = false;
       this.state = 'COMPLETED';
       if (finished.sequenceId) {
@@ -423,8 +437,10 @@ export class DialogueController {
     this.fallbackElapsed = 0;
     this.fallbackDuration = this.estimateBengaliReadingTime(line);
     this.audioDriven = false;
+    this.pendingAudio = false;
     this.usingFallbackSpeech = false;
     this.state = 'LOADING_AUDIO';
+    this.pendingAudio = true;
 
     const matchedEntry = this.voiceEngine.findEntry(line.id, line.text.bn);
     this.activeVoiceId = matchedEntry?.id ?? line.id ?? null;
@@ -441,6 +457,7 @@ export class DialogueController {
     const voiceMuted = this.getVoiceVolume() <= 0.01;
 
     if (voiceMuted) {
+      this.pendingAudio = false;
       // Muted voice still renders subtitles smoothly on natural reading timer with zero softlock
       this.state = 'PLAYING_DIALOGUE';
       this.onStateChanged?.();
@@ -462,6 +479,7 @@ export class DialogueController {
         onStart: (entry, durationSec, usingFallback) => {
           if (token !== this.playToken) return;
           this.activeVoiceId = entry.id;
+          this.pendingAudio = false;
           this.audioDriven = true;
           this.usingFallbackSpeech = Boolean(usingFallback);
           this.fallbackDuration = Math.max(durationSec, 0.8);
@@ -476,6 +494,7 @@ export class DialogueController {
         onEnded: () => {
           if (token !== this.playToken) return;
           this.audioDriven = false;
+          this.pendingAudio = false;
           this.usingFallbackSpeech = false;
           // Wait a beat after the voice truly ends before next subtitle
           this.gapRemaining = 0.35;
@@ -486,17 +505,19 @@ export class DialogueController {
           const missKey = line.id ?? line.text.bn.slice(0, 32);
           this.missingAudioIds.add(`${missKey} (${reason})`);
           this.audioDriven = false;
+          this.pendingAudio = false;
           this.usingFallbackSpeech = false;
-          this.state = 'PLAYING_DIALOGUE';
+          this.state = this.isPaused ? 'PAUSED' : 'PLAYING_DIALOGUE';
           this.onStateChanged?.();
         },
       })
       .then((started) => {
         if (token !== this.playToken) return;
-        if (!started && this.state === 'LOADING_AUDIO') {
+        if (!started && this.pendingAudio) {
           this.audioDriven = false;
+          this.pendingAudio = false;
           this.usingFallbackSpeech = false;
-          this.state = 'PLAYING_DIALOGUE';
+          this.state = this.isPaused ? 'PAUSED' : 'PLAYING_DIALOGUE';
           this.onStateChanged?.();
         }
       });

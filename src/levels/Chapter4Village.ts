@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import {addGuideShelter} from '../assets/GuideShelters';
+import {GUIDE_SHELTERS} from '../game/ShelterLayout';
 import { batchStaticProp } from '../assets/StaticPropBatch';
 import {
   buildDistantHorizon,
@@ -444,6 +446,9 @@ export function buildChapter4Level(deps: LevelBuilderDeps): LevelBuildResult {
       isAvailable: (f) => f.foundMansionMap && f.solvedPhotoSequence && !f.escapedVillage,
     },
   ];
+
+  // Additional visible, reachable shelters fill the gaps along the exploration route.
+  for(const [i,x] of (GUIDE_SHELTERS.chapter4??[]).entries())addGuideShelter(group,collision,textures,'guide_Chapter4Village_'+i,x);
 
   group.userData.rigidBatchesRemoved = batchesRemoved;
 

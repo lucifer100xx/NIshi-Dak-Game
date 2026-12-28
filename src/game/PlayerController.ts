@@ -246,6 +246,7 @@ export class PlayerController {
       fear: number;
       canMove: boolean;
       inSafeZone: boolean;
+      staminaDrain?: number;
       lookTargetX?: number | null;
       umbrellaTargetOpen?: number; // 0 stowed .. 1 open
       rainIntensity?: number;
@@ -376,7 +377,7 @@ export class PlayerController {
     const wantsRun = options.canMove && input.run && !this.isCrouching && wantsMove && this.stumbleTimer <= 0;
     if (wantsRun && !this.isExhausted && this.stamina > 2) {
       this.isRunning = true;
-      this.stamina = Math.max(0, this.stamina - 16.5 * dt);
+      this.stamina = Math.max(0, this.stamina - (options.staminaDrain??16.5) * dt);
       if (this.stamina <= 0.5) {
         this.isExhausted = true;
         this.isRunning = false;

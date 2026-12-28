@@ -239,7 +239,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         : '6, 9, 13';
 
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none select-none">
+    <div className="fixed inset-0 z-20 pointer-events-none select-none">
       {/* Dynamic Graduated 4-Tier Fear & Horror Vignette */}
       <div
         className="absolute inset-0 transition-opacity duration-300"
@@ -314,6 +314,18 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           >
             {t(hud.objective, lang)}
           </p>
+          {settings.guidanceEnabled && hud.missionGuide && (
+            <div className="flex items-center flex-wrap gap-1.5 text-[10px] sm:text-xs">
+              <span className="text-[#FFDC99] font-medium">{t(hud.missionGuide.direction,lang)} {hud.missionGuide.distance!==null && hud.missionGuide.distance>0 ? '· '+hud.missionGuide.distance+' '+(lang==='bn'?'মি':'m'):''}</span>
+              <button type="button" onClick={onShowHint} className="pointer-events-auto rounded-md border border-[#FFB65C]/40 bg-[#182416]/95 px-2 py-1 text-[#EDE4C9]">{lang==='bn'?'কীভাবে করব?':'How to proceed?'}</button>
+            </div>
+          )}
+
+          {settings.guidanceEnabled && hud.survivalPrompt && (
+            <div className="rounded-md border border-[#D39A5D]/55 bg-[#201711]/92 text-[#FFE6B2] px-2 py-1 text-[10px] sm:text-xs font-medium leading-tight">
+              {t(hud.survivalPrompt,lang)}
+            </div>
+          )}
 
           {/* Compact Mobile Mini-Gauges tucked cleanly under Objective so bottom corners stay 100% open for touch controls */}
           {isCompactHud && (
