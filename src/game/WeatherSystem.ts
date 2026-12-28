@@ -380,12 +380,14 @@ export class WeatherSystem {
         }
         if (this.isInsideRainExclusion(s.mesh.position.x, 0.1, s.mesh.position.z)) {
           s.mat.opacity = 0;
+          s.mesh.visible = false;
           continue;
         }
         const t = s.age / s.duration;
         const sc = 0.18 + t * s.maxScale;
         s.mesh.scale.set(sc, sc, sc);
         s.mat.opacity = Math.sin(t * Math.PI) * intensityOpacity;
+        s.mesh.visible = s.mat.opacity > 0.005;
       }
     }
 

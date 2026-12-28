@@ -465,6 +465,7 @@ export interface HUDSnapshot {
   voiceDiagnostics: VoiceDiagnosticsSnapshot;
   activeFlashback: ActiveFlashbackHUD | null;
   locationBanner: LocalizedText | null;
+  locationSubtitle: LocalizedText | null;
   currentChapterFailures: number;
   assistActive: boolean;
   canSkipLevel: boolean;

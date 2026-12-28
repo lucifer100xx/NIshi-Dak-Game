@@ -83,7 +83,7 @@ export const PuzzleModal: React.FC<PuzzleModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 bg-[#06090D]/84 pointer-events-auto nishi-safe-top nishi-safe-bottom nishi-safe-x">
-      <div className="max-w-lg w-full rounded-xl bg-[#0A0F15]/98 border border-white/15 p-4 sm:p-6 space-y-4 max-h-[92dvh] nishi-scroll-surface">
+      <div role="dialog" aria-modal="true" aria-label={t(puzzle.title, language)} className="max-w-lg w-full rounded-xl bg-[#0A0F15]/98 border border-white/15 p-4 sm:p-6 space-y-4 max-h-[92dvh] nishi-scroll-surface">
         <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-2.5">
           <div className="space-y-0.5 min-w-0">
             <h2

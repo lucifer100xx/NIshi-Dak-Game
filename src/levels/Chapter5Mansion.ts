@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batchStaticProp } from '../assets/StaticPropBatch';
 import { buildLocalizedMist, createFoliageAnimator } from '../assets/EnvironmentBuilder';
 import {
   createHurricaneLantern,
@@ -20,6 +21,12 @@ export function buildChapter5Level(deps: LevelBuilderDeps): LevelBuildResult {
   const effQuality = quality ?? (isLowGraphics ? 'low' : 'high');
   const group = new THREE.Group();
   scene.add(group);
+  // Only explicitly audited, rigid props. No actor, animated foliage, imported model, gate or puzzle mesh.
+  let batchesRemoved = 0;
+  const addRigid = (prop: THREE.Group) => {
+    group.add(prop);
+    batchesRemoved += batchStaticProp(prop).merged;
+  };
 
   collision.reset(
     { minX: -32, maxX: 102, minZ: -2.8, maxZ: 2.5 },
@@ -119,12 +126,12 @@ export function buildChapter5Level(deps: LevelBuilderDeps): LevelBuildResult {
   for (let px = -30; px <= 96; px += 8) {
     const p = createZamindarPillar(textures, 5.5, px === 10 || px === 42 || px === 74);
     p.position.set(px, px > 64 && px < 94 ? -0.45 : 0, -3.15);
-    group.add(p);
+    addRigid(p);
 
     if (px % 16 === 0 && px < 92) {
       const fgPillar = createZamindarPillar(textures, 5.6, false);
       fgPillar.position.set(px + 2, 0, 4.3);
-      group.add(fgPillar);
+      addRigid(fgPillar);
     }
   }
 
@@ -427,6 +434,8 @@ export function buildChapter5Level(deps: LevelBuilderDeps): LevelBuildResult {
       isAvailable: (f) => f.foundMayaFinalDiary && !f.escapedMansion,
     },
   ];
+
+  group.userData.rigidBatchesRemoved = batchesRemoved;
 
   return {
     group,

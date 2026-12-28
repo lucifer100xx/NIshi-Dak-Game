@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {visualBlend} from '../game/PerformanceBudget';
 import { ProceduralTextureSet } from './ProceduralTextures';
 
 export interface AnimatedFoliage {
@@ -9,7 +10,7 @@ export interface AnimatedFoliage {
   fireflyBase: Float32Array | null;
   foregroundMeshes?: THREE.Object3D[];
   mistPlanes?: Array<{ mesh: THREE.Mesh; baseX: number; baseY: number; speed: number; phase: number }>;
-  update: (time: number, windStrength: number, playerX?: number) => void;
+  update: (time: number, windStrength: number, playerX?: number, dt?: number) => void;
 }
 
 const _dummy = new THREE.Object3D();
@@ -839,7 +840,7 @@ export function createFoliageAnimator(
     fireflyBase,
     foregroundMeshes,
     mistPlanes,
-    update(time: number, windStrength: number, playerX?: number) {
+    update(time: number, windStrength: number, playerX?: number, dt = 1/60) {
       // Drive GPU vertex wind across ALL grass, bamboo culms, bamboo leaves & paddy stalks in O(1)
       _windUniforms.uTime.value = time;
       _windUniforms.uWind.value = Math.max(0.25, windStrength);
@@ -873,13 +874,14 @@ export function createFoliageAnimator(
 
       // Smoothly fade foreground parallax silhouettes when Arif passes directly behind them
       if (playerX !== undefined && foregroundMeshes.length > 0) {
+        const blend=visualBlend(.12,dt);
         for (let i = 0; i < foregroundMeshes.length; i++) {
           const m = foregroundMeshes[i] as THREE.Mesh;
           const dist = Math.abs((m.userData.fgX as number) - playerX);
           const targetOpacity = dist < 2.2 ? THREE.MathUtils.lerp(0.22, 0.92, dist / 2.2) : 0.92;
           const mat = m.material as THREE.MeshStandardMaterial;
           if (mat && Math.abs(mat.opacity - targetOpacity) > 0.01) {
-            mat.opacity = THREE.MathUtils.lerp(mat.opacity, targetOpacity, 0.12);
+            mat.opacity = THREE.MathUtils.lerp(mat.opacity, targetOpacity, blend);
           }
         }
       }

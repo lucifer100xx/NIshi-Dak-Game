@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batchStaticProp } from '../assets/StaticPropBatch';
 import {
   createClosedUmbrellaStand,
   createNishiCharacter,
@@ -43,6 +44,12 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
   const { scene, textures, collision, isLowGraphics } = deps;
   const group = new THREE.Group();
   scene.add(group);
+  // Only explicitly audited, rigid props. No actor, animated foliage, imported model, gate or puzzle mesh.
+  let batchesRemoved = 0;
+  const addRigid = (prop: THREE.Group) => {
+    group.add(prop);
+    batchesRemoved += batchStaticProp(prop).merged;
+  };
 
   collision.reset({ minX: -11.4, maxX: 34.5, minZ: -2.4, maxZ: 2.2 });
 
@@ -201,13 +208,13 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
   group.add(mosquitoBed);
   const bedding = createBedBeddingDetails(textures);
   bedding.position.set(-9.5, 0, -1.75);
-  group.add(bedding);
+  addRigid(bedding);
 
   // Handwoven Bangladeshi Shital Pati floor mat (শীতল পাটি) & classic 3-blade ceiling fan
   const floorMat = createWovenMat(textures);
   floorMat.position.set(-3.3, 0.015, 0.35);
   floorMat.rotation.y = 0.06;
-  group.add(floorMat);
+  addRigid(floorMat);
 
   const ceilingFan = createCeilingFan();
   ceilingFan.group.position.set(-2.5, 4.18, -0.35);
@@ -532,7 +539,7 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
 
   const yardFence = createBambooFence(textures, 5.5);
   yardFence.position.set(16.2, 0, -3.9);
-  group.add(yardFence);
+  addRigid(yardFence);
 
   // Wet barefoot footprints trail in the muddy backyard (x = 14 to 29)
   const fpMat = new THREE.MeshBasicMaterial({
@@ -557,7 +564,7 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
 
   const yardStove = createClayStove();
   yardStove.position.set(13.2, 0, -2.6);
-  group.add(yardStove);
+  addRigid(yardStove);
 
   const yardClothes = createHangingClothes(textures);
   yardClothes.position.set(22.2, 0, -3.4);
@@ -730,6 +737,8 @@ export function buildChapter1Level(deps: LevelBuilderDeps): LevelBuildResult {
   ];
 
   let windowShadowAnim = 0;
+
+  group.userData.rigidBatchesRemoved = batchesRemoved;
 
   return {
     group,

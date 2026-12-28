@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { batchStaticProp } from '../assets/StaticPropBatch';
+import { AssetManager } from '../assets/AssetManager';
 import {
   createAmbientVillager,
   createBoatmanCharacter,
@@ -65,6 +67,13 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   const effQuality = quality ?? (isLowGraphics ? 'low' : 'high');
   const group = new THREE.Group();
   scene.add(group);
+  // Local per-prop batching keeps identical material/geometry appearance and
+  // each prop's culling bounds. Do not batch any articulated actors/boats.
+  let batchesRemoved = 0;
+  const addRigid = (prop: THREE.Group, canBatch = true) => {
+    group.add(prop);
+    if (canBatch) batchesRemoved += batchStaticProp(prop).merged;
+  };
 
   collision.reset(
     { minX: -36.6, maxX: 46, minZ: -2.4, maxZ: 2.8 },
@@ -217,7 +226,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   ] as [number, number, number, number][]) {
     const clump = createKashfulClump(sc);
     clump.position.set(kx, ky, kz);
-    group.add(clump);
+    addRigid(clump);
     kashfulClumps.push(clump);
   }
 
@@ -237,13 +246,13 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
     });
     distantHut.position.set(hx, -0.15, hz);
     distantHut.rotation.y = rot;
-    group.add(distantHut);
+    addRigid(distantHut, !AssetManager.getInstance().hasImportedAsset('env_tin_house'));
   }
 
   const shoreNet = createFishingNet(textures);
   shoreNet.position.set(-55.6, -0.26, -12.2);
   shoreNet.rotation.y = 0.32;
-  group.add(shoreNet);
+  addRigid(shoreNet);
 
   // Two idle moored wooden country boats along the riverbank & near the village ghat
   const mooredBoats: Array<{ mesh: THREE.Group; baseX: number; baseZ: number; baseRotY: number }> = [];
@@ -282,7 +291,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   ] as [number, number, number][]) {
     const palm = createCoconutPalm(h, textures);
     palm.position.set(px, -0.15, pz);
-    group.add(palm);
+    addRigid(palm);
   }
 
   for (const [tx, tz, sc] of [
@@ -293,7 +302,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   ] as [number, number, number][]) {
     const shoreTree = createVillageTree(sc, textures);
     shoreTree.position.set(tx, -0.16, tz);
-    group.add(shoreTree);
+    addRigid(shoreTree);
   }
 
   for (const [bx, bz, sc] of [
@@ -302,7 +311,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   ] as [number, number, number][]) {
     const shoreBanana = createBananaTree(sc, textures);
     shoreBanana.position.set(bx, -0.18, bz);
-    group.add(shoreBanana);
+    addRigid(shoreBanana);
   }
 
   // Lightweight animated river birds gliding across the hazy late-afternoon sky
@@ -333,7 +342,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   // Weathered wooden landing pier + brick ghat steps leading into the river (x = -38 to -31)
   const ghatSteps = createGhatSteps(textures);
   ghatSteps.position.set(-36.4, 0.04, -2.55);
-  group.add(ghatSteps);
+  addRigid(ghatSteps);
 
   const pierMat = new THREE.MeshStandardMaterial({
     map: textures.woodPlank,
@@ -413,7 +422,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   // Rural Village Tea Stall (রহিমের চায়ের দোকান) & warm hanging tungsten light
   const teaStall = createTeaStall(textures);
   teaStall.position.set(-16, 0, -4.6);
-  group.add(teaStall);
+  addRigid(teaStall);
   const teaLight = new THREE.PointLight(0xffb454, 4.2, 14, 1.6);
   teaLight.position.set(-16, 2.15, -3.4);
   group.add(teaLight);
@@ -476,37 +485,37 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   // Ancient Banyan Tree beside tea stall + Shady Village Mango/Neem Trees
   const banyan = createBanyanTree(1.08, textures);
   banyan.position.set(-22.5, 0, -5.8);
-  group.add(banyan);
+  addRigid(banyan);
 
   const villageTree1 = createVillageTree(1.05, textures);
   villageTree1.position.set(27.5, 0, -7.8);
-  group.add(villageTree1);
+  addRigid(villageTree1);
 
   const villageTree2 = createVillageTree(0.95, textures);
   villageTree2.position.set(-7.8, 0, -7.6);
-  group.add(villageTree2);
+  addRigid(villageTree2);
 
   // Hand-operated Tube Well, Bamboo Fences & Haystack
   const tubeWell = createTubeWell(textures);
   tubeWell.position.set(-8.5, 0, -2.9);
-  group.add(tubeWell);
+  addRigid(tubeWell);
 
   const hay1 = createHaystack(1.05, textures);
   hay1.position.set(-3.2, 0, -4.8);
-  group.add(hay1);
+  addRigid(hay1);
 
   const fenceLeft = createBambooFence(textures, 5.4);
   fenceLeft.position.set(-26.5, 0, -3.5);
-  group.add(fenceLeft);
+  addRigid(fenceLeft);
 
   const fenceCourtyard = createBambooFence(textures, 6.2);
   fenceCourtyard.position.set(22.5, 0, -3.8);
-  group.add(fenceCourtyard);
+  addRigid(fenceCourtyard);
 
   // Bamboo Bridge crossing the village pond (x = 9.5)
   const bridge = createBambooBridge(textures, 12.6);
   bridge.position.set(9.5, 0.18, 0);
-  group.add(bridge);
+  addRigid(bridge);
   collision.addCollider({
     id: 'pond_guard_back',
     minX: 3.5,
@@ -542,7 +551,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   });
   bgHouse.position.set(22, 0, -10.5);
   bgHouse.rotation.y = 0.25;
-  group.add(bgHouse);
+  addRigid(bgHouse, !AssetManager.getInstance().hasImportedAsset('env_tin_house'));
 
   // Grandmother Dadi's ancestral tin-roof house (x = 36)
   const dadiHouse = createTinHouse(textures, {
@@ -555,7 +564,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
     withGamcha: true,
   });
   dadiHouse.position.set(36, 0, -4.8);
-  group.add(dadiHouse);
+  addRigid(dadiHouse, !AssetManager.getInstance().hasImportedAsset('env_tin_house'));
 
   // Dadi waiting on the warm veranda courtyard
   const dadi = createDadiCharacter(textures);
@@ -566,11 +575,11 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   // Clay pots, clay stove, hanging clothesline, bicycle & organic rain puddles
   const pots = createClayPots();
   pots.position.set(39.4, 0, -2.5);
-  group.add(pots);
+  addRigid(pots);
 
   const stove = createClayStove();
   stove.position.set(30.4, 0, -2.8);
-  group.add(stove);
+  addRigid(stove);
 
   const clothesline = createHangingClothes(textures);
   clothesline.position.set(26.2, 0, -3.6);
@@ -579,7 +588,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   const bike = createAbandonedBicycle();
   bike.position.set(-12.6, 0, -3.2);
   bike.rotation.y = -0.3;
-  group.add(bike);
+  addRigid(bike);
 
   for (const [px, pz, rx, rz] of [
     [-24, 0.6, 1.4, 0.75],
@@ -608,7 +617,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   ] as [number, number, number][]) {
     const b = createBananaTree(sc, textures);
     b.position.set(bx, 0, bz);
-    group.add(b);
+    addRigid(b);
   }
   for (const [tx, tz, h] of [
     [-19, -7.0, 8.8],
@@ -618,7 +627,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   ] as [number, number, number][]) {
     const betel = createBetelNutTree(h, textures);
     betel.position.set(tx, 0, tz);
-    group.add(betel);
+    addRigid(betel);
   }
   for (const [cx, cz, h] of [
     [-25, -9.5, 10.2],
@@ -629,7 +638,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   ] as [number, number, number][]) {
     const palm = createCoconutPalm(h, textures);
     palm.position.set(cx, 0, cz);
-    group.add(palm);
+    addRigid(palm);
   }
 
   // Rural paddy fields in the open lowland stretches behind the village road
@@ -736,6 +745,7 @@ export function buildPrologueLevel(deps: LevelBuilderDeps): LevelBuildResult {
   ];
   const maleVillagerInteractable = interactables[interactables.length - 1];
 
+  group.userData.rigidBatchesRemoved = batchesRemoved;
   return {
     group,
     spawnPos: new THREE.Vector3(-34.2, 0, 0.2),

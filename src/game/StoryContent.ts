@@ -808,4 +808,10 @@ export const AREA_LOCATIONS: AreaLocationDef[] = [
     title: { bn: 'প্রাচীন বটতলা', en: 'The Ancient Banyan Tree' },
     subtitle: { bn: 'শেষ ডাক ও চূড়ান্ত সিদ্ধান্ত', en: 'The Final Confrontation' },
   },
+  {id:"loc_ch2_banyan",chapter:"chapter2",minX:24,maxX:45,title:{bn:"বটগাছ ও পরিত্যক্ত চায়ের দোকান",en:"Banyan Roots & Abandoned Tea Stall"},subtitle:{bn:"পুরোনো বেঞ্চে কেউ আর বসে না",en:"The old bench stands empty"}},
+  {id:"loc_ch2_sanctuary",chapter:"chapter2",minX:99,maxX:112,title:{bn:"বনের প্রহরীর আশ্রয়",en:"Forest Watch-Shed"},subtitle:{bn:"ঘন অন্ধকারে উষ্ণ হারিকেন",en:"Warm lanterns in the darkness"}},
+  {id:"loc_ch3_shrine",chapter:"chapter3",minX:30,maxX:41,title:{bn:"পুকুরপাড়ের পাথরের বেদি",en:"Stone Plinth by the Pond"},subtitle:{bn:"নিস্তব্ধ পানিতে অস্বাভাবিক আলো",en:"An uncanny light in still water"}},
+  {id:"loc_ch3_walkway",chapter:"chapter3",minX:47,maxX:67,title:{bn:"ভাঙা বাঁশের সাঁকো",en:"Damaged Bamboo Walkway"},subtitle:{bn:"ভেজা বাঁশের নিচে কালো পানি",en:"Dark water beneath the wet bamboo"}},
+  {id:"loc_ch5_corridor",chapter:"chapter5",minX:20,maxX:52,title:{bn:"প্রতিধ্বনির দালান",en:"Echoing Mansion Corridor"},subtitle:{bn:"চেনা তৈলচিত্র, অচেনা নীরবতা",en:"A familiar portrait, an unfamiliar silence"}},
+  {id:"loc_ch6_bridge",chapter:"chapter6",minX:46,maxX:58,title:{bn:"ঝড়ের মধ্যে ভাঙা সাঁকো",en:"The Storm Bridge"},subtitle:{bn:"বাতাস ও কালো জলের গর্জন",en:"Howling wind and black water"}},
 ];

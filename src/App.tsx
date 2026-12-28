@@ -88,6 +88,7 @@ const INITIAL_HUD: HUDSnapshot = {
   isSitting: false,
   activeFlashback: null,
   locationBanner: null,
+  locationSubtitle: null,
   currentChapterFailures: 0,
   assistActive: false,
   canSkipLevel: false,

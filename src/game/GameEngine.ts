@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import {sceneLightPalette,discoveryQuietSeconds} from './AtmosphereProfile';
+import {completeEvidence,endingForChoice} from './StoryDecision';
+import {closestOptionalInspection} from './AmbientDiscovery';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -71,6 +74,7 @@ import {
   UmbrellaVisualState,
 } from './types';
 import { WeatherSystem } from './WeatherSystem';
+import { renderPixelRatio, simulationFrame, renderIntervalMs, usesBloom } from './PerformanceBudget';
 import { VoiceAudioEngine } from '../voice/VoiceAudioEngine';
 
 function detectSoftwareWebGL(): boolean {
@@ -96,6 +100,8 @@ export class GameEngine {
   private renderer: THREE.WebGLRenderer | null = null;
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
+  private environmentTarget: THREE.WebGLRenderTarget | null = null;
+  private blockedFrameDrawn = false;
   private scene: THREE.Scene;
   private cameraCtrl: CameraController;
   private textures: ProceduralTextureSet | null = null;
@@ -163,8 +169,10 @@ export class GameEngine {
   private flashbackBaseHemiIntensity = 0.6;
   private flashbackBaseMoonColor = 0x82a7cf;
   private locationBanner: LocalizedText | null = null;
+  private locationSubtitle: LocalizedText | null = null;
   private locationBannerTimer = 0;
   private visitedLocations = new Set<string>();
+  private inspectedAtmosphere = new Set<string>();
   private activeChapterHint: LocalizedText | null = null;
   private chapterHintTimer = 0;
   private photoMode = false;
@@ -370,10 +378,16 @@ export class GameEngine {
         this.emitHUD();
       });
 
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
-      this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-      this.scene.environmentIntensity = 0.18;
-      pmrem.dispose();
+      // Software targets do not need an expensive HDR environment convolution at startup.
+      if (!this.isSoftwareGl) {
+        const pmrem = new THREE.PMREMGenerator(this.renderer);
+        const room = new RoomEnvironment();
+        this.environmentTarget = pmrem.fromScene(room, 0.04);
+        this.scene.environment = this.environmentTarget.texture;
+        this.scene.environmentIntensity = 0.18;
+        room.dispose();
+        pmrem.dispose();
+      }
 
       if (!this.isSoftwareGl) {
         this.setupPostProcessing(w, h);
@@ -484,6 +498,16 @@ export class GameEngine {
             drawCalls: this.renderer?.info.render.calls ?? 0,
             triangles: this.renderer?.info.render.triangles ?? 0,
             isSoftwareGl: this.isSoftwareGl,
+            effectiveQuality: this.resolveEffectiveQuality(),
+            pixelRatio: this.renderer?.getPixelRatio() ?? 0,
+            canvasWidth: this.renderer?.domElement.width ?? 0,
+            canvasHeight: this.renderer?.domElement.height ?? 0,
+            elapsed: this.elapsed,
+            textures: this.renderer?.info.memory.textures ?? 0,
+            geometries: this.renderer?.info.memory.geometries ?? 0,
+            rigidBatchesRemoved: this.currentLevel?.group.userData.rigidBatchesRemoved ?? 0,
+            chapterLight: { sky:this.hemiLight.color.getHexString(),key:this.moonLight.color.getHexString(),rim:this.rimLight.color.getHexString() },
+            locationSubtitle: this.locationSubtitle,
           }),
         };
       }
@@ -515,50 +539,56 @@ export class GameEngine {
       if (cores <= 4 || deviceMem <= 4) return 'low';
       return 'medium';
     }
-    // Capable desktop GPUs target High by default on Auto for balanced shaders, shadows & smooth FPS
-    if (cores >= 4) return 'high';
+    // Core count alone does not indicate GPU strength. Start balanced; High/Cinema remain opt-in.
     return 'medium';
   }
 
+  private disposePostProcessing(): void {
+    if (this.composer) {
+      for (const pass of this.composer.passes) pass.dispose();
+      this.composer.dispose();
+    }
+    this.composer = null;
+    this.bloomPass = null;
+  }
+
   private setupPostProcessing(w: number, h: number): void {
-    if (!this.renderer || this.isSoftwareGl) return;
+    if (!this.renderer || this.isSoftwareGl || !usesBloom(this.resolveEffectiveQuality())) {
+      this.disposePostProcessing();
+      return;
+    }
+    const quality = this.resolveEffectiveQuality();
     try {
-      const effQuality = this.resolveEffectiveQuality();
-      this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(w, h, { samples: effQuality === 'low' ? 0 : 4, type: THREE.HalfFloatType }));
-      this.composer.addPass(new RenderPass(this.scene, this.cameraCtrl.camera));
-      this.bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2))),
-        effQuality === 'cinematic' ? 0.34 : effQuality === 'high' ? 0.28 : 0.2,
-        0.44,
-        0.84,
-      );
-      this.bloomPass.enabled = effQuality !== 'low';
-      this.composer.addPass(this.bloomPass);
-      this.composer.addPass(new OutputPass());
+      if (!this.composer) {
+        // Offscreen MSAA combined with bloom is expensive on integrated GPUs.
+        // Renderer antialiasing still applies to direct Low/Medium rendering.
+        this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(w, h, { samples: 0, type: THREE.HalfFloatType }));
+        this.composer.addPass(new RenderPass(this.scene, this.cameraCtrl.camera));
+        this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.28, 0.44, 0.84);
+        this.composer.addPass(this.bloomPass);
+        this.composer.addPass(new OutputPass());
+      }
+      if (this.bloomPass) this.bloomPass.strength = quality === 'cinematic' ? 0.34 : 0.28;
+      this.composer.setPixelRatio(this.renderer.getPixelRatio());
+      this.composer.setSize(w, h);
+      // Bloom is low-frequency light; smaller buffers preserve the look without full-res blur.
+      const ratio = this.renderer.getPixelRatio() * 0.65;
+      this.bloomPass?.setSize(Math.max(1, Math.floor(w * ratio)), Math.max(1, Math.floor(h * ratio)));
     } catch {
-      this.composer = null;
-      this.bloomPass = null;
+      this.disposePostProcessing();
     }
   }
 
   private applyPixelRatio(): void {
     if (!this.renderer) return;
-    const effQuality = this.resolveEffectiveQuality();
-    const isTouch = this.isTouchHardware();
-    const mobileCap =
-      effQuality === 'low'
-        ? 1.0
-        : effQuality === 'medium'
-          ? 1.25
-          : effQuality === 'high'
-            ? 1.5
-            : 1.75;
-    const maxAllowedDpr = isTouch ? mobileCap : 2.0;
-    const baseDpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxAllowedDpr);
-    const qualityMult =
-      effQuality === 'low' ? 0.8 : effQuality === 'medium' ? 0.94 : effQuality === 'high' ? 1.0 : 1.05;
-    const pr = Math.min(maxAllowedDpr, Math.max(0.5, baseDpr * this.settings.resolutionScale * qualityMult));
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : pr);
+    const w = Math.max(1, this.lastViewportW || this.container.clientWidth);
+    const h = Math.max(1, this.lastViewportH || this.container.clientHeight);
+    const ratio = renderPixelRatio({
+      width: w, height: h, dpr: window.devicePixelRatio || 1,
+      resolutionScale: this.settings.resolutionScale,
+      quality: this.resolveEffectiveQuality(), touch: this.isTouchHardware(), software: this.isSoftwareGl,
+    });
+    if (Math.abs(this.renderer.getPixelRatio() - ratio) > 0.001) this.renderer.setPixelRatio(ratio);
   }
 
   public updateSettings(next: GameSettings): void {
@@ -568,9 +598,12 @@ export class GameEngine {
       this.difficulty = next.difficulty;
       this.nightmareMode = next.difficulty === 'nightmare';
     }
-    if (next.graphics !== 'low') {
+    if (prevGraphics !== next.graphics) {
       this.adaptiveLowQuality = false;
+      this.fpsLowWarning = false;
+      this.lowFpsTimer = 0;
     }
+    this.blockedFrameDrawn = false;
     SaveManager.saveSettings(this.settings);
     this.input.touchSensitivity = next.touchSensitivity;
     this.audio.applySettings(next);
@@ -583,10 +616,7 @@ export class GameEngine {
       this.applyPixelRatio();
       this.renderer.shadowMap.enabled = !this.isSoftwareGl && effQuality !== 'low';
     }
-    if (this.bloomPass) {
-      this.bloomPass.enabled = !this.isSoftwareGl && effQuality !== 'low';
-      this.bloomPass.strength = effQuality === 'cinematic' ? 0.34 : effQuality === 'high' ? 0.28 : 0.2;
-    }
+    this.setupPostProcessing(this.lastViewportW, this.lastViewportH);
     if (prevGraphics !== next.graphics && this.gameState === 'MENU') {
       this.loadMenuScene();
     }
@@ -785,14 +815,20 @@ export class GameEngine {
     this.weather.attachToScene(this.scene, quality, this.textures);
   }
 
+  private applyScenePalette(chapter: ChapterId | 'menu'): void {
+    const p=sceneLightPalette(chapter);
+    this.hemiLight.color.setHex(p.sky);this.hemiLight.groundColor.setHex(p.ground);
+    this.moonLight.color.setHex(p.key);this.rimLight.color.setHex(p.rim);
+    this.hemiLight.intensity=p.fillIntensity;this.moonLight.intensity=p.keyIntensity;this.rimLight.intensity=p.rimIntensity;
+  }
+
   public loadMenuScene(): void {
     if (!this.textures) return;
     this.clearScene();
     const isLow = this.resolveEffectiveQuality() === 'low';
     this.addSceneBaseRig();
 
-    this.hemiLight.intensity = 0.68;
-    this.moonLight.intensity = 1.05;
+    this.applyScenePalette('menu');
 
     const menuObj = buildMenuScene(this.scene, this.textures, isLow);
     this.menuSceneObj = menuObj;
@@ -1341,7 +1377,9 @@ export class GameEngine {
     this.dialogueController.setCompletedSequences(save.completedDialogueIds ?? []);
     this.triggeredEvents.clear();
     this.visitedLocations.clear();
+    this.inspectedAtmosphere.clear();
     this.locationBanner = null;
+    this.locationSubtitle = null;
     this.locationBannerTimer = 0;
     this.activeChapterHint = null;
     this.chapterHintTimer = 0;
@@ -1414,6 +1452,7 @@ export class GameEngine {
         break;
     }
 
+    this.applyScenePalette(this.chapter);
     this.flashbackBaseHemiIntensity = this.hemiLight.intensity;
     this.flashbackBaseMoonColor = this.moonLight.color.getHex();
     this.weather.setConfig(this.scene, this.currentLevel.weather);
@@ -2468,6 +2507,7 @@ export class GameEngine {
   }
 
   public solvePuzzle(puzzleId: ActivePuzzle['id'], choice: string): { success: boolean; feedback: LocalizedText } {
+    if(this.activePuzzle?.id!==puzzleId)return {success:false,feedback:{bn:'ধাঁধাটি এখন আর সক্রিয় নেই।',en:'This puzzle is no longer active.'}};
     // 1. Ch 1 Clay Pot Symbol Seal
     if (puzzleId === 'clay_pot_key') {
       if (choice === 'moon-bamboo-rain') {
@@ -2784,6 +2824,8 @@ export class GameEngine {
 
     // 9. Ch 6 Phase 3: Final Confrontation Decision -> 3 Complete Endings!
     if (puzzleId === 'final_decision') {
+      const resolvedEnding=endingForChoice(choice,this.hasCompleteEvidence());
+      if(!resolvedEnding)return {success:false,feedback:{bn:'সত্য প্রকাশের জন্য সব প্রমাণ লাগবে। অন্য সিদ্ধান্ত বেছে নাও।',en:'That decision is not available. Collect all the evidence or choose another option.'}};
       this.activePuzzle = null;
       this.flags.completedFinalEscape = true;
       this.enemy?.configure({ active: false, state: 'DORMANT', x: 0, z: -20 });
@@ -2793,7 +2835,7 @@ export class GameEngine {
         this.grantAchievement('never_answer');
       }
 
-      if (choice === 'truth' && this.hasCompleteEvidence()) {
+      if (resolvedEnding === 'secret') {
         this.flags.finalChoice = 'truth';
         this.audio.setMusicState('secret_ending');
         this.triggerEnding({
@@ -2813,7 +2855,7 @@ export class GameEngine {
         return { success: true, feedback: { bn: 'ভুলে যাওয়া সত্য উন্মোচিত হয়েছে।', en: 'The Forgotten Truth unveiled.' } };
       }
 
-      if (choice === 'reject') {
+      if (resolvedEnding === 'good') {
         this.flags.finalChoice = 'reject';
         this.audio.setMusicState('good_ending');
         this.triggerEnding({
@@ -2859,13 +2901,7 @@ export class GameEngine {
   }
 
   private hasCompleteEvidence(): boolean {
-    return (
-      this.flags.foundMayaPhoto &&
-      this.flags.foundMayaBracelet &&
-      this.flags.foundMissingRecords &&
-      this.flags.foundMayaFinalDiary &&
-      this.flags.foundZamindarChronicle
-    );
+    return completeEvidence(this.flags);
   }
 
   private triggerEnding(ending: EndingInfo): void {
@@ -2998,6 +3034,16 @@ export class GameEngine {
   }
 
   private handleInteract(id: string): void {
+    if(id.startsWith('ambient_')){
+      if(!this.player)return;
+      const d=closestOptionalInspection(this.chapter,this.player.position.x,this.player.position.z,this.inspectedAtmosphere,Boolean(this.player.isHiding||this.nearbyHidingSpot||this.enemy?.state==='CHASING'||this.enemy?.state==='AMBUSH_WARNING'));
+      if(d?.id!==id)return;
+      this.inspectedAtmosphere.add(id);
+      this.player.triggerInteractAnim();
+      this.showNotification(d.note);
+      this.horrorDirector.easeForDiscovery(discoveryQuietSeconds(this.settings.reducedHorrorIntensity));
+      return;
+    }
     this.player?.triggerInteractAnim();
 
     switch (id) {
@@ -3021,6 +3067,7 @@ export class GameEngine {
       case 'prologue_teastall': {
         this.queueDialogue([
           {
+            id: 'rahim_pro_tea_01',
             speaker: { bn: 'রহিম চাচা (চা দোকানি)', en: 'Rahim Uncle (Tea Stall Keeper)' },
             text: {
               bn: 'আরে আরিফ বাবা! কত বছর পর আইলা। বসো, এক কাপ গরম চা দেই—রাস্তার ধকলটা কাটুক।',
@@ -3029,6 +3076,7 @@ export class GameEngine {
             duration: 5.0,
           },
           {
+            id: 'rahim_pro_tea_02',
             speaker: { bn: 'রহিম চাচা (চা দোকানি)', en: 'Rahim Uncle (Tea Stall Keeper)' },
             text: {
               bn: 'তবে বাবা, চা খাইয়াই দাদির বাড়ি যাইও। সন্ধ্যার পর এই রাস্তায় আর কেউ থাকে না... দোকানও বন্ধ কইরা দিমু।',
@@ -4155,6 +4203,11 @@ export class GameEngine {
         };
       }
     }
+    // Optional atmosphere must never mask a story item, puzzle or hiding interaction.
+    if(!closest && !this.nearbyHidingSpot && !this.player.isHiding){
+      const d=closestOptionalInspection(this.chapter,this.player.position.x,this.player.position.z,this.inspectedAtmosphere,Boolean(this.enemy?.state==='CHASING'||this.enemy?.state==='AMBUSH_WARNING'||this.dialogueController.isActive()));
+      if(d){closest={id:d.id,label:d.label,canInteract:true};closestX=d.x;}
+    }
     return { hint: closest, worldX: closestX };
   }
 
@@ -4169,34 +4222,34 @@ export class GameEngine {
     }
 
     const now = performance.now();
-    // Throttle rendering when paused or blocked by portrait orientation prompt so mobile GPU cools down
-    if (this.gameState === 'PAUSED' || this.orientationPaused) {
-      if (now - this.lastRenderTime >= 110) {
+    // No ongoing GPU work while gameplay is frozen or a new scene is loading.
+    if (this.gameState === 'PAUSED' || this.orientationPaused || this.gameState === 'LOADING') {
+      if (!this.blockedFrameDrawn && this.gameState !== 'LOADING') {
         this.lastRenderTime = now;
         this.renderFrame();
+        this.blockedFrameDrawn = true;
       }
       this.lastTime = now;
-      this.frameId = window.setTimeout(this.tick, 100);
+      this.frameId = window.setTimeout(this.tick, 65);
       return;
     }
+    this.blockedFrameDrawn = false;
 
-    // Optional 30 FPS pacing on mobile touch devices for thermal/battery efficiency
     const isTouch = this.isTouchHardware();
-    if (!this.isSoftwareGl && isTouch && this.settings.mobileFpsTarget === 30) {
-      if (now - this.lastRenderTime < 31) {
-        this.frameId = requestAnimationFrame(this.tick);
-        return;
-      }
+    const interval = renderIntervalMs(this.gameState === 'MENU', isTouch, this.settings.mobileFpsTarget, this.isSoftwareGl);
+    if (now - this.lastRenderTime < interval) {
+      this.frameId = requestAnimationFrame(this.tick);
+      return;
     }
 
     const rawDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
     this.lastRenderTime = now;
-    const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
-    this.elapsed += dt;
+    const { duration: dt, count, step } = simulationFrame(rawDt);
     if (rawDt > 0.001) {
       const instFps = Math.min(144, 1 / rawDt);
-      this.smoothedFps = this.smoothedFps * 0.92 + instFps * 0.08;
+      const weight = 1 - Math.exp(-rawDt / 0.5);
+      this.smoothedFps += (instFps - this.smoothedFps) * weight;
     }
 
     if (this.adaptiveCooldown > 0) {
@@ -4206,6 +4259,7 @@ export class GameEngine {
     const fpsDropThreshold = isTouch && this.settings.mobileFpsTarget === 30 ? 0.072 : 0.055;
     if (
       !this.isSoftwareGl &&
+      this.settings.graphics === 'auto' &&
       this.gameState === 'PLAYING' &&
       this.resolveEffectiveQuality() !== 'low' &&
       this.adaptiveCooldown <= 0
@@ -4219,43 +4273,34 @@ export class GameEngine {
           this.adaptiveLowQuality = true;
           this.applyPixelRatio();
           if (this.renderer) this.renderer.shadowMap.enabled = false;
-          if (this.bloomPass) this.bloomPass.enabled = false;
+          this.disposePostProcessing();
         }
       } else {
         this.lowFpsTimer = Math.max(0, this.lowFpsTimer - dt * 0.5);
       }
     }
 
-    this.stepSimulation(dt);
+    // Physics/game timers receive bounded substeps instead of slowing down to 50ms
+    // of game time per slow frame. Never advance hidden/paused time.
+    let simulated = 0;
+    for (let i = 0; i < count; i++) {
+      if (this.isSimulationBlocked()) break;
+      this.elapsed += step;
+      this.stepSimulation(step);
+      simulated += step;
+    }
+    // Foliage only has absolute-time visual animation, no collision/state logic.
+    // Upload wind, fireflies and mist once per render, not once per physics substep.
+    if(simulated>0 && !this.isSimulationBlocked())this.updateFrameFoliage(simulated);
     this.renderFrame();
 
-    if (this.isSoftwareGl) {
-      this.afterDraw(this.tick);
-    } else {
-      this.frameId = requestAnimationFrame(this.tick);
-    }
+    // WebGL sync fences can remain unsignalled for seconds on software drivers.
+    // A single animation-frame loop lets the browser pace command submission.
+    this.frameId = requestAnimationFrame(this.tick);
   };
 
-  private afterDraw(cb: () => void): void {
-    if (!this.renderer || this.disposed) return;
-    try {
-      const gl = this.renderer.getContext() as WebGL2RenderingContext;
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      const poll = () => {
-        if (this.disposed) return;
-        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (state === gl.UNSIGNALED) {
-          this.frameId = window.setTimeout(poll, 5);
-        } else {
-          if (sync) gl.deleteSync(sync);
-          this.frameId = window.setTimeout(cb, 80);
-        }
-      };
-      this.frameId = window.setTimeout(poll, 5);
-    } catch {
-      this.frameId = window.setTimeout(cb, 90);
-    }
+  private isSimulationBlocked(): boolean {
+    return this.gameState === 'PAUSED' || this.gameState === 'LOADING' || this.orientationPaused || document.hidden || this.contextLost;
   }
 
   private stepSimulation(dt: number): void {
@@ -4279,6 +4324,7 @@ export class GameEngine {
       this.locationBannerTimer -= dt;
       if (this.locationBannerTimer <= 0) {
         this.locationBanner = null;
+        this.locationSubtitle = null;
         this.emitHUD();
       }
     }
@@ -4303,7 +4349,6 @@ export class GameEngine {
         this.menuSceneObj.revealSilhouette(1.0);
         this.audio.playThunder();
       }
-      this.menuSceneObj.foliage?.update(this.elapsed, this.weather.config.windStrength);
       this.menuSceneObj.update?.(dt, this.elapsed, this._zeroVec, this.flags);
       if (this.skyDome && this.skyUniforms) {
         this.skyDome.position.x = this.menuSceneObj.menuCameraPos.x;
@@ -4321,7 +4366,6 @@ export class GameEngine {
     if (this.gameState === 'CUTSCENE' && this.activeCutscene) {
       this.activeCutscene.elapsed += dt;
       this.weather.update(dt, this.player?.position.x ?? 0, this.elapsed, this.settings.reducedFlashing);
-      this.currentLevel?.foliage?.update(this.elapsed, this.weather.config.windStrength);
       this.currentLevel?.update?.(dt, this.elapsed, this.player?.position ?? this._zeroVec, this.flags);
       this.audio.update(dt, 0);
       if (this.activeCutscene.elapsed >= this.activeCutscene.duration && !this.voiceEngine.isMainSpeaking()) {
@@ -4586,6 +4630,8 @@ export class GameEngine {
     // Location title banners as Arif discovers new landmarks
     for (const loc of AREA_LOCATIONS) {
       if (
+        !totalInputBlock && !this.dialogueController.isActive() && !this.notification && !this.locationBanner &&
+        !inDangerChase && !this.player.isHiding &&
         loc.chapter === this.chapter &&
         !this.visitedLocations.has(loc.id) &&
         px >= loc.minX &&
@@ -4593,7 +4639,9 @@ export class GameEngine {
       ) {
         this.visitedLocations.add(loc.id);
         this.locationBanner = loc.title;
-        this.locationBannerTimer = 4.2;
+        this.locationSubtitle = loc.subtitle;
+        this.locationBannerTimer = 4.8;
+        this.horrorDirector.easeForDiscovery(discoveryQuietSeconds(this.settings.reducedHorrorIntensity));
         this.emitHUD();
         break;
       }
@@ -4786,7 +4834,6 @@ export class GameEngine {
     }
 
     // Update level objects & foliage (including near-camera foreground silhouette fade)
-    this.currentLevel.foliage?.update(this.elapsed, this.weather.config.windStrength, px);
     this.currentLevel.update?.(dt, this.elapsed, this.player.position, this.flags);
 
     // Interactive Hiding Spots & Story Interactables (locked cleanly while blocking dialogue is active!)
@@ -4874,9 +4921,15 @@ export class GameEngine {
     this.input.endFrame();
   }
 
+  private updateFrameFoliage(dt: number): void {
+    const wind=this.weather.config.windStrength;
+    if(this.gameState==='MENU')this.menuSceneObj?.foliage?.update(this.elapsed,wind,undefined,dt);
+    else if(this.gameState==='PLAYING'||this.gameState==='CUTSCENE')this.currentLevel?.foliage?.update(this.elapsed,wind,this.gameState==='PLAYING'?this.player?.position.x:undefined,dt);
+  }
+
   private renderFrame(): void {
     if (!this.renderer) return;
-    if (!this.isSoftwareGl && this.composer && this.resolveEffectiveQuality() !== 'low') {
+    if (!this.isSoftwareGl && this.composer && usesBloom(this.resolveEffectiveQuality())) {
       this.composer.render();
     } else {
       this.renderer.render(this.scene, this.cameraCtrl.camera);
@@ -4938,6 +4991,7 @@ export class GameEngine {
       isSitting: this.player?.posture === 'sitting',
       activeFlashback: this.activeFlashback ? { ...this.activeFlashback } : null,
       locationBanner: this.locationBanner,
+      locationSubtitle: this.locationSubtitle,
       currentChapterFailures: currentFails,
       assistActive: this.assistActive,
       canSkipLevel: currentFails >= 3,
@@ -4991,10 +5045,8 @@ export class GameEngine {
     }
     this.renderer.setSize(w, h, false);
     this.applyPixelRatio();
-    if (this.composer) this.composer.setSize(w, h);
-    if (this.bloomPass) {
-      this.bloomPass.resolution.set(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
-    }
+    this.setupPostProcessing(w, h);
+    this.blockedFrameDrawn = false;
   }
 
   private handleVisibilityChange(): void {
@@ -5040,7 +5092,9 @@ export class GameEngine {
     this.weather.dispose();
     this.clearScene();
     this.textures?.dispose();
-    this.composer?.dispose();
+    this.disposePostProcessing();
+    this.environmentTarget?.dispose();
+    this.environmentTarget = null;
     this.renderer?.dispose();
   }
 }

@@ -122,6 +122,9 @@ function mapSpeakerIdentity(speakerBn: string, speakerEn: string, isWhisper?: bo
   if (bn.includes('মাঝি') || en.includes('boatman')) {
     return { speaker: 'boatman' };
   }
+  if (bn.includes('রহিম চাচা') || en.includes('tea stall keeper')) {
+    return { speaker: 'villager_elder' };
+  }
   if (bn.includes('আরিফ') || en.includes('arif')) {
     return { speaker: 'arif' };
   }
@@ -322,6 +325,7 @@ export async function discoverAllDialogues(): Promise<VoiceManifestEntry[]> {
       const isChase = ctx.includes('gate_lock') || ctx.includes('pond_reflection') || ctx.includes('final_illusion');
 
       rawList.push({
+        customId: ctx.includes('teastall') ? (extractStringProp(objStr, 'id') || undefined) : undefined,
         speaker: mapped.speaker,
         imitating: mapped.imitating,
         displaySpeakerBn: speakerObj.bn,
@@ -1040,7 +1044,7 @@ async function listDiskMp3Files(dir: string): Promise<string[]> {
 }
 
 export async function auditVoiceAssets(): Promise<VoiceAuditReport> {
-  const manifest = await scanAndSyncManifest();
+  const manifest = await scanAndSyncManifest(false);
   const seenIds = new Set<string>();
   const registeredPaths = new Set<string>();
   const duplicateIds: string[] = [];
@@ -1208,7 +1212,7 @@ export function resolveSafeVoiceFilePath(entry: VoiceManifestEntry): string {
  * Reconciles freshly discovered dialogues with any existing voice-manifest.json
  * and on-disk MP3 files so already-generated assets are preserved via contentHash!
  */
-export async function scanAndSyncManifest(): Promise<VoiceManifest> {
+export async function scanAndSyncManifest(persist = true): Promise<VoiceManifest> {
   const discovered = await discoverAllDialogues();
   const existing = await loadManifest();
   const existingMap = new Map<string, VoiceManifestEntry>();
@@ -1295,7 +1299,7 @@ export async function scanAndSyncManifest(): Promise<VoiceManifest> {
     stats: computeManifestStats(merged),
     entries: merged,
   };
-  await saveManifest(manifest);
+  if (persist) await saveManifest(manifest);
   return manifest;
 }
 

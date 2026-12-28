@@ -1,0 +1,49 @@
+# NISHI recovery — Phase A (2026-12-28)
+
+Base: `234053a` (v5.7). Preserve the campaign, original art, recorded voices, and save schema.
+
+## Findings and changes
+- npm install failed due to the unused root esbuild 0.25 peer conflicting with Vite 8. Removed the unused direct dep; npm and regenerated Bun locks.
+- Software WebGL used a fence poll and an artificial 80 ms delay. Baseline headless Chromium menu and chapter 2 reported a stale 60 FPS while draw stats remained unchanged. The first candidate with a shorter fence still frequently stalled. Final candidate uses browser rAF only (30 FPS pacing for software/menu/mobile battery mode), a 230,400-pixel software target, bounded simulation substeps, honest elapsed-time FPS smoothing, no expensive room PMREM on software.
+- Balanced auto quality starts at Medium; high/cinematic preserve bloom with reduced blur size and no offscreen multisampling. Low/Medium use direct rendering; auto downgrade only applies to Auto. Pause/load no continuous redraw.
+- 10 runtime portraits converted from original PNG to WebP at up to 720x960: 18,777,106 -> 302,168 bytes (98.4% smaller). Originals retained.
+- Chapter audio prefetch limited to six chapter lines, two at a time; cache capped at 24 with LRU; no obsolete decode loops across chapters.
+- Dialogue scanner previously assigned two new tea-stall lines the old narrator IDs, making valid narration appear missing. Stable explicit IDs `rahim_pro_tea_01/02` + elder voice Charon restore 101/103 generated lines. Two actual new lines pending. Keep the unused old Arif recording intact; do not mislabel it as either new line. Audit is read-only. Voice engine uses exact matching, never stale IDs for edited text.
+- Original 102 MP3s all had valid MP3 metadata and byte sizes; the source manifest contentHash represents text/voice/style, not file bytes.
+
+## Validation
+- Initial build and TypeScript pass after dependency repair. Five pure performance budget tests pass.
+- Headless browser: original software development menu and chapter2 loaded but draw stats stalled. Final candidate loads and draws every scene, no JS page errors. CPU-only software renderer is still very slow/variable, and is NOT representative of a physical GPU or phone. Do not claim target FPS reached. Logs in the checkpoint.
+- In progress: improve software/low-GPU rendering (safe static meshes/materials and reduced visual complexity), real gameplay path, controls, 3 endings, save/load, mobile test and production HTTP, two actual dialogue recordings, release QA. Existing photographic reference PNGs and procedural rigs are not external imported GLB models.
+
+## Phase B checkpoint — rigid-prop batching
+- Added explicit per-prop opaque static mesh batching with transforms converted into root-local geometry, preserving materials, UVs, shadow flags, layers, and triangle geometry. Leaves dynamic characters, boats, custom shader, transparent and independently animated materials/meshes unmodified. Kashful clump continues root-only wind motion; helpers skip imported tin-house replacements.
+- Prologue software WebGL replay, 960x540 viewport / 640x360 canvas, same browser package and starting ghat position: Phase A sample 581 draw calls, 658 geometries, 3 instantaneous-smoothed FPS; Phase B sample 368 draw calls (-36.7%), 424 geometries (-35.6%), 10 FPS. 910 redundant rigid pieces batched scene-wide. Camera/frustum samples have slightly different triangle counts, so FPS is illustrative only, not a controlled hardware benchmark.
+- Eight tests (five performance + three geometry invariants), TypeScript and production build passed. Both browser scene samples loaded with no JS errors. Screenshot capture timed out on baseline software WebGL, so visual equivalence at runtime and real keyboard movement, normal path/three endings and physical hardware FPS remain to be tested. Continue testing and apply conservative batching to other static props where useful.
+- User TTS: first Charon clip generated in AI Studio, but browser download timeout. No new clip integrated; two pending lines remain.
+
+## Phase B2 candidate — additional chapters, 13:48 Dhaka
+- Enabled the same audited per-prop batching in Chapters 1–6 only on rigid bedding, mat, fence, stove, bridge/dock, abandoned bicycle, school and stone pillars. No gate, puzzle objects, actor, imported models, foliage, water, hide markers or collision logic changed.
+- Twelve real procedural factory configurations independently checked via `node --import tsx scripts/verify-static-props.ts`: 202 redundant rigid mesh pieces eliminated across the tested samples; exact triangle count, material/shadow partitions and transformed bounds retained. The full chapter count depends on repeated placements. Existing eight tests, TypeScript and production build passed.
+- Actual browser scene/keyboard QA in progress. No runtime FPS claim yet.
+
+## Phase C1 — exploration + cinematic atmosphere, 14:49 Dhaka
+- Distinct menu and seven chapter lighting palettes reuse the same existing three lights, resetting color between scenes (prevents lingering dawn/flashback tint). Modest readable fill light in dark chapters; no extra shadow passes. Original cutscene and ending lighting still intentionally override palette.
+- Rendered bilingual subtitle under location title; six new landmarks in existing forest, pond, mansion and storm environments (18 total). Discovery banners wait for available input and avoid chases, hiding and story notifications. Brief discovery breathing space and fear-dependent ambient scare throttle; core story scares, enemy AI and puzzles unchanged.
+- Replaced crude rectangular window shadow/water anomaly with curved original human silhouette geometry; phantom cloth shape has modest triangle count. No new copyrighted material.
+- TypeScript, 11 automated tests, 12 actual rigid prop configurations (202 pieces across examples), build and voice audit passed. New save/recap script verified all seven chapter saves, legacy migration, corrupt-save recovery, 18 nonoverlapping landmarks and all 3 profile ending unlock records. This is not a complete playable ending test.
+- Browser 480x270 viewport / 384x216 canvas: all Chapter 1–6 scenes reached PLAYING via dev replay, positive draw calls and no page errors. Direct D key moved Arif in Chapter 2 before and after C1 (-37.5 to -36.3 and -35.68). Real forest subtitle appeared. Per-chapter removed meshes 6/47/84/33/16/46; CPU software FPS samples 2–8 (not native). Both browser screenshot and synchronous canvas readback timed out; no visual-equivalence/screenshot claim. Candidate gameplay full normal path, puzzles, all endings and physical hardware still unverified.
+- Voice audit: 101/103 valid MP3s, 98.1%; pending rahim_pro_tea_01/02; 0 invalid or mismatched files. Google AI Studio session check again timed out. No new clips integrated.
+- Additional normal UI flow at 14:50: clicked New Game, independently verified primary v3 prologue_start save creation and actual playable boat sequence, reloaded page, clicked Continue, and resumed the primary save (not dev replay), no JS errors. This verifies start/save/resume, not full campaign.
+
+## Phase C2 — compact puzzle controls & render-only visual work
+- At 480x270, the real final-choice Bad Ending button was present but outside viewport: shared nishi-scroll-surface lacked overflow-y:auto. Added proper vertical scrolling and min-height:0 across all intended panels; puzzle dialog also has a semantic label. Re-tested actual Bad Ending button by scrolling and clicking; reached the ending screen and profile marked bad, no JS errors. Good choice had already succeeded on C1. Secret choice retest underway.
+- Foliage wind/fog/firefly and near-player foreground opacity updates now run once per rendered frame rather than once per physics substep; preserve visual fade with a time-adjusted blend. Invisible/indoor-excluded rain splash meshes skip drawing. No simulation/collision logic changed. Typecheck, 12 tests and build passed.
+- Actual Secret Ending choice (C2) reached profile unlock and ENDING screen after clicking the card at 480x270. Good/Bad/Secret selected via normal UI from synthetic final checkpoint; Bad/Secret ending screens verified, not all scenes of the full campaign.
+## Phase C3 — optional exploration and decision consistency
+- Five optional observations of existing props (wells, tea stall, broken dock, mansion pillar), bilingual labels and short notes. They only appear near the correct prop and when no story interaction or hiding spot takes priority; no evidence, inventory, required quest flags, or save format changes.
+- Prevent stale puzzle submissions and invalid secret-ending selections from invoking a fallback bad ending. All valid canonical choices preserved. TypeScript, 14 tests, and build pass.
+- Actual clay-pot puzzle from an isolated Chapter 1 checkpoint: E opened puzzle, wrong sequence kept puzzle open, correct Moon/Bamboo/Rain sequence unlocked key, actual E on rear door persisted chapter1_backyard and key. Optional inspection attempt at first location was masked by uncleared mandatory footprint prompt as designed; retest beyond the footprint after clearing it underway.
+- Optional yard-well inspection retest after required footprint clue cleared: loaded synthetic Chapter 1 save at x20/z-1.6; normal E produced the bilingual observation. No JS errors.
+- Final C3 production smoke: /, /health and voice manifest all HTTP 200; actual existing MP3 partial request returned 206 and 1024 bytes. Development QA helper absent from built JS.
+- This is a verified consolidated recovery/exploration milestone, not a claim of completed full campaign or native performance. All original assets and voices retained; remaining two recordings, full traversal/puzzle coverage, native visual/FPS and screenshot comparison still pending.

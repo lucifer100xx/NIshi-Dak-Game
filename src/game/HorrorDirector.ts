@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import {ambientScareAllowed} from './AtmosphereProfile';
+import {makePhantomBody,makePhantomShadow} from './PhantomVisuals';
 import { ChapterId, LocalizedText } from './types';
 
 /**
@@ -97,6 +99,11 @@ export class HorrorDirector {
     if (this.reflectionMesh) this.reflectionMesh.visible = false;
   }
 
+  public easeForDiscovery(seconds: number): void {
+    this.cooldown = Math.max(this.cooldown, seconds);
+    this.echoStepTimer = Math.max(this.echoStepTimer, seconds);
+  }
+
   public resetForChapter(scene: THREE.Scene, chapter: ChapterId, nightmareMode: boolean): void {
     this.cooldown = chapter === 'prologue' ? 24 : nightmareMode ? 9 : 14;
     this.checkpointGraceTimer = chapter === 'prologue' ? 0 : 7.5;
@@ -106,6 +113,8 @@ export class HorrorDirector {
     this.shadowTimer = 0;
     this.reflectionTimer = 0;
     this.echoStepPending = false;
+    this.lastStopTimer = 0;
+    this.echoStepTimer = 0;
     this.lastEventType = null;
 
     // Reusable eerie human silhouette (used for phantom_silhouette, tree_disappear, distant_watcher)
@@ -117,10 +126,10 @@ export class HorrorDirector {
       depthWrite: false,
     });
     this.phantomMat = darkMat;
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.3, 2.05, 8), darkMat);
-    body.position.y = 1.02;
+    const body = new THREE.Mesh(makePhantomBody(), darkMat);
     g.add(body);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 8, 8), darkMat);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 12, 10), darkMat);
+    head.scale.set(.93,1.16,.92);
     head.position.y = 2.18;
     g.add(head);
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0xcbe4ff, transparent: true, opacity: 0 });
@@ -143,7 +152,7 @@ export class HorrorDirector {
       depthWrite: false,
     });
     this.shadowMat = shadowMat;
-    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 2.45), shadowMat);
+    const shadow = new THREE.Mesh(makePhantomShadow(), shadowMat);
     shadow.visible = false;
     scene.add(shadow);
     this.shadowMesh = shadow;
@@ -156,7 +165,8 @@ export class HorrorDirector {
       depthWrite: false,
     });
     this.reflectionMat = reflMat;
-    const refl = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 1.9), reflMat);
+    const refl = new THREE.Mesh(makePhantomShadow(), reflMat);
+    refl.scale.set(.85,.78,1);
     refl.rotation.x = -Math.PI / 2;
     refl.visible = false;
     scene.add(refl);
@@ -272,6 +282,7 @@ export class HorrorDirector {
           !params.enemyChasing &&
           !params.isHiding &&
           !params.suppressDuringDialogue &&
+          ambientScareAllowed(params.fear,Boolean(params.reducedHorrorIntensity)) &&
           this.echoStepTimer <= 0 &&
           Math.random() < (params.nightmareMode ? 0.34 : 0.22)
         ) {
@@ -297,7 +308,8 @@ export class HorrorDirector {
       params.inSafeZone ||
       params.enemyChasing ||
       params.suppressDuringDialogue ||
-      params.isHiding
+      params.isHiding ||
+      !ambientScareAllowed(params.fear,Boolean(params.reducedHorrorIntensity))
     ) {
       return null;
     }

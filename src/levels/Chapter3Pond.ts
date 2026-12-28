@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batchStaticProp } from '../assets/StaticPropBatch';
 import {
   buildDistantHorizon,
   buildFireflies,
@@ -43,6 +44,12 @@ export function buildChapter3Level(deps: LevelBuilderDeps): LevelBuildResult {
   const effQuality = quality ?? (isLowGraphics ? 'low' : 'high');
   const group = new THREE.Group();
   scene.add(group);
+  // Only explicitly audited, rigid props. No actor, animated foliage, imported model, gate or puzzle mesh.
+  let batchesRemoved = 0;
+  const addRigid = (prop: THREE.Group) => {
+    group.add(prop);
+    batchesRemoved += batchStaticProp(prop).merged;
+  };
 
   collision.reset(
     { minX: -34, maxX: 84, minZ: -2.8, maxZ: 2.6 },
@@ -172,7 +179,7 @@ export function buildChapter3Level(deps: LevelBuilderDeps): LevelBuildResult {
   const dock = createBambooBridge(textures, 5.4, true);
   dock.rotation.y = Math.PI / 2;
   dock.position.set(4.5, -0.05, -4.4);
-  group.add(dock);
+  addRigid(dock);
 
   // Water-stained photo glowing faintly at the dock entrance
   const pondPhotoMesh = new THREE.Mesh(
@@ -405,7 +412,7 @@ export function buildChapter3Level(deps: LevelBuilderDeps): LevelBuildResult {
   // ===== DAMAGED BAMBOO ESCAPE WALKWAY (x = 47 to 67) =====
   const escapeWalkway = createBambooBridge(textures, 20.5, true);
   escapeWalkway.position.set(57, 0.15, 0);
-  group.add(escapeWalkway);
+  addRigid(escapeWalkway);
 
   // Guardrails on escape walkway
   collision.addCollider({
@@ -566,6 +573,8 @@ export function buildChapter3Level(deps: LevelBuilderDeps): LevelBuildResult {
       isAvailable: (f) => f.solvedReflectionPuzzle && !f.escapedPond,
     },
   ];
+
+  group.userData.rigidBatchesRemoved = batchesRemoved;
 
   return {
     group,

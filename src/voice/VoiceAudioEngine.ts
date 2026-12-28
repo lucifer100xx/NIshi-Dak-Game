@@ -98,7 +98,9 @@ export class VoiceAudioEngine {
   private reducedHorrorIntensity = false;
   private reducedLoudSounds = false;
   private activeChapter: ChapterId | 'global' = 'prologue';
-  private readonly maxCachedBuffers = 36;
+  private readonly maxCachedBuffers = 24;
+  private preloadGeneration = 0;
+  private disposed = false;
   private detectedBengaliVoice: SpeechSynthesisVoice | null = null;
   private lastPlayedId: string | null = null;
   private lastPlaybackMode: 'mp3' | 'speech_fallback' | 'subtitle_only' | 'none' = 'none';
@@ -206,38 +208,39 @@ export class VoiceAudioEngine {
   }
 
   public findEntry(id?: string, textBn?: string): VoiceManifestEntry | null {
-    if (id && this.byId.has(id)) return this.byId.get(id)!;
-    if (textBn) {
-      const norm = normalizeBn(textBn);
-      if (this.byTextBn.has(norm)) return this.byTextBn.get(norm)!;
-      for (const [key, entry] of this.byTextBn.entries()) {
-        if (norm.startsWith(key) || key.startsWith(norm)) {
-          return entry;
-        }
-      }
-    }
+    const byId = id ? this.byId.get(id) : undefined;
+    if (!textBn) return byId ?? null;
+    const norm = normalizeBn(textBn);
+    // A changed script must never play a different old recording just because its ID matches.
+    if (byId && normalizeBn(byId.textBn) === norm) return byId;
+    const exact = this.byTextBn.get(norm);
+    if (exact) return exact;
+    // Retain exact stable IDs for callers with no text, but prefer a clear fallback
+    // (browser speech/subtitles) over a wrong near-match when a line was edited.
     return null;
   }
 
   public preloadChapter(chapter: ChapterId): void {
     this.activeChapter = chapter;
-    // Evict decoded buffers from distant chapters to prevent mobile audio memory growth
-    if (this.manifest && this.bufferCache.size > this.maxCachedBuffers) {
-      for (const cachedId of Array.from(this.bufferCache.keys())) {
-        if (this.bufferCache.size <= this.maxCachedBuffers - 6) break;
-        const entry = this.byId.get(cachedId);
-        if (entry && entry.chapter !== chapter && entry.chapter !== 'global' && this.activeMain?.entry.id !== cachedId) {
-          this.bufferCache.delete(cachedId);
-        }
+    const generation = ++this.preloadGeneration;
+    // Keep the most relevant decoded voices, not every recording from past chapters.
+    for (const cachedId of this.bufferCache.keys()) {
+      const entry = this.byId.get(cachedId);
+      if (entry && entry.chapter !== chapter && entry.chapter !== 'global' &&
+          this.activeMain?.entry.id !== cachedId && this.activeAmbient?.entry.id !== cachedId) {
+        this.bufferCache.delete(cachedId);
       }
     }
-    void this.loadManifest().then(() => {
-      if (!this.manifest) return;
-      const targets = this.manifest.entries.filter(
-        (e) => e.status === 'generated' && (e.chapter === chapter || e.chapter === 'global'),
-      );
-      for (const entry of targets) {
-        void this.loadBuffer(entry);
+    void this.loadManifest().then(async () => {
+      if (!this.manifest || this.disposed || generation !== this.preloadGeneration) return;
+      // Two background decodes at a time, and only a small look-ahead.
+      // DialogueController preloads the next active line independently.
+      const targets = this.manifest.entries
+        .filter((e) => e.status === 'generated' && e.chapter === chapter)
+        .slice(0, 6);
+      for (let i = 0; i < targets.length; i += 2) {
+        if (this.disposed || generation !== this.preloadGeneration) return;
+        await Promise.all(targets.slice(i, i + 2).map((entry) => this.loadBuffer(entry)));
       }
     });
   }
@@ -277,9 +280,12 @@ export class VoiceAudioEngine {
   }
 
   private async loadBuffer(entry: VoiceManifestEntry): Promise<AudioBuffer | null> {
-    if (entry.status !== 'generated') return null;
-    if (this.bufferCache.has(entry.id)) {
-      return this.bufferCache.get(entry.id)!;
+    if (this.disposed || entry.status !== 'generated') return null;
+    const cached = this.bufferCache.get(entry.id);
+    if (cached) {
+      this.bufferCache.delete(entry.id);
+      this.bufferCache.set(entry.id, cached);
+      return cached;
     }
     if (this.loadingPromises.has(entry.id)) {
       return this.loadingPromises.get(entry.id)!;
@@ -294,15 +300,13 @@ export class VoiceAudioEngine {
         if (!res.ok) return null;
         const arrBuf = await res.arrayBuffer();
         if (arrBuf.byteLength < 256) return null;
-        const decoded = await ctx.decodeAudioData(arrBuf.slice(0));
-        if (this.bufferCache.size >= this.maxCachedBuffers) {
-          for (const oldKey of this.bufferCache.keys()) {
-            const oldEntry = this.byId.get(oldKey);
-            if (oldEntry && oldEntry.chapter !== this.activeChapter && this.activeMain?.entry.id !== oldKey) {
-              this.bufferCache.delete(oldKey);
-              break;
-            }
-          }
+        const decoded = await ctx.decodeAudioData(arrBuf);
+        if (this.disposed) return null;
+        while (this.bufferCache.size >= this.maxCachedBuffers) {
+          const evict = [...this.bufferCache.keys()].find((key) =>
+            this.activeMain?.entry.id !== key && this.activeAmbient?.entry.id !== key);
+          if (evict === undefined) break;
+          this.bufferCache.delete(evict);
         }
         this.bufferCache.set(entry.id, decoded);
         return decoded;
@@ -1196,6 +1200,8 @@ export class VoiceAudioEngine {
   }
 
   public dispose(): void {
+    this.disposed = true;
+    this.preloadGeneration++;
     this.stopAll();
     this.bufferCache.clear();
     this.loadingPromises.clear();

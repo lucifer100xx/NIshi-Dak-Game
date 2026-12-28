@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batchStaticProp } from '../assets/StaticPropBatch';
 import {
   buildDistantHorizon,
   buildFireflies,
@@ -40,6 +41,12 @@ export function buildChapter6Level(deps: LevelBuilderDeps): LevelBuildResult {
   const effQuality = quality ?? (isLowGraphics ? 'low' : 'high');
   const group = new THREE.Group();
   scene.add(group);
+  // Only explicitly audited, rigid props. No actor, animated foliage, imported model, gate or puzzle mesh.
+  let batchesRemoved = 0;
+  const addRigid = (prop: THREE.Group) => {
+    group.add(prop);
+    batchesRemoved += batchStaticProp(prop).merged;
+  };
 
   collision.reset(
     { minX: -34, maxX: 104, minZ: -3.4, maxZ: 3.0 },
@@ -110,7 +117,7 @@ export function buildChapter6Level(deps: LevelBuilderDeps): LevelBuildResult {
   for (const px of [-30, -24, -18, -12]) {
     const pillar = createZamindarPillar(textures, 5.2, px === -24 || px === -12);
     pillar.position.set(px, 0, -4.6);
-    group.add(pillar);
+    addRigid(pillar);
   }
 
   // Spectral mist monolith at x = -11 blocking progress until final_illusion is conquered
@@ -213,7 +220,7 @@ export function buildChapter6Level(deps: LevelBuilderDeps): LevelBuildResult {
   // Broken Storm Bridge (x = 46 to 58)
   const stormBridge = createBambooBridge(textures, 13.0, true);
   stormBridge.position.set(52, 0.18, 0);
-  group.add(stormBridge);
+  addRigid(stormBridge);
 
   collision.addCollider({
     id: 'ch6_bridge_back',
@@ -407,6 +414,8 @@ export function buildChapter6Level(deps: LevelBuilderDeps): LevelBuildResult {
       isAvailable: (f) => f.passedFinalIllusion && f.finalChoice === 'none',
     },
   ];
+
+  group.userData.rigidBatchesRemoved = batchesRemoved;
 
   return {
     group,

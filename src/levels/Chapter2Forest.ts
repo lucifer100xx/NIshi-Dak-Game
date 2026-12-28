@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batchStaticProp } from '../assets/StaticPropBatch';
 import {
   buildDistantHorizon,
   buildFireflies,
@@ -37,6 +38,12 @@ export function buildChapter2Level(deps: LevelBuilderDeps): LevelBuildResult {
   const effQuality = quality ?? (isLowGraphics ? 'low' : 'high');
   const group = new THREE.Group();
   scene.add(group);
+  // Only explicitly audited, rigid props. No actor, animated foliage, imported model, gate or puzzle mesh.
+  let batchesRemoved = 0;
+  const addRigid = (prop: THREE.Group) => {
+    group.add(prop);
+    batchesRemoved += batchStaticProp(prop).merged;
+  };
 
   collision.reset(
     { minX: -40, maxX: 110, minZ: -3.4, maxZ: 3.0 },
@@ -103,7 +110,7 @@ export function buildChapter2Level(deps: LevelBuilderDeps): LevelBuildResult {
   // Escape Bamboo Bridge (x = 88)
   const escapeBridge = createBambooBridge(textures, 13.0);
   escapeBridge.position.set(88, 0.18, 0);
-  group.add(escapeBridge);
+  addRigid(escapeBridge);
 
   // Bridge side guardrails
   collision.addCollider({
@@ -529,6 +536,8 @@ export function buildChapter2Level(deps: LevelBuilderDeps): LevelBuildResult {
       isAvailable: (f) => f.unlockedForestGate && !f.escapedForest,
     },
   ];
+
+  group.userData.rigidBatchesRemoved = batchesRemoved;
 
   return {
     group,

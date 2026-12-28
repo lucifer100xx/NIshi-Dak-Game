@@ -601,6 +601,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           >
             {t(hud.locationBanner, lang)}
           </div>
+          {hud.locationSubtitle && <div className={"mt-1 text-[10px] sm:text-xs text-[#D4C5AB]/90 " + (lang === 'bn' ? 'font-bengali' : 'tracking-wide')}>{t(hud.locationSubtitle, lang)}</div>}
         </div>
       )}
 

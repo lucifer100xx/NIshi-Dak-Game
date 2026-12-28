@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batchStaticProp } from '../assets/StaticPropBatch';
 import {
   buildDistantHorizon,
   buildFireflies,
@@ -43,6 +44,12 @@ export function buildChapter4Level(deps: LevelBuilderDeps): LevelBuildResult {
   const effQuality = quality ?? (isLowGraphics ? 'low' : 'high');
   const group = new THREE.Group();
   scene.add(group);
+  // Only explicitly audited, rigid props. No actor, animated foliage, imported model, gate or puzzle mesh.
+  let batchesRemoved = 0;
+  const addRigid = (prop: THREE.Group) => {
+    group.add(prop);
+    batchesRemoved += batchStaticProp(prop).merged;
+  };
 
   collision.reset({ minX: -36, maxX: 102, minZ: -3.4, maxZ: 3.2 }, () => 0);
 
@@ -113,11 +120,11 @@ export function buildChapter4Level(deps: LevelBuilderDeps): LevelBuildResult {
   const bicycle = createAbandonedBicycle();
   bicycle.position.set(-19.5, 0, -2.2);
   bicycle.rotation.y = 0.5;
-  group.add(bicycle);
+  addRigid(bicycle);
 
   const stove = createClayStove();
   stove.position.set(-16.5, 0, -2.7);
-  group.add(stove);
+  addRigid(stove);
 
   const house2 = createTinHouse(textures, {
     width: 6.8,
@@ -182,13 +189,13 @@ export function buildChapter4Level(deps: LevelBuilderDeps): LevelBuildResult {
   for (const fx of [-12, 18, 70]) {
     const f = createBambooFence(textures, 5.5);
     f.position.set(fx, 0, -3.7);
-    group.add(f);
+    addRigid(f);
   }
 
   // ===== ABANDONED PRIMARY SCHOOL (x = 50) =====
   const school = createSchoolBuilding(textures);
   school.position.set(50, 0, -6.4);
-  group.add(school);
+  addRigid(school);
 
   // Dim flickering emergency lantern on the school veranda
   const schoolLantern = createHurricaneLantern(true);
@@ -437,6 +444,8 @@ export function buildChapter4Level(deps: LevelBuilderDeps): LevelBuildResult {
       isAvailable: (f) => f.foundMansionMap && f.solvedPhotoSequence && !f.escapedVillage,
     },
   ];
+
+  group.userData.rigidBatchesRemoved = batchesRemoved;
 
   return {
     group,

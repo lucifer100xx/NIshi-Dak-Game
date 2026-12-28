@@ -60,6 +60,9 @@
 
 /* Scrollable UI panels (menus, settings, journal, puzzles): preserves native smooth touch scrolling */
 .nishi-scroll-surface {
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
