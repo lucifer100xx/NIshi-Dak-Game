@@ -1,3 +1,4 @@
+import {synthesizeNishiCue, type NishiPresenceCue} from './HorrorSfx';
 import { AmbienceMode } from '../levels/LevelTypes';
 import { GameSettings } from './types';
 
@@ -243,8 +244,8 @@ export class AudioManager {
     }
 
     const now = this.ctx.currentTime;
-    const musicScale = this.isDucking ? 0.36 : 1.0;
-    const envScale = this.isDucking ? 0.54 : 1.0;
+    const musicScale = this.isDucking ? 0.27 : 1.0;
+    const envScale = this.isDucking ? 0.41 : 1.0;
     const loudScale = this.reducedLoudSounds ? 0.7 : 1.0;
     const horrorComfortScale = this.reducedHorrorIntensity ? 0.68 : 1.0;
 
@@ -911,6 +912,25 @@ export class AudioManager {
     osc.stop(now + 0.68);
   }
 
+  /** Two short stone impacts; effects bus only, no voice or musical cues. */
+  public playStoneDistraction(pan: number): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const dest=this.createPanner(pan,this.sfxGain);
+    const now=this.ctx.currentTime;
+    for (const [delay,level] of [[0,.11],[.14,.055]]) {
+      const begin=now+delay;
+      const osc=this.ctx.createOscillator(), gain=this.ctx.createGain();
+      osc.type='triangle';
+      osc.frequency.setValueAtTime(340,begin);
+      osc.frequency.exponentialRampToValueAtTime(110,begin+.085);
+      gain.gain.setValueAtTime(.0001,begin);
+      gain.gain.linearRampToValueAtTime(level,begin+.005);
+      gain.gain.exponentialRampToValueAtTime(.0001,begin+.095);
+      osc.connect(gain).connect(dest);
+      osc.start(begin);osc.stop(begin+.1);
+    }
+  }
+
   public playLanternClink(): void {
     if (!this.ctx || !this.sfxGain) return;
     const now = this.ctx.currentTime;
@@ -1262,6 +1282,25 @@ export class AudioManager {
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
     src.connect(f).connect(g).connect(this.sfxGain);
     src.start(now);
+  }
+
+  /** Directional, short, non-musical Nishi cue. Respect the existing horror
+   * effects slider, reduced-loud-sound option and master limiter. */
+  public playNishiPresence(kind:NishiPresenceCue, pan:number, proximity:number): void {
+    const ctx=this.ctx, bus=this.horrorGain;
+    if(!ctx||!bus||ctx.state!=='running'||this.isDucking)return;
+    const samples=synthesizeNishiCue(kind,ctx.sampleRate);
+    const buffer=ctx.createBuffer(1,samples.length,ctx.sampleRate);
+    buffer.getChannelData(0).set(samples);
+    const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();
+    source.buffer=buffer;
+    filter.type='lowpass';filter.frequency.value=kind==='anklet'?4400:kind==='breath'?1650:1300;
+    gain.gain.value=(.09+Math.max(0,Math.min(1,proximity))*.16)*(this.reducedLoudSounds?.55:1);
+    const panner=typeof ctx.createStereoPanner==='function'?ctx.createStereoPanner():null;
+    if(panner){panner.pan.value=Math.max(-1,Math.min(1,pan));panner.connect(bus);}
+    source.connect(filter).connect(gain).connect(panner??bus);
+    source.onended=()=>{source.disconnect();filter.disconnect();gain.disconnect();panner?.disconnect();};
+    source.start();
   }
 
   public playHeartbeat(intensity: number): void {

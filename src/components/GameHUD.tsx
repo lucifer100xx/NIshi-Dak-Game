@@ -327,6 +327,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             </div>
           )}
 
+          {!isTouch && (hud.distractionReady || hud.distractionCooldown>0) && !inDanger && !hud.isHiding && (
+            <p className="text-[10px] text-[#B7DCE1]">{hud.distractionReady
+              ? (lang==='bn'?'[G] ঢিল ছুড়ে নিশির মনোযোগ সরাও':'[G] Throw stone to distract Nishi')
+              : (lang==='bn'?'ঢিল আবার: ':'Stone ready in: ')+hud.distractionCooldown+'s'}</p>
+          )}
           {/* Compact Mobile Mini-Gauges tucked cleanly under Objective so bottom corners stay 100% open for touch controls */}
           {isCompactHud && (
             <div className="flex flex-wrap items-center gap-2 pt-0.5">

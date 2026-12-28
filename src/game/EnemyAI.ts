@@ -44,6 +44,7 @@ export class EnemyAI {
   public active = false;
   public forcedChase = false;
   public caughtPlayer = false;
+  public detectionReason: 'none' | 'sound' | 'lantern' | 'sight' | 'call' | 'script' | 'distraction' = 'none';
   public awareness = 0; // 0 to 100 subtle stealth awareness meter
 
   private lastKnownX = 0;
@@ -55,6 +56,26 @@ export class EnemyAI {
   private lureCooldown = 0;
   private graceTimer = 0;
   private retreatTargetX = 0;
+  private chaseElapsed = 0;
+  private lostSightElapsed = 0;
+  private attackWindup = 0;
+  private pendingWarning = false;
+
+  public get calmSeconds(): number {
+    return this.state === 'RETREATING' ? Math.max(0, this.stateTimer) : 0;
+  }
+
+  private retreat(playerX: number, difficulty: DifficultyMode, assisted: boolean): void {
+    this.forcedChase = false;
+    this.state = 'RETREATING';
+    this.retreatTargetX = this.pickRetreatTargetX(playerX);
+    this.stateTimer = difficulty === 'nightmare' ? 10 : difficulty === 'story' || assisted ? 35 : 20;
+    this.awareness = 0;
+    this.attackWindup = 0;
+    this.chaseElapsed = 0;
+    this.lostSightElapsed = 0;
+    this.pendingWarning = false;
+  }
 
   // V5.4 Controlled non-snapping form transformation shroud
   private pendingForm: NishiForm | null = null;
@@ -111,13 +132,49 @@ export class EnemyAI {
     this.forcedChase = options.forcedChase ?? false;
     this.caughtPlayer = false;
     this.awareness = this.state === 'CHASING' ? 100 : 0;
-    this.stateTimer = 0;
+    this.stateTimer = this.state === 'AMBUSH_WARNING' ? 2.8 : 0;
+    this.detectionReason = this.forcedChase ? 'script' : 'none';
+    this.attackWindup = this.chaseElapsed = this.lostSightElapsed = 0;
+    this.pendingWarning = this.state === 'AMBUSH_WARNING';
+    this.lureCooldown = 5;
     this.graceTimer = options.graceSec ?? (this.forcedChase ? 1.2 : 3.2);
     if (options.form) {
       this.setFormImmediate(options.form);
     }
     this.rig.root.visible = this.active && this.state !== 'DORMANT';
     this.rig.root.position.copy(this.position);
+  }
+
+  /** A throwable noise is a short investigation, never an interrupt to a chase or attack. */
+  public distractionTarget(playerPos: THREE.Vector3, facingDir: number, collision?: CollisionSystem): {x:number;z:number} | null {
+    if (!this.active || this.forcedChase || this.attackWindup > 0 ||
+      !['OBSERVING', 'LISTENING', 'STALKING', 'INVESTIGATING', 'SEARCHING'].includes(this.state)) return null;
+    const dist = this.getDistanceTo(playerPos);
+    if (dist < 4.5 || dist > 16) return null;
+    const bounds = collision?.bounds ?? {minX:this.patrolMinX,maxX:this.patrolMaxX,minZ:-3.5,maxZ:3.5};
+    const sign = facingDir < 0 ? -1 : 1;
+    // Toss behind the player's facing direction, away from their intended movement.
+    for (const offset of [-sign * 5.8, sign * 5.8]) {
+      const x = THREE.MathUtils.clamp(playerPos.x + offset, bounds.minX + .5, bounds.maxX - .5);
+      const z = THREE.MathUtils.clamp(playerPos.z - 1.8, bounds.minZ + .3, bounds.maxZ - .3);
+      if (Math.hypot(x-playerPos.x,z-playerPos.z) < 3 ||
+          Math.hypot(x-this.position.x,z-this.position.z) > 13 ||
+          (collision && (!collision.hasLineOfSight(this.position.x,this.position.z,x,z) || !collision.hasLineOfSight(playerPos.x,playerPos.z,x,z)))) continue;
+      return {x,z};
+    }
+    return null;
+  }
+
+  public investigateDistraction(playerPos: THREE.Vector3, facingDir: number, collision?: CollisionSystem): {x:number;z:number} | null {
+    const target = this.distractionTarget(playerPos,facingDir,collision);
+    if (!target) return null;
+    this.lastKnownX = target.x;
+    this.lastKnownZ = target.z;
+    this.detectionReason = 'distraction';
+    this.state = 'INVESTIGATING';
+    this.stateTimer = 4.8;
+    // Preserve awareness and all attack/grace mechanics; this is not invulnerability.
+    return target;
   }
 
   public grantGracePeriod(seconds = 3.2): void {
@@ -129,7 +186,9 @@ export class EnemyAI {
     if (!this.active) return;
     this.lastKnownX = x;
     this.lastKnownZ = z;
-    this.stateTimer = escalateToChase ? 0.85 : 4.6;
+    this.detectionReason = 'call';
+    this.stateTimer = escalateToChase ? 2.0 : 4.6;
+    this.pendingWarning = escalateToChase;
     this.awareness = escalateToChase ? 100 : Math.max(this.awareness, 65);
     this.state = escalateToChase ? 'AMBUSH_WARNING' : 'INVESTIGATING';
     this.rig.root.visible = true;
@@ -138,10 +197,16 @@ export class EnemyAI {
   public startChase(spawnBehindX: number, graceSec = .8): void {
     this.active = true;
     this.forcedChase = true;
-    this.state = 'CHASING';
+    this.state = 'AMBUSH_WARNING';
+    this.stateTimer = 2.8;
+    this.pendingWarning = true;
+    this.detectionReason = 'script';
+    this.attackWindup = this.chaseElapsed = this.lostSightElapsed = 0;
     this.awareness = 100;
-    this.graceTimer = graceSec;
-    this.position.set(spawnBehindX, 0, 0);
+    this.graceTimer = Math.max(3.8, graceSec);
+    // Fresh scripted encounters emerge behind the player, not on top of them.
+    // A visible existing enemy keeps its position, rather than snapping nearby.
+    if (!this.rig.root.visible) this.position.set(spawnBehindX, 0, 0);
     this.rig.root.visible = true;
     this.caughtPlayer = false;
   }
@@ -166,6 +231,10 @@ export class EnemyAI {
   }
 
   public update(dt: number, input: EnemyUpdateInput): EnemyUpdateEvents {
+    if (input.frozen) {
+      this.caughtPlayer = false;
+      return { justEnteredAmbushWarning: false, justStartedLure: false, justLostPlayerWhileHidden: false };
+    }
     this.animTime += dt;
     this.caughtPlayer = false;
     this.lureCooldown = Math.max(0, this.lureCooldown - dt);
@@ -174,20 +243,15 @@ export class EnemyAI {
     }
 
     const events: EnemyUpdateEvents = {
-      justEnteredAmbushWarning: false,
+      justEnteredAmbushWarning: this.pendingWarning,
       justStartedLure: false,
       justLostPlayerWhileHidden: false,
     };
 
+    this.pendingWarning = false;
     if (!this.active || this.state === 'DORMANT') {
       this.rig.root.visible = false;
       this.awareness = Math.max(0, this.awareness - dt * 30);
-      return events;
-    }
-
-    // Never ambush or advance AI while blocking story dialogue/cutscene/flashback is active
-    if (input.frozen) {
-      this.rig.root.visible = true;
       return events;
     }
 
@@ -205,15 +269,12 @@ export class EnemyAI {
     const isEnclosedSafe = hidingType==='enclosed'&&!input.playerLanternOn&&(!input.playerEnteredHidingWhileVisible||assistedShelter);
     const isEffectivelyHidden = input.playerHiding && !input.playerLanternOn && (!input.playerEnteredHidingWhileVisible||assistedShelter);
 
-    // Safe zone immediately repels Nishi
-    if (input.inSafeZone) {
-      this.forcedChase = false;
-      this.state = 'RETREATING';
-      this.retreatTargetX = this.pickRetreatTargetX(input.playerPos.x);
-      this.awareness = Math.max(0, this.awareness - dt * 45);
-    }
-
     const diff: DifficultyMode = input.difficulty ?? (input.nightmareMode ? 'nightmare' : 'normal');
+    // Safe zones repel Nishi and preserve an escape window after leaving.
+    if (input.inSafeZone && this.state !== 'RETREATING') {
+      this.retreat(input.playerPos.x, diff, !!input.assistActive);
+      events.justEnteredAmbushWarning = false;
+    }
     const diffMult = diff === 'story' ? 0.72 : diff === 'nightmare' ? 1.2 : 1.0;
     const assistMult = input.assistActive ? 0.78 : 1.0;
     const nm = diffMult * assistMult;
@@ -238,7 +299,10 @@ export class EnemyAI {
     const heardLoudNoise = input.playerNoise > 0.52 && dist < acousticDetectRange && this.graceTimer <= 0;
 
     // Update smooth stealth awareness meter
-    if (!input.inSafeZone && (visuallySpotted || heardLoudNoise)) {
+    if (!input.inSafeZone && this.state !== 'RETREATING' && (visuallySpotted || heardLoudNoise)) {
+      if (this.detectionReason !== 'script' && this.detectionReason !== 'call') {
+        this.detectionReason = heardLoudNoise ? 'sound' : input.playerLanternOn ? 'lantern' : 'sight';
+      }
       const rate = (input.playerNoise > 0.7 ? 48 : input.playerLanternOn ? 32 : 20) * nm;
       this.awareness = Math.min(100, this.awareness + rate * dt);
     } else if (this.state !== 'CHASING') {
@@ -321,10 +385,8 @@ export class EnemyAI {
           this.lastKnownZ = input.playerPos.z;
           this.state = 'INVESTIGATING';
           this.stateTimer = 4.2;
-        } else if (isEnclosedSafe && this.awareness < 20) {
-          this.state = 'RETREATING';
-          this.retreatTargetX = this.pickRetreatTargetX(input.playerPos.x);
-          this.stateTimer = 4.2;
+        } else if ((isEnclosedSafe || (!visuallySpotted && !heardLoudNoise)) && this.awareness < 20) {
+          this.retreat(input.playerPos.x, diff, !!input.assistActive);
         }
         break;
       }
@@ -362,9 +424,7 @@ export class EnemyAI {
           if (input.playerHiding && !input.playerLanternOn) {
             events.justLostPlayerWhileHidden = true;
           }
-          this.state = 'RETREATING';
-          this.retreatTargetX = this.pickRetreatTargetX(input.playerPos.x);
-          this.stateTimer = 4.8;
+          this.retreat(input.playerPos.x, diff, !!input.assistActive);
         }
         break;
       }
@@ -376,11 +436,13 @@ export class EnemyAI {
         speed = 0.4;
         this.stateTimer -= dt;
         if (this.stateTimer <= 0) {
-          if (isEnclosedSafe) {
+          if (isEffectivelyHidden || (!this.forcedChase && !visuallySpotted && !heardLoudNoise)) {
+            this.forcedChase = false;
             this.state = 'SEARCHING';
             this.stateTimer = 3.8;
           } else {
             this.state = 'CHASING';
+            this.chaseElapsed = this.lostSightElapsed = this.attackWindup = 0;
             this.stateTimer = 6.5;
           }
         }
@@ -408,10 +470,17 @@ export class EnemyAI {
             this.state = 'SEARCHING';
             this.stateTimer = 4.0;
           } else if (dist > 22) {
-            this.state = 'RETREATING';
-            this.retreatTargetX = this.pickRetreatTargetX(input.playerPos.x);
-            this.stateTimer = 4.2;
+            this.retreat(input.playerPos.x, diff, !!input.assistActive);
           }
+        }
+
+        if (this.state !== 'CHASING') { this.attackWindup = 0; break; }
+        this.chaseElapsed += dt;
+        this.lostSightElapsed = hasLOS || heardLoudNoise ? 0 : this.lostSightElapsed + dt;
+        // A chase is a short encounter, not the default state of exploration.
+        if (diff !== 'nightmare' && (this.chaseElapsed >= (gentle ? 18 : 25) || this.lostSightElapsed >= (gentle ? 2.8 : 4.0))) {
+          this.retreat(input.playerPos.x, diff, !!input.assistActive);
+          break;
         }
 
         // Cannot catch player during grace window, while safely enclosed without lantern, or through solid walls
@@ -422,18 +491,25 @@ export class EnemyAI {
           dist < (diff==='story'||input.assistActive?0.82:1.12) &&
           input.playerPos.y < 0.85
         ) {
-          this.caughtPlayer = true;
+          this.attackWindup += dt;
+          // Sustained contact is required; a momentary touch cannot kill.
+          this.caughtPlayer = this.attackWindup >= (gentle ? 1.85 : diff === 'nightmare' ? .65 : 1.2);
+        } else {
+          this.attackWindup = 0;
         }
         break;
       }
 
       case 'RETREATING': {
-        targetX = this.retreatTargetX || this.pickRetreatTargetX(input.playerPos.x);
+        targetX = this.retreatTargetX;
         targetZ = -7.8;
         speed = 3.2;
-        this.stateTimer -= dt;
+        if (!input.inSafeZone) this.stateTimer -= dt;
         if (this.stateTimer <= 0 && !input.inSafeZone) {
           this.state = 'OBSERVING';
+          this.detectionReason = 'none';
+          this.awareness = 0;
+          this.lureCooldown = 8;
         }
         break;
       }
@@ -447,7 +523,7 @@ export class EnemyAI {
       const step = Math.min(tDist, speed * dt);
       const nextX = this.position.x + (tx / tDist) * step;
       const nextZ = this.position.z + (tz / tDist) * step;
-      if (input.collision && this.state !== 'OBSERVING' && this.state !== 'RETREATING' && !this.forcedChase) {
+      if (input.collision && this.state !== 'OBSERVING' && this.state !== 'RETREATING') {
         const res = input.collision.resolveHorizontal(this.position.x, this.position.z, nextX, nextZ, 0.2, 0.35);
         this.position.x = res.x;
         this.position.z = res.z;
@@ -533,6 +609,17 @@ export class EnemyAI {
       this.rig.root.position.y = 0.07 + Math.sin(this.animTime * 2.8) * 0.055;
     } else {
       this.rig.root.position.y = 0;
+    }
+
+    // Slowly reveal the crooked smile / opening mouth on warning rather than
+    // using a static expression. Keep the transformation subtle in calm scenes.
+    const expression = this.rig.head.getObjectByName('nishi_expression');
+    if (expression) {
+      const menace = this.state === 'AMBUSH_WARNING' ? 1 : this.state === 'CHASING' ? .8 : this.state === 'LURING' ? .35 : .05;
+      const blend = 1 - Math.exp(-dt * 4.5);
+      expression.scale.x = THREE.MathUtils.lerp(expression.scale.x, 1 + menace * (isMimic ? .09 : .19), blend);
+      expression.scale.y = THREE.MathUtils.lerp(expression.scale.y, 1 + menace * (isWraith ? .68 : .37), blend);
+      expression.rotation.z = THREE.MathUtils.lerp(expression.rotation.z, isMimic ? 0 : menace * -.10, blend);
     }
 
     // Arms: Mimic stays unnaturally still at sides; Stalker hunches & reaches forward; Wraith lunges with wide clawed arms

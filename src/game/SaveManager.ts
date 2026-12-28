@@ -1,4 +1,4 @@
-import { ALL_CHAPTERS } from './i18n';
+import { ALL_CHAPTERS, ITEM_CATALOG } from './i18n';
 import {
   AchievementId,
   AppearanceSaveState,
@@ -268,6 +268,61 @@ export function createInitialSave(chapter: ChapterId = 'prologue', nightmareMode
     unlockedMemories: [],
     appearance: defaultAppearance,
     flags,
+  };
+}
+
+/** Only the exact chapter entry identifier uses the authored spawn. Chase-start checkpoints keep their location. */
+export function checkpointSpawn(save: Pick<SaveData,'chapter'|'checkpointId'|'playerX'|'playerZ'>, authored: {x:number;z:number}): {x:number;z:number} {
+  return save.checkpointId === `${save.chapter}_start` ? {x:authored.x,z:authored.z} : {x:save.playerX,z:save.playerZ};
+}
+
+/** Normal chapter transitions carry real campaign evidence, not the synthetic chapter-select defaults. */
+export function continueCampaignSave(previous: SaveData, next: ChapterId): SaveData {
+  const fresh = createInitialSave(next, previous.nightmareMode);
+  return {
+    ...fresh,
+    difficulty: previous.difficulty,
+    flags: {...previous.flags},
+    inventory: [...previous.inventory],
+    clues: [...previous.clues],
+    unlockedChapters: Array.from(new Set([...previous.unlockedChapters,next])),
+    failureCounts: {...previous.failureCounts},
+    assistedCompletions: [...(previous.assistedCompletions ?? [])],
+    completedDialogueIds: [...(previous.completedDialogueIds ?? [])],
+    unlockedMemories: [...(previous.unlockedMemories ?? [])],
+    lanternFuel: Math.max(fresh.lanternFuel * .65, previous.lanternFuel),
+    lanternOn: previous.lanternOn,
+  };
+}
+
+/** Restart resets this chapter's challenges without inventing earlier evidence. */
+export function restartCampaignSave(current: SaveData): SaveData {
+  const fresh=createInitialSave(current.chapter,current.nightmareMode);
+  const stageFlags: readonly (readonly (keyof StoryFlags)[])[]=[
+    ['boatArrivalCompleted','spokeToBoatman','spokeToDadi'],
+    ['guidedSleepCompleted','houseLampOn','houseWindowOpen','freshenedUp','drankWater','gotLantern','gotMatches','gotKerosene','lanternLit','readDiary','checkedWindow','foundBackyardKey','unlockedBackDoor','examinedFootprints'],
+    ['forestPathChosen','foundMayaPhoto','foundGateKey','unlockedForestGate','chaseStarted','escapedForest'],
+    ['foundPondPhoto','foundMayaBracelet','inspectedPondBoat','solvedReflectionPuzzle','reflectionHorrorTriggered','escapedPond'],
+    ['foundMissingRecords','foundSchoolDiary','solvedPhotoSequence','foundSchoolKey','foundMansionMap','escapedVillage'],
+    ['solvedPortraitPuzzle','brokeCorridorLoop','corridorLoopsCount','solvedMansionSeal','foundMayaFinalDiary','foundZamindarChronicle','escapedMansion'],
+  ];
+  const stage=ALL_CHAPTERS.indexOf(current.chapter);
+  const previousKeys=stageFlags.slice(0,stage).flat();
+  // Retain cumulative counters so a restart cannot erase a prior false call.
+  const counters: (keyof StoryFlags)[]=['answeredNishiCount','ignoredNishiCount','trustedGenuineVoices','usedKeroseneCount','timesHiddenFromNishi'];
+  const carried=Object.fromEntries([...previousKeys,...counters].map(k=>[k,current.flags[k]]));
+  const inventory=current.inventory.filter(id=>{
+    const chapter=ITEM_CATALOG[id]?.chapterFound;
+    return !chapter || ALL_CHAPTERS.indexOf(chapter)<stage;
+  });
+  // The first arrival letter and traversal essentials must still be available.
+  if(stage===0 && fresh.inventory.includes('grandmother_letter'))inventory.push('grandmother_letter');
+  if(stage>=2)inventory.push('lantern','matches');
+  return {
+    ...fresh,difficulty:current.difficulty,flags:{...fresh.flags,...carried},
+    inventory:Array.from(new Set(inventory)),unlockedChapters:[...current.unlockedChapters],
+    failureCounts:{...current.failureCounts},assistedCompletions:[...(current.assistedCompletions??[])],
+    unlockedMemories:[...(current.unlockedMemories??[])],
   };
 }
 

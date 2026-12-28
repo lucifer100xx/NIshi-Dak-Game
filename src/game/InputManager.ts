@@ -6,7 +6,9 @@ export interface InputState {
   peekDir: -1 | 0 | 1;
   jumpJustPressed: boolean;
   interactJustPressed: boolean;
+  hideJustPressed: boolean; // keyboard C edge near a hiding spot, still crouches elsewhere
   lanternJustPressed: boolean;
+  distractionJustPressed: boolean;
   inventoryJustPressed: boolean;
   pauseJustPressed: boolean;
 }
@@ -98,7 +100,7 @@ export class InputManager {
     return { dx, dy };
   }
 
-  public triggerTouchAction(action: 'jump' | 'interact' | 'lantern' | 'inventory' | 'pause'): void {
+  public triggerTouchAction(action: 'jump' | 'interact' | 'lantern' | 'inventory' | 'pause' | 'distraction'): void {
     if (action === 'jump') {
       this.justPressed.add('Space');
       this.jumpBufferTimer = 0.16;
@@ -106,6 +108,8 @@ export class InputManager {
       this.justPressed.add('KeyE');
     } else if (action === 'lantern') {
       this.justPressed.add('KeyF');
+    } else if (action === 'distraction') {
+      this.justPressed.add('KeyG');
     } else if (action === 'inventory') {
       this.justPressed.add('Tab');
     } else if (action === 'pause') {
@@ -153,7 +157,9 @@ export class InputManager {
       peekDir,
       jumpJustPressed: this.justPressed.has('Space') || this.jumpBufferTimer > 0,
       interactJustPressed: this.justPressed.has('KeyE') || this.justPressed.has('Enter'),
+      hideJustPressed: this.justPressed.has('KeyC'),
       lanternJustPressed: this.justPressed.has('KeyF'),
+      distractionJustPressed: this.justPressed.has('KeyG'),
       inventoryJustPressed: this.justPressed.has('Tab') || this.justPressed.has('KeyI'),
       pauseJustPressed: this.justPressed.has('Escape'),
     };

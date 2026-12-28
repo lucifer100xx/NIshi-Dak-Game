@@ -2194,36 +2194,59 @@ function buildNishiFormSubRig(
     }
   }
 
+  if (!isMimic) {
+    const hollowMat = new THREE.MeshStandardMaterial({color: isWraith ? 0x24252a : 0x4c4943, roughness: .95});
+    for (const side of [-1, 1]) {
+      const hollow = new THREE.Mesh(new THREE.SphereGeometry(0.021, 8, 6), hollowMat);
+      hollow.scale.set(.75, 1.5, .25);
+      hollow.position.set(side * .057, faceBaseY + .108, .075);
+      hollow.rotation.z = side * .28;
+      head.add(hollow);
+      const crease = new THREE.Mesh(new THREE.CapsuleGeometry(.0032,.029,3,5),socketMat);
+      crease.rotation.z = side * .32;
+      crease.position.set(side*.043, faceBaseY+.182,.091);
+      head.add(crease);
+    }
+  }
+
   // Mouth: Mimic = eerie neutral deadpan; Stalker = chilling wide predatory smile; Wraith = screaming gaping black maw with jagged teeth
+  const expression = new THREE.Group();
+  expression.name = 'nishi_expression';
+  expression.position.set(0, faceBaseY + 0.068, 0.09);
+  head.add(expression);
+  const placeExpression = (mesh: THREE.Mesh) => {
+    mesh.position.sub(expression.position);
+    expression.add(mesh);
+  };
   if (isStalker) {
     const smileCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.044, faceBaseY + 0.082, 0.084),
+      new THREE.Vector3(-0.052, faceBaseY + 0.094, 0.083),
       new THREE.Vector3(-0.02, faceBaseY + 0.062, 0.096),
       new THREE.Vector3(0.02, faceBaseY + 0.062, 0.096),
-      new THREE.Vector3(0.044, faceBaseY + 0.082, 0.084),
+      new THREE.Vector3(0.049, faceBaseY + 0.083, 0.084),
     ]);
     const smile = new THREE.Mesh(new THREE.TubeGeometry(smileCurve, 10, 0.009, 5, false), socketMat);
-    head.add(smile);
+    placeExpression(smile);
     const teeth = new THREE.Mesh(
       new THREE.BoxGeometry(0.06, 0.008, 0.008),
       new THREE.MeshStandardMaterial({ color: 0xbcb6a6, roughness: 0.65 }),
     );
     teeth.position.set(0, faceBaseY + 0.068, 0.092);
-    head.add(teeth);
+    placeExpression(teeth);
   } else if (isWraith) {
     const maw = new THREE.Mesh(new THREE.SphereGeometry(0.032, 9, 8), socketMat);
     maw.scale.set(0.92, 1.5, 0.68);
     maw.position.set(0, faceBaseY + 0.062, 0.085);
-    head.add(maw);
+    placeExpression(maw);
     const toothMat = new THREE.MeshStandardMaterial({ color: 0xcbc2ae, roughness: 0.55 });
     for (let t = -2; t <= 2; t++) {
       const upperTooth = new THREE.Mesh(new THREE.ConeGeometry(0.0038, 0.015, 4), toothMat);
       upperTooth.rotation.x = Math.PI;
       upperTooth.position.set(t * 0.009, faceBaseY + 0.088, 0.098);
-      head.add(upperTooth);
+      placeExpression(upperTooth);
       const lowerTooth = new THREE.Mesh(new THREE.ConeGeometry(0.0034, 0.013, 4), toothMat);
       lowerTooth.position.set(t * 0.0085, faceBaseY + 0.036, 0.097);
-      head.add(lowerTooth);
+      placeExpression(lowerTooth);
     }
   } else {
     const lip = new THREE.Mesh(
@@ -2232,7 +2255,7 @@ function buildNishiFormSubRig(
     );
     lip.rotation.z = Math.PI / 2;
     lip.position.set(0, faceBaseY + 0.068, 0.095);
-    head.add(lip);
+    placeExpression(lip);
   }
 
   // Hair Crown + Form-Specific Flowing Hair Strands

@@ -35,7 +35,7 @@ import { ACHIEVEMENTS, ALL_CHAPTERS, ITEM_CATALOG } from './i18n';
 import { InputManager } from './InputManager';
 import { LanternSystem } from './LanternSystem';
 import { PlayerController } from './PlayerController';
-import { createDefaultFlags, createInitialSave, SaveManager } from './SaveManager';
+import { createDefaultFlags, createInitialSave, checkpointSpawn, continueCampaignSave, restartCampaignSave, SaveManager } from './SaveManager';
 import {
   AREA_LOCATIONS,
   BOATMAN_FINAL_WARNING,
@@ -78,6 +78,7 @@ import {
 import { WeatherSystem } from './WeatherSystem';
 import { renderPixelRatio, simulationFrame, renderIntervalMs, usesBloom } from './PerformanceBudget';
 import { VoiceAudioEngine } from '../voice/VoiceAudioEngine';
+import { withRequestDeadline } from '../shared/RequestDeadline';
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -192,6 +193,7 @@ export class GameEngine {
   private webglError: string | null = null;
   private isReplayMode = false;
   private loadingProgress: LoadingProgressHUD | null = null;
+  private chapterLoadTicket = 0;
 
   // Trigger deduplication & tracked story timeouts (prevents stale callbacks on chapter switch!)
   private triggeredEvents = new Set<string>();
@@ -248,6 +250,9 @@ export class GameEngine {
   private dangerResolutionTimer = 0;
   private wasChasedLastFrame = false;
   private lanternClinkTimer = 3.2;
+  private nishiPresenceTimer = 5;
+  private distractionCooldown = 0;
+  private nishiPresenceIndex = 0;
 
   constructor(
     container: HTMLElement,
@@ -832,6 +837,8 @@ export class GameEngine {
   }
 
   public loadMenuScene(): void {
+    this.chapterLoadTicket++;
+    this.loadingProgress = null;
     if (!this.textures) return;
     this.clearScene();
     const isLow = this.resolveEffectiveQuality() === 'low';
@@ -890,10 +897,26 @@ export class GameEngine {
     this.audio.init(this.settings);
     const saved = SaveManager.loadGame();
     if (saved) {
-      this.loadFromSaveWithScreen(saved, false);
+      // A saved completion must continue to the next chapter, not reopen an already-cleared level.
+      const next=ALL_CHAPTERS[ALL_CHAPTERS.indexOf(saved.chapter)+1];
+      if(next && saved.checkpointId===`${saved.chapter}_complete`){
+        const continuation=continueCampaignSave(saved,next);
+        SaveManager.saveGame(continuation);
+        this.loadFromSaveWithScreen(continuation,false);
+      } else this.loadFromSaveWithScreen(saved, false);
     } else {
       this.startNewGame(false);
     }
+  }
+
+  public continueChapter(next: ChapterId): void {
+    if (next !== ALL_CHAPTERS[ALL_CHAPTERS.indexOf(this.chapter)+1] ||
+      (this.gameState !== 'CHAPTER_COMPLETE' && !(this.chapter==='prologue' && this.flags.spokeToDadi && this.gameState==='CUTSCENE'))) return;
+    const current=this.captureSave(`${this.chapter}_complete`);
+    if(!current)return;
+    const continuation=continueCampaignSave(current,next);
+    if(!this.isReplayMode)SaveManager.saveGame(continuation);
+    this.loadFromSaveWithScreen(continuation,false);
   }
 
   public startChapter(chapterId: ChapterId, nightmareMode = false, replayMode = false): void {
@@ -921,6 +944,9 @@ export class GameEngine {
   }
 
   private loadFromSaveWithScreen(save: SaveData, playOpeningCutscene: boolean): void {
+    const ticket = ++this.chapterLoadTicket;
+    const isCurrent = () => !this.disposed && this.chapterLoadTicket === ticket;
+    let acceptingProgress = true;
     const tips: LocalizedText[] = [
       {
         bn: 'দাদির সাবধানবাণী: মধ্যরাতে চেনা কণ্ঠে ডাক শুনলে কখনোই উত্তর দিও না।',
@@ -952,9 +978,9 @@ export class GameEngine {
 
     const assetMgr = AssetManager.getInstance();
     assetMgr.disposeUnusedChapterAssets(save.chapter);
-    void assetMgr
-      .preloadChapterAssets(save.chapter, (loaded, total) => {
-        if (this.disposed) return;
+    void withRequestDeadline(async () => {
+      await assetMgr.preloadChapterAssets(save.chapter, (loaded, total) => {
+        if (!isCurrent() || !acceptingProgress) return;
         const pct = Math.min(72, 18 + Math.round((loaded / Math.max(1, total)) * 54));
         this.loadingProgress = {
           chapter: save.chapter,
@@ -963,19 +989,23 @@ export class GameEngine {
           tip,
         };
         this.emitHUD();
-      })
-      .finally(() => {
-        if (this.disposed) return;
+      });
+      return true;
+    }, 6500).then((ready) => {
+        acceptingProgress = false;
+        if (!isCurrent()) return;
         this.loadingProgress = {
           chapter: save.chapter,
           percent: 90,
-          stage: { bn: 'দৃশ্য ও আলো বিন্যাস সম্পন্ন হচ্ছে...', en: 'Finalizing lighting, weather & level geometry...' },
+          stage: ready
+            ? { bn: 'দৃশ্য ও আলো বিন্যাস সম্পন্ন হচ্ছে...', en: 'Finalizing lighting, weather & level geometry...' }
+            : { bn: 'অতিরিক্ত সম্পদ ছাড়া দৃশ্য প্রস্তুত হচ্ছে...', en: 'Preparing scene with built-in assets...' },
           tip,
         };
         this.emitHUD();
         // Yield one animation frame so the real loading screen paints cleanly before heavy scene build
         requestAnimationFrame(() => {
-          if (this.disposed) return;
+          if (!isCurrent()) return;
           this.loadFromSave(save, playOpeningCutscene);
           this.loadingProgress = null;
           this.emitHUD();
@@ -987,7 +1017,7 @@ export class GameEngine {
     this.audio.init(this.settings);
     this.audio.setHidingTension(false);
     if (this.isReplayMode) {
-      this.startChapter(this.chapter, this.nightmareMode, true);
+      this.restartChapter();
       return;
     }
     const saved = SaveManager.loadGame();
@@ -1000,7 +1030,12 @@ export class GameEngine {
   }
 
   public restartChapter(): void {
-    this.startChapter(this.chapter, this.nightmareMode, this.isReplayMode);
+    const current=this.captureSave(this.checkpointId);
+    if(!current){this.startChapter(this.chapter,this.nightmareMode,this.isReplayMode);return;}
+    this.audio.init(this.settings);
+    const fresh=restartCampaignSave(current);
+    if(!this.isReplayMode)SaveManager.saveGame(fresh);
+    this.loadFromSaveWithScreen(fresh,this.chapter==='prologue');
   }
 
   public unlockAudio(): void {
@@ -1215,7 +1250,7 @@ export class GameEngine {
     if (!this.assistedCompletions.includes(this.chapter)) {
       this.assistedCompletions.push(this.chapter);
     }
-    SaveManager.recordChapterComplete(this.chapter, true);
+    if(this.chapter!=='chapter6')SaveManager.recordChapterComplete(this.chapter, true);
 
     // Chapter 6 special case: advance cleanly to the Ancient Banyan Shrine so the player still plays the Final Decision!
     if (this.chapter === 'chapter6') {
@@ -1230,6 +1265,7 @@ export class GameEngine {
         () => {
           const saved = (!this.isReplayMode ? SaveManager.loadGame() : null) ?? createInitialSave('chapter6', this.nightmareMode);
           saved.chapter = 'chapter6';
+          saved.difficulty=this.difficulty;
           saved.checkpointId = 'chapter6_banyan_assisted';
           saved.playerX = 93.8;
           saved.playerZ = 0;
@@ -1241,6 +1277,7 @@ export class GameEngine {
           saved.failureCounts = { ...this.failureCounts };
           saved.assistedCompletions = [...this.assistedCompletions];
           saved.unlockedMemories = [...this.unlockedMemories];
+          saved.completedDialogueIds=this.dialogueController.getCompletedSequences();
           if(!this.isReplayMode)SaveManager.saveGame(saved);
           this.loadFromSave(saved, false);
         },
@@ -1376,6 +1413,8 @@ export class GameEngine {
   }
 
   private loadFromSave(save: SaveData, playOpeningCutscene: boolean): void {
+    this.chapterLoadTicket++;
+    this.loadingProgress = null;
     if (!this.textures) return;
     this.clearScene();
     const isLow = this.resolveEffectiveQuality() === 'low';
@@ -1488,8 +1527,7 @@ export class GameEngine {
     const arifRig = createArifCharacter(this.textures);
     this.scene.add(arifRig.root);
     this.player = new PlayerController(arifRig);
-    const spawnX = save.checkpointId.endsWith('_start') ? this.currentLevel.spawnPos.x : save.playerX;
-    const spawnZ = save.checkpointId.endsWith('_start') ? this.currentLevel.spawnPos.z : save.playerZ;
+    const {x:spawnX,z:spawnZ}=checkpointSpawn(save,this.currentLevel.spawnPos);
     const groundY = this.collision.getGroundHeight(spawnX, spawnZ, 0.5);
     this.player.teleport(spawnX, groundY, spawnZ, 1);
     this.player.stamina = save.stamina ?? 100;
@@ -1617,11 +1655,12 @@ export class GameEngine {
 
   private configureEnemyForChapter(spawnX: number): void {
     if (!this.enemy) return;
+    this.nishiPresenceTimer=5;this.nishiPresenceIndex=0;this.distractionCooldown=0;
     if (this.chapter === 'chapter2') {
       // Early Chapter 2: deceptive Mimic silhouette in the bamboo mist -> escalates to Stalker when gate unlocks!
       this.enemy.configure({
         active: true,
-        state: this.flags.unlockedForestGate ? 'CHASING' : 'OBSERVING',
+        state: this.flags.unlockedForestGate ? 'AMBUSH_WARNING' : 'OBSERVING',
         x: this.flags.unlockedForestGate ? spawnX - 11 : 18,
         z: this.flags.unlockedForestGate ? 0 : -6.2,
         patrolMinX: -12,
@@ -1633,7 +1672,7 @@ export class GameEngine {
       // Chapter 3 Silent Pond: Stalker emerges after the reflection puzzle
       this.enemy.configure({
         active: this.flags.solvedReflectionPuzzle,
-        state: this.flags.solvedReflectionPuzzle ? 'CHASING' : 'DORMANT',
+        state: this.flags.solvedReflectionPuzzle ? 'AMBUSH_WARNING' : 'DORMANT',
         x: this.flags.solvedReflectionPuzzle ? spawnX - 10 : 38,
         z: this.flags.solvedReflectionPuzzle ? 0 : -6.5,
         patrolMinX: 16,
@@ -1669,7 +1708,7 @@ export class GameEngine {
       // Chapter 6 The Final Call: full supernatural Wraith manifestation
       this.enemy.configure({
         active: this.flags.passedFinalIllusion,
-        state: this.flags.passedFinalIllusion ? 'CHASING' : 'OBSERVING',
+        state: this.flags.passedFinalIllusion ? 'AMBUSH_WARNING' : 'OBSERVING',
         x: this.flags.passedFinalIllusion ? spawnX - 11 : -4,
         z: this.flags.passedFinalIllusion ? 0 : -5.5,
         patrolMinX: -12,
@@ -2163,14 +2202,9 @@ export class GameEngine {
     ]);
   }
 
-  private saveCheckpoint(checkpointId: string): void {
-    if (!this.player) return;
-    this.checkpointId = checkpointId;
-    if (this.isReplayMode) {
-      // Replay mode keeps primary campaign save intact without overwriting
-      return;
-    }
-    const data: SaveData = {
+  private captureSave(checkpointId: string): SaveData | null {
+    if (!this.player) return null;
+    return {
       version: 3,
       timestamp: Date.now(),
       chapter: this.chapter,
@@ -2200,6 +2234,14 @@ export class GameEngine {
         backpackState: this.backpackState,
       },
     };
+  }
+
+  private saveCheckpoint(checkpointId: string): void {
+    if (!this.player) return;
+    this.checkpointId = checkpointId;
+    if (this.isReplayMode) return;
+    const data=this.captureSave(checkpointId);
+    if(!data)return;
     SaveManager.saveGame(data);
     this.showNotification({ bn: 'চেকপয়েন্ট সংরক্ষিত হয়েছে', en: 'Checkpoint Saved' });
   }
@@ -2841,14 +2883,15 @@ export class GameEngine {
 
     // 9. Ch 6 Phase 3: Final Confrontation Decision -> 3 Complete Endings!
     if (puzzleId === 'final_decision') {
+      if(!this.flags.passedFinalIllusion || this.flags.finalChoice!=='none')return {success:false,feedback:{bn:'আগে নিশির বিভ্রম ভাঙো।',en:'Break the final illusion first.'}};
       const resolvedEnding=endingForChoice(choice,this.hasCompleteEvidence());
       if(!resolvedEnding)return {success:false,feedback:{bn:'সত্য প্রকাশের জন্য সব প্রমাণ লাগবে। অন্য সিদ্ধান্ত বেছে নাও।',en:'That decision is not available. Collect all the evidence or choose another option.'}};
       this.activePuzzle = null;
       this.flags.completedFinalEscape = true;
       this.enemy?.configure({ active: false, state: 'DORMANT', x: 0, z: -20 });
-      SaveManager.recordChapterComplete('chapter6');
+      SaveManager.recordChapterComplete('chapter6',this.assistedCompletions.includes('chapter6'));
 
-      if (this.flags.answeredNishiCount === 0) {
+      if (this.flags.answeredNishiCount === 0 && resolvedEnding!=='bad') {
         this.grantAchievement('never_answer');
       }
 
@@ -3133,9 +3176,7 @@ export class GameEngine {
       }
 
       case 'prologue_dadi': {
-        this.flags.spokeToDadi = true;
-        this.unlockedChapters = Array.from(new Set([...this.unlockedChapters, 'prologue', 'chapter1']));
-        SaveManager.recordChapterComplete('prologue');
+        if (this.flags.spokeToDadi) break;
         this.audio.playPickup();
 
         // Mode A blocking dialogue: wait strictly until Dadi finishes speaking before transitioning to Chapter 1!
@@ -3164,7 +3205,13 @@ export class GameEngine {
             mode: 'blocking',
             sequenceId: 'prologue_dadi_warning',
             onComplete: () => {
-              if (this.chapter !== 'prologue' || this.gameState !== 'PLAYING') return;
+              if (this.chapter !== 'prologue' || this.gameState !== 'PLAYING' || this.flags.spokeToDadi) return;
+              // Completing the warning is the durable chapter boundary. Reloading
+              // during the title card must not force players to repeat the village.
+              this.flags.spokeToDadi = true;
+              this.unlockedChapters = Array.from(new Set([...this.unlockedChapters, 'prologue', 'chapter1']));
+              SaveManager.recordChapterComplete('prologue');
+              this.saveCheckpoint('prologue_complete');
               this.startCutscene(
                 {
                   id: 'title_card_to_ch1',
@@ -3183,7 +3230,7 @@ export class GameEngine {
                   elapsed: 0,
                 },
                 () => {
-                  this.startChapter('chapter1', this.nightmareMode);
+                  this.continueChapter('chapter1');
                 },
               );
             },
@@ -3900,6 +3947,8 @@ export class GameEngine {
         };
         break;
       case 'ch6_final_shrine':
+        if(!this.flags.passedFinalIllusion || this.flags.finalChoice!=='none')break;
+        if(this.checkpointId!=='chapter6_banyan_assisted' && this.checkpointId!=='chapter6_banyan_decision')this.saveCheckpoint('chapter6_banyan_decision');
         this.activePuzzle = {
           id: 'final_decision',
           title: { bn: 'শেষ ডাক — প্রাচীন বটতলা', en: 'The Final Call — Beneath the Ancient Banyan' },
@@ -4129,7 +4178,7 @@ export class GameEngine {
 
     // Chapter 6: Mid-chase checkpoint at x > 32 & auto-confrontation trigger at banyan tree
     if (this.chapter === 'chapter6') {
-      if (px > 32 && this.flags.passedFinalIllusion && !this.triggeredEvents.has('ch6_mid_cp')) {
+      if (px > 32 && px < 88 && this.flags.passedFinalIllusion && !this.triggeredEvents.has('ch6_mid_cp')) {
         this.triggeredEvents.add('ch6_mid_cp');
         this.saveCheckpoint('chapter6_bridge_approach');
       }
@@ -4139,9 +4188,44 @@ export class GameEngine {
     }
   }
 
+  private canThrowDistraction(): boolean {
+    if (!this.player || !this.enemy || !this.currentLevel || this.gameState !== 'PLAYING' ||
+        this.chapter === 'prologue' || this.distractionCooldown > 0 || this.player.isHiding ||
+        this.player.activeHidingSpot || this.player.isInForcedPosture() || this.activePuzzle ||
+        this.voiceEncounter || this.fadeTransition || this.activeFlashback || this.photoMode ||
+        this.dialogueController.isBlocking() || this.cinematicDirector.isActive()) return false;
+    if (this.currentLevel.safeZones.some(z => this.player!.position.x >= z.minX && this.player!.position.x <= z.maxX)) return false;
+    return !!this.enemy.distractionTarget(this.player.position,this.player.facingDir,this.collision);
+  }
+
+  private tryThrowDistraction(): boolean {
+    if (!this.canThrowDistraction() || !this.enemy || !this.player) return false;
+    const target=this.enemy.investigateDistraction(this.player.position,this.player.facingDir,this.collision);
+    if (!target) return false;
+    this.distractionCooldown=16;
+    this.audio.playStoneDistraction(THREE.MathUtils.clamp((target.x-this.player.position.x)/6,-.9,.9));
+    this.showNotification({bn:'ঢিলের শব্দে নিশি অন্যদিকে যাচ্ছে। আলো নেভিয়ে নিঃশব্দে এগোও।',en:'Nishi is investigating the stone sound. Douse the lantern and move quietly.'});
+    this.emitHUD();
+    return true;
+  }
+
   private getSurvivalPrompt(): LocalizedText | null {
     if(!this.player||!this.enemy||this.chapter==='prologue')return null;
     const enemy=this.enemy;
+    if(enemy.state==='RETREATING'&&enemy.calmSeconds>0){
+      const seconds=Math.ceil(enemy.calmSeconds);
+      return {bn:'নিশি সরে গেছে। '+seconds+' সেকেন্ড নিরাপদ সময় — বের হয়ে ধীরে মিশনের দিকে যাও।',en:'Nishi retreated. '+seconds+'s of calm — leave hiding and continue your mission.'};
+    }
+    const reason:Record<string,LocalizedText>={
+      sound:{bn:'নিশি তোমার শব্দ শুনেছে। ',en:'Nishi heard your footsteps. '},
+      lantern:{bn:'নিশি হারিকেনের আলো দেখেছে। ',en:'Nishi saw your lantern. '},
+      sight:{bn:'নিশি তোমাকে দেখেছে। ',en:'Nishi spotted you. '},
+      call:{bn:'নকল ডাকে সাড়া দিয়েছ। ',en:'You answered the false call. '},
+      script:{bn:'এই ঘটনার পর নিশি জেগে উঠেছে। ',en:'The encounter awakened Nishi. '},
+      distraction:{bn:'নিশি ঢিলের শব্দের দিকে যাচ্ছে। ',en:'Nishi is investigating the stone sound. '},
+      none:{bn:'নিশি কাছে! ',en:'Nishi nearby! '},
+    };
+    const cause=reason[enemy.detectionReason]??reason.none;
     if(this.player.isHiding||this.player.activeHidingSpot){
       if(this.lantern.isOn)return {bn:'লুকিয়ে আছো — এখনই নেভাও চাপো (PC: F)। নিশি সরে না যাওয়া পর্যন্ত বের হয়ো না।',en:'Hidden — douse the lantern now (F). Stay until Nishi retreats.'};
       return enemy.state==='RETREATING'||enemy.getDistanceTo(this.player.position)>8?{bn:'নিশি সরে যাচ্ছে — নিরাপদ হলে বের হয়ে গন্তব্যের দিকে যাও।',en:'Nishi is moving away. Exit when clear and follow the mission.'}:{bn:'আলো বন্ধ। চুপ করে অপেক্ষা করো; নিশি সরে গেলে বের হও।',en:'Lantern off. Stay still until Nishi leaves.'};
@@ -4156,7 +4240,7 @@ export class GameEngine {
     if(Math.hypot(p.x-spot.triggerX,p.z-spot.triggerZ)<=spot.triggerRadius){
       return {bn:'আশ্রয় কাছেই — লুকাও চাপো, তারপর আলো নেভাও। নিশি সরে যাওয়া পর্যন্ত থাকো।',en:'Shelter in reach — Hide, then douse the lantern. Wait until Nishi retreats.'};
     }
-    return {bn:(danger?'নিশি কাছে! ':'কাছের আশ্রয়: ')+direction.bn+' · '+distance+' মি. কাছে গেলে লুকাও ও আলো নেভাও।',en:(danger?'Nishi nearby! ':'Nearest shelter: ')+direction.en+' · '+distance+'m. Hide and douse the lantern on arrival.'};
+    return {bn:(danger?cause.bn:'কাছের আশ্রয়: ')+direction.bn+' · '+distance+' মি. কাছে গেলে লুকাও ও আলো নেভাও।',en:(danger?cause.en:'Nearest shelter: ')+direction.en+' · '+distance+'m. Hide and douse the lantern on arrival.'};
   }
 
   private getMissionGuide(): MissionGuide | null {
@@ -4639,6 +4723,16 @@ export class GameEngine {
       }
     }
 
+    // Optional stealth tool. No inventory, flags or scripted encounter is bypassed.
+    if (!totalInputBlock) {
+      this.distractionCooldown = Math.max(0,this.distractionCooldown-dt);
+      if (input.distractionJustPressed) {
+        if (!this.tryThrowDistraction() && this.distractionCooldown>0 && !this.player.isHiding) {
+          this.showNotification({bn:'আবার ঢিল ছুড়তে '+Math.ceil(this.distractionCooldown)+' সেকেন্ড অপেক্ষা করো।',en:'Wait '+Math.ceil(this.distractionCooldown)+'s before throwing another stone.'});
+        }
+      }
+    }
+
     // Update 10-State Nishi AI (respects Difficulty, Assist Mode, and freezes during blocking dialogue/cutscenes!)
     let enemyDist = 999;
     if (this.enemy) {
@@ -4657,6 +4751,16 @@ export class GameEngine {
         collision: this.collision,
       });
       enemyDist = this.enemy.getDistanceTo(this.player.position);
+      if (!totalInputBlock) this.nishiPresenceTimer = Math.max(0,this.nishiPresenceTimer-dt);
+      const threatening = this.enemy.active && this.enemy.state !== 'DORMANT' && this.enemy.state !== 'RETREATING';
+      if (threatening && enemyDist < 14 && this.nishiPresenceTimer <= 0 && !totalInputBlock &&
+          !this.dialogueController.isActive() && !this.voiceEncounter) {
+        const kinds = ['anklet','breath','knock'] as const;
+        const kind=kinds[this.nishiPresenceIndex++ % kinds.length];
+        const pan=THREE.MathUtils.clamp((this.enemy.position.x-px)/7,-.9,.9);
+        this.audio.playNishiPresence(kind,pan,1-enemyDist/14);
+        this.nishiPresenceTimer=this.settings.reducedHorrorIntensity?13:7.5;
+      }
 
       // Dynamic Music Director: escalate seamlessly between chase, hiding tension, danger resolution, and exploration
       if (this.dangerResolutionTimer > 0) {
@@ -4671,13 +4775,13 @@ export class GameEngine {
       if (!this.activeFlashback) {
         if (isChasingNow) {
           this.audio.setMusicState('nishi_chase');
-        } else if (this.player.isHiding && this.enemy.active && this.enemy.state !== 'DORMANT') {
+        } else if (this.player.isHiding && this.enemy.active && this.enemy.state !== 'DORMANT' && this.enemy.state !== 'RETREATING') {
           this.audio.setMusicState('hiding_tension');
         } else if (this.dangerResolutionTimer > 0) {
           this.audio.setMusicState('danger_resolution');
-        } else if (this.enemy.active && enemyDist < 16 && this.enemy.state !== 'DORMANT') {
+        } else if (this.enemy.active && enemyDist < 16 && this.enemy.state !== 'DORMANT' && this.enemy.state !== 'RETREATING') {
           this.audio.setMusicState('psychological_suspense');
-        } else if (this.enemy.state === 'STALKING' || this.enemy.state === 'INVESTIGATING' || this.enemy.state === 'OBSERVING') {
+        } else if (this.enemy.state === 'STALKING' || this.enemy.state === 'INVESTIGATING' || this.enemy.state === 'OBSERVING' || this.enemy.state === 'RETREATING') {
           this.audio.setMusicState(this.getChapterMusicState());
         }
       }
@@ -4690,8 +4794,8 @@ export class GameEngine {
         this.audio.playStinger();
         this.cameraCtrl.addShake(0.45);
         this.showHorrorFlash({
-          bn: 'নিশি তোমাকে দেখে ফেলেছে! লুকাও অথবা দৌড়াও!',
-          en: 'Nishi spotted you! Hide or RUN!',
+          bn: 'নিশি সতর্ক হয়েছে! আলো নিভিয়ে আড়াল খোঁজো; তাড়া শুরুর আগে সময় আছে।',
+          en: 'Nishi is alerted! Douse your light and find cover before the chase.',
         });
       }
       if (ev.justStartedLure) {
@@ -4786,7 +4890,7 @@ export class GameEngine {
 
     // Update Lantern with wind & supernatural proximity flicker
     this.lantern.supernaturalFlicker =
-      this.enemy && this.enemy.active && enemyDist < 18 ? Math.max(0, 1 - enemyDist / 18) : 0;
+      this.enemy && this.enemy.active && this.enemy.state !== 'RETREATING' && enemyDist < 18 ? Math.max(0, 1 - enemyDist / 18) : 0;
     this.lantern.update(
       dt,
       this.player.rig.lanternRig,
@@ -4800,7 +4904,7 @@ export class GameEngine {
     const beat = this.fear.update(dt, {
       inDarkness: !this.lantern.isOn && this.chapter !== 'prologue' && !this.flags.houseLampOn,
       enemyDistance: enemyDist,
-      enemyActive: Boolean(this.enemy && this.enemy.active && this.enemy.state !== 'DORMANT'),
+      enemyActive: Boolean(this.enemy && this.enemy.active && this.enemy.state !== 'DORMANT' && this.enemy.state !== 'RETREATING'),
       isHiding: this.player.isHiding,
       inSafeZone,
     });
@@ -4848,8 +4952,9 @@ export class GameEngine {
     this.nearbyInteractable = totalInputBlock || this.player.activeHidingSpot ? null : near.hint;
     this.nearbyInteractableX = near.worldX;
 
-    if (!totalInputBlock && !handledHideToggle && input.interactJustPressed) {
-      if (this.nearbyHidingSpot && (!this.nearbyInteractable || inDangerChase)) {
+    if (!totalInputBlock && !handledHideToggle && (input.interactJustPressed || input.hideJustPressed)) {
+      // Old narrated hints say C; let that key enter cover without activating an unrelated object.
+      if (this.nearbyHidingSpot && (input.hideJustPressed || !this.nearbyInteractable || inDangerChase)) {
         const visibleToEnemy = Boolean(
           this.enemy &&
             this.enemy.active &&
@@ -4866,7 +4971,7 @@ export class GameEngine {
           });
         }
         this.emitHUD();
-      } else if (this.nearbyInteractable) {
+      } else if (input.interactJustPressed && this.nearbyInteractable) {
         this.handleInteract(this.nearbyInteractable.id);
       }
     }
@@ -4947,6 +5052,8 @@ export class GameEngine {
       objective: this.getCurrentObjective(),
       missionGuide: this.getMissionGuide(),
       survivalPrompt:this.getSurvivalPrompt(),
+      distractionReady:this.canThrowDistraction(),
+      distractionCooldown:Math.ceil(this.distractionCooldown),
       fear: Math.round(this.fear.value),
       fearTier: this.fear.getTier(),
       stamina: Math.round(this.player?.stamina ?? 100),

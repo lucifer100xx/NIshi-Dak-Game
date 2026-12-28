@@ -1,3 +1,4 @@
+import { withVoiceDeadline } from './VoiceDeadline.ts';
 import type { AudioManager } from '../game/AudioManager';
 import type { ChapterId, VoiceDiagnosticsSnapshot, VoiceFallbackMode } from '../game/types';
 import type { HorrorEffectPreset, VoiceManifest, VoiceManifestEntry } from './voiceTypes';
@@ -92,6 +93,7 @@ export class VoiceAudioEngine {
   private analyserData: Uint8Array<ArrayBuffer> | null = null;
   private manifestLoaded = false;
   private manifestPromise: Promise<void> | null = null;
+  private manifestRetryAt = 0;
   private listenerPos = { x: 0, y: 1.4, z: 0 };
   private isPaused = false;
 
@@ -185,31 +187,41 @@ export class VoiceAudioEngine {
   }
 
   public async loadManifest(): Promise<void> {
-    if (this.manifestLoaded) return;
+    if (this.manifestLoaded || this.disposed) return;
     if (this.manifestPromise) return this.manifestPromise;
+    // Temporary offline failures must not permanently disable all recorded voice.
+    if (Date.now() < this.manifestRetryAt) return;
 
-    this.manifestPromise = (async () => {
-      try {
-        const res = await fetch('/audio/voice-manifest.json', { cache: 'no-cache' });
-        if (!res.ok) return;
-        const data = (await res.json()) as VoiceManifest;
-        this.manifest = data;
-        this.byId.clear();
-        this.byTextBn.clear();
-        for (const entry of data.entries) {
-          this.byId.set(entry.id, entry);
-          const norm = normalizeBn(entry.textBn);
-          if (!this.byTextBn.has(norm)) {
-            this.byTextBn.set(norm, entry);
-          }
-        }
-        this.manifestLoaded = true;
-      } catch {
-        // Offline / missing manifest degrades gracefully to subtitle-only mode
+    const job = (async () => {
+      const data = await withVoiceDeadline<VoiceManifest | null>(async (signal) => {
+        const res = await fetch('/audio/voice-manifest.json', { cache: 'no-cache', signal });
+        if (!res.ok) return null;
+        const payload = (await res.json()) as VoiceManifest;
+        if (!Array.isArray(payload?.entries) || payload.entries.some((e) =>
+          !e || typeof e.id !== 'string' || typeof e.textBn !== 'string' || !e.spatial)) return null;
+        return payload;
+      }, 4500);
+      if (this.disposed) return;
+      if (!data) {
+        this.manifestRetryAt = Date.now() + 5000;
+        return;
       }
+      this.manifest = data;
+      this.byId.clear();
+      this.byTextBn.clear();
+      for (const entry of data.entries) {
+        this.byId.set(entry.id, entry);
+        const norm = normalizeBn(entry.textBn);
+        if (!this.byTextBn.has(norm)) this.byTextBn.set(norm, entry);
+      }
+      this.manifestLoaded = true;
     })();
-
-    return this.manifestPromise;
+    this.manifestPromise = job;
+    try {
+      await job;
+    } finally {
+      if (this.manifestPromise === job) this.manifestPromise = null;
+    }
   }
 
   public findEntry(id?: string, textBn?: string): VoiceManifestEntry | null {
@@ -301,12 +313,15 @@ export class VoiceAudioEngine {
 
     const promise = (async () => {
       try {
-        const res = await fetch(entry.audioPath);
-        if (!res.ok) return null;
-        const arrBuf = await res.arrayBuffer();
-        if (arrBuf.byteLength < 256) return null;
-        const decoded = await ctx.decodeAudioData(arrBuf);
-        if (this.disposed) return null;
+        // A bad mobile network or stuck decode cannot hold a story line forever.
+        const decoded = await withVoiceDeadline<AudioBuffer | null>(async (signal) => {
+          const res = await fetch(entry.audioPath, { signal });
+          if (!res.ok) return null;
+          const arrBuf = await res.arrayBuffer();
+          if (arrBuf.byteLength < 256 || signal.aborted) return null;
+          return await ctx.decodeAudioData(arrBuf);
+        }, 7500);
+        if (!decoded || this.disposed) return null;
         while (this.bufferCache.size >= this.maxCachedBuffers) {
           const evict = [...this.bufferCache.keys()].find((key) =>
             this.activeMain?.entry.id !== key && this.activeAmbient?.entry.id !== key);
@@ -624,9 +639,7 @@ export class VoiceAudioEngine {
   }
 
   private async playReserved(options: PlayVoiceOptions, ticket: VoiceRequestTicket): Promise<boolean> {
-    await this.loadManifest();
     if (!this.requestGate.isCurrent(ticket) || this.disposed) return false;
-
     if (this.fallbackMode === 'subtitles_only') {
       this.lastPlayedId = options.id ?? null;
       this.lastPlaybackMode = 'subtitle_only';
@@ -634,6 +647,9 @@ export class VoiceAudioEngine {
       options.onError?.('subtitles_only_mode');
       return false;
     }
+    await this.loadManifest();
+    if (!this.requestGate.isCurrent(ticket) || this.disposed) return false;
+    if (this.getFallbackMode() === 'subtitles_only') return false;
 
     const entry = this.findEntry(options.id, options.textBn);
     const ctx = this.audioManager.getContext();
@@ -649,7 +665,7 @@ export class VoiceAudioEngine {
     }
 
     if (!this.isPaused && ctx.state === 'suspended') {
-      await ctx.resume().catch(() => {});
+      await withVoiceDeadline(async () => ctx.resume(), 2500);
     }
     if (!this.requestGate.isCurrent(ticket) || this.disposed) return false;
     // Resume can resolve after a pause click while the context was suspended.

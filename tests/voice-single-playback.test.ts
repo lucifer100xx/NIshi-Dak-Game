@@ -249,10 +249,65 @@ test('resuming before decode finishes keeps subtitle clock in loading, not a pre
     await until(() => h.decodes.has(1));
     d.pause(); d.resume();
     assert.equal(d.getState(), 'LOADING_AUDIO');
-    d.update(20);
+    d.update(2);
     assert.equal(d.getCurrentLine()?.id, '1');
     h.decode(1);
     await until(() => h.engine.getMainPlaybackState().active);
     assert.equal(d.getState(), 'PLAYING_DIALOGUE');
   } finally { h.restore(); }
+});
+
+test('stalled decoding cannot softlock blocking story, and late audio cannot play', async () => {
+  const h = harness([entry(1)]);
+  try {
+    const d = new DialogueController(h.engine, () => 1);
+    let complete = 0;
+    const line = { id: '1', speaker: { bn: 'আরিফ', en: 'Arif' }, text: { bn: 'সংলাপ 1', en: 'Line 1' } };
+    d.enqueue({ lines: [line], mode: 'blocking', chapter: 'chapter1', onComplete: () => complete++ });
+    await until(() => h.decodes.has(1));
+    d.pause();d.update(100);assert.equal(d.getState(),'PAUSED');d.resume();
+    d.update(14);
+    assert.equal(d.getState(),'PLAYING_DIALOGUE');
+    assert.ok(d.getMissingAudioIds().some(id => id.includes('voice_timeout')));
+    h.decode(1);await tick();
+    assert.equal(h.activeCount(),0);
+    d.update(30);
+    assert.equal(complete,1);
+    assert.ok(!d.isBlocking());
+  } finally { h.restore(); }
+});
+
+test('offline manifest recovers on later request without page reload', async () => {
+  const h = harness([entry(1)]);
+  const origFetch = globalThis.fetch;
+  const now = Date.now;
+  let clock = 1000, manifestRequests = 0;
+  Date.now = () => clock;
+  globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+    if (String(args[0]).includes('voice-manifest')) {
+      manifestRequests++;
+      if (manifestRequests === 1) throw new Error('offline');
+    }
+    return origFetch(...args);
+  }) as typeof fetch;
+  try {
+    await h.engine.loadManifest();
+    assert.equal(h.engine.findEntry('1'),null);
+    await h.engine.loadManifest();assert.equal(manifestRequests,1);
+    clock += 6000;
+    await h.engine.loadManifest();assert.equal(manifestRequests,2);
+    assert.equal(h.engine.findEntry('1')?.id,'1');
+  } finally {Date.now=now;h.restore();}
+});
+
+test('subtitles-only mode does not fetch a voice manifest before reading', async () => {
+  const h = harness([entry(1)]);
+  let requests=0;
+  const origFetch=globalThis.fetch;
+  globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {requests++;return origFetch(...args);}) as typeof fetch;
+  try {
+    h.engine.setFallbackMode('subtitles_only');
+    assert.equal(await h.engine.play({id:'1'}),false);
+    assert.equal(requests,0);
+  } finally {h.restore();}
 });

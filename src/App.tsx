@@ -43,6 +43,8 @@ const INITIAL_HUD: HUDSnapshot = {
   objective: { bn: '', en: '' },
   missionGuide: null,
   survivalPrompt:null,
+  distractionReady:false,
+  distractionCooldown:0,
   fear: 0,
   fearTier: 'low',
   stamina: 100,
@@ -147,6 +149,7 @@ export default function App() {
   const [hud, setHud] = useState<HUDSnapshot>(INITIAL_HUD);
   const [showSettings, setShowSettings] = useState(false);
   const [showMissionGuide,setShowMissionGuide]=useState(false);
+  const survivalTutorialSeen = useRef(false);
   const [showInventory, setShowInventory] = useState(false);
   const [inventoryInitialTab, setInventoryInitialTab] = useState<JournalTabId>('items');
   const [customizeTouchLayout, setCustomizeTouchLayout] = useState(false);
@@ -233,6 +236,22 @@ export default function App() {
   useEffect(() => {
     engineRef.current?.setOrientationPaused(showOrientationPrompt);
   }, [showOrientationPrompt]);
+
+  // Introduce survival rules before the first forest exploration, without
+  // interrupting the recorded chapter intro or a puzzle/voice encounter.
+  useEffect(() => {
+    if (hud.gameState === 'MENU') { survivalTutorialSeen.current = false; return; }
+    if (survivalTutorialSeen.current || hud.chapter !== 'chapter2' ||
+        hud.gameState !== 'PLAYING' || hud.flags.unlockedForestGate ||
+        hud.dialogueState.active || hud.dialogueState.blocking ||
+        hud.activePuzzle || hud.voiceEncounter || showOrientationPrompt ||
+        showSettings || showInventory || showMissionGuide) return;
+    survivalTutorialSeen.current = true;
+    engineRef.current?.pauseGame();
+    setShowMissionGuide(true);
+  }, [hud.chapter, hud.gameState, hud.flags.unlockedForestGate, hud.dialogueState.active,
+      hud.dialogueState.blocking, hud.activePuzzle, hud.voiceEncounter,
+      showOrientationPrompt, showSettings, showInventory, showMissionGuide]);
 
   // Keyboard shortcuts (Escape, Menu Quick-Start, Hidden Dev Voice Studio Ctrl+Shift+V, Hidden Dev Perf Ctrl+Shift+P)
   useEffect(() => {
@@ -664,6 +683,8 @@ export default function App() {
               viewport={viewport}
               hasLantern={hud.hasLantern}
               lanternOn={hud.lanternOn}
+              distractionReady={hud.distractionReady}
+              distractionCooldown={hud.distractionCooldown}
               canInteract={Boolean(hud.nearbyInteractable)}
               interactId={hud.nearbyInteractable?.id}
               dangerChase={hud.enemyState==='CHASING'||hud.enemyState==='AMBUSH_WARNING'}
@@ -753,7 +774,7 @@ export default function App() {
         <ChapterCompleteOverlay
           summary={hud.chapterSummary}
           language={settings.language}
-          onContinueChapter={(next) => handleSelectChapter(next, hud.nightmareMode)}
+          onContinueChapter={(next) => engineRef.current?.continueChapter(next)}
           onMainMenu={handleMainMenu}
         />
       )}

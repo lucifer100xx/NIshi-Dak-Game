@@ -60,6 +60,7 @@ export class DialogueController {
 
   private audioDriven = false;
   private pendingAudio = false;
+  private pendingAudioElapsed = 0;
   private usingFallbackSpeech = false;
   private activeVoiceId: string | null = null;
   private gapRemaining = 0;
@@ -326,7 +327,25 @@ export class DialogueController {
   }
 
   public update(dt: number): void {
-    if (!this.activeLine || this.isPaused || this.state !== 'PLAYING_DIALOGUE') return;
+    if (!this.activeLine || this.isPaused) return;
+    if (this.state === 'LOADING_AUDIO' && this.pendingAudio) {
+      this.pendingAudioElapsed += Math.max(0, Number.isFinite(dt) ? dt : 0);
+      if (this.pendingAudioElapsed >= 13) {
+        // A stalled AudioContext, fetch or decoder must not softlock the story.
+        // Revoke the lease so a late completion cannot interrupt the next scene.
+        this.playToken++;
+        this.voiceEngine.stopMain();
+        this.missingAudioIds.add(`${this.activeVoiceId ?? this.activeLine.text.bn.slice(0,32)} (voice_timeout)`);
+        this.pendingAudio = false;
+        this.audioDriven = false;
+        this.usingFallbackSpeech = false;
+        this.fallbackElapsed = 0;
+        this.state = 'PLAYING_DIALOGUE';
+        this.onStateChanged?.();
+      }
+      return;
+    }
+    if (this.state !== 'PLAYING_DIALOGUE') return;
 
     // Short breath between lines: next subtitle only after voice fully ended + gap
     if (this.gapRemaining > 0) {
@@ -441,6 +460,7 @@ export class DialogueController {
     this.usingFallbackSpeech = false;
     this.state = 'LOADING_AUDIO';
     this.pendingAudio = true;
+    this.pendingAudioElapsed = 0;
 
     const matchedEntry = this.voiceEngine.findEntry(line.id, line.text.bn);
     this.activeVoiceId = matchedEntry?.id ?? line.id ?? null;

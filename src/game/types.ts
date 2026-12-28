@@ -421,6 +421,8 @@ export interface HUDSnapshot {
   objective: LocalizedText;
   missionGuide: MissionGuide | null;
   survivalPrompt: LocalizedText | null;
+  distractionReady: boolean;
+  distractionCooldown: number;
   fear: number;
   fearTier: FearTier;
   stamina: number;

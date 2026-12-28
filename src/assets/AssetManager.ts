@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader, GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { ChapterId } from '../game/types';
+import { withRequestDeadline } from '../shared/RequestDeadline';
 
 export type AssetCategory =
   | 'characters'
@@ -102,6 +103,7 @@ export class AssetManager {
   private gltfLoader: GLTFLoader;
   private manifest: AssetManifest | null = null;
   private manifestPromise: Promise<AssetManifest | null> | null = null;
+  private manifestRetryAt = 0;
   private glbCache = new Map<string, GLTF>();
   private glbChapters = new Map<string, Set<ChapterId>>();
   private loadingPromises = new Map<string, Promise<GLTF | null>>();
@@ -123,17 +125,29 @@ export class AssetManager {
   public async loadManifest(): Promise<AssetManifest | null> {
     if (this.manifest) return this.manifest;
     if (this.manifestPromise) return this.manifestPromise;
+    if (Date.now() < this.manifestRetryAt) return null;
 
     this.manifestPromise = (async () => {
       const mergedAssets: AssetManifestEntry[] = [];
       let directories: Record<string, string> = {};
       let version = '5.4.0';
+      let available = false;
+      // Both manifests are optional: bound the entire fetch and JSON read, in parallel.
+      const [v54, legacy] = await Promise.all([
+        withRequestDeadline(async (signal) => {
+          const res = await fetch('/assets/nishi3d/manifests/v54-assets.json', { signal });
+          return res.ok ? await res.json() as V54ManifestFile : null;
+        }, 4000),
+        withRequestDeadline(async (signal) => {
+          const res = await fetch('/assets/asset-manifest.json', { signal });
+          return res.ok ? await res.json() as AssetManifest : null;
+        }, 4000),
+      ]);
 
       // Primary V5.4 manifest under public/assets/nishi3d/manifests/
       try {
-        const resV54 = await fetch('/assets/nishi3d/manifests/v54-assets.json');
-        if (resV54.ok) {
-          const v54 = (await resV54.json()) as V54ManifestFile;
+        if (v54 && typeof v54.assets === 'object' && v54.assets !== null) {
+          available = true;
           version = v54.version || version;
           directories = { ...v54.directories };
           Object.values(v54.assets || {}).forEach((entry) => {
@@ -162,9 +176,8 @@ export class AssetManager {
 
       // Merge legacy V5.3 manifest entries for backward compatibility
       try {
-        const resLegacy = await fetch('/assets/asset-manifest.json');
-        if (resLegacy.ok) {
-          const legacy = (await resLegacy.json()) as AssetManifest;
+        if (legacy && Array.isArray(legacy.assets)) {
+          available = true;
           directories = { ...legacy.directories, ...directories };
           for (const entry of legacy.assets || []) {
             if (!mergedAssets.some((a) => a.id === entry.id)) {
@@ -176,6 +189,11 @@ export class AssetManager {
         // Ignore if unavailable
       }
 
+      if (!available) {
+        // A transient offline failure must not permanently cache an empty manifest.
+        this.manifestRetryAt = Date.now() + 5000;
+        return null;
+      }
       this.manifest = {
         version,
         description: 'NISHI V5.4 Hybrid Sculpted & Drop-in GLB Asset Manifest',
@@ -183,7 +201,7 @@ export class AssetManager {
         assets: mergedAssets,
       };
       return this.manifest;
-    })();
+    })().finally(() => { this.manifestPromise = null; });
 
     return this.manifestPromise;
   }

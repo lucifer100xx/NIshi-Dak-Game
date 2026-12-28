@@ -11,6 +11,8 @@ interface MobileControlsProps {
   viewport: ViewportState;
   hasLantern: boolean;
   lanternOn: boolean;
+  distractionReady?: boolean;
+  distractionCooldown?: number;
   canInteract: boolean;
   interactId?: string|null;
   dangerChase?: boolean;
@@ -36,6 +38,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   viewport,
   hasLantern,
   lanternOn,
+  distractionReady=false,
+  distractionCooldown=0,
   canInteract,
   interactId,
   dangerChase=false,
@@ -112,6 +116,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
       setKnob({ x: 0, y: 0 });
       input.touchMoveX = 0;
       input.touchMoveZ = 0;
+      input.touchRun = false;
+      setRunActive(false);
       input.touchPeekDir = 0;
     };
     if (isHidingActive || customizationMode) {
@@ -349,6 +355,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             onPointerMove={onMoveZonePointerMove}
             onPointerUp={onMoveZonePointerUp}
             onPointerCancel={onMoveZonePointerUp}
+            onLostPointerCapture={onMoveZonePointerUp}
             className={`w-[46%] h-full nishi-play-surface ${
               floatingJoy ? 'pointer-events-auto' : 'pointer-events-none'
             }`}
@@ -360,6 +367,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             onPointerMove={onLookPointerMove}
             onPointerUp={onLookPointerUp}
             onPointerCancel={onLookPointerUp}
+            onLostPointerCapture={onLookPointerUp}
             className="w-[54%] h-full pointer-events-auto nishi-play-surface"
           />
         </div>
@@ -406,7 +414,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
           onPointerUp={endClusterDrag}
           onPointerCancel={endClusterDrag}
           style={{ transform: joyTransform, opacity: customizationMode ? 0.95 : opacity }}
-          className={`pointer-events-auto ${
+          className={`${floatingJoy && !isHidingActive && !customizationMode ? 'pointer-events-none' : 'pointer-events-auto'} ${
             customizationMode ? 'p-2 rounded-2xl border-2 border-dashed border-[#FFB65C] bg-[#080D13]/60' : ''
           }`}
         >
@@ -464,6 +472,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               onPointerMove={floatingJoy ? undefined : onMoveZonePointerMove}
               onPointerUp={floatingJoy ? undefined : onMoveZonePointerUp}
               onPointerCancel={floatingJoy ? undefined : onMoveZonePointerUp}
+              onLostPointerCapture={floatingJoy ? undefined : onMoveZonePointerUp}
               style={{
                 width: `${joyDiameter}px`,
                 height: `${joyDiameter}px`,
@@ -505,6 +514,20 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             customizationMode ? 'p-2 rounded-2xl border-2 border-dashed border-[#FFB65C] bg-[#080D13]/60' : ''
           }`}
         >
+          {/* Optional stone action only when useful; never covers the emergency Hide or Exit control. */}
+          <div className="flex gap-2 items-end">
+            {!isHidingActive && !dangerChase && !customizationMode && (distractionReady || distractionCooldown > 0) && (
+              <button
+                type="button"
+                disabled={!distractionReady}
+                aria-label={language==='bn'?'ঢিল ছোড়ো':'Throw stone'}
+                onPointerDown={(e) => {e.preventDefault();if(distractionReady){pulseHaptic(10);input.triggerTouchAction('distraction');}}}
+                style={{width:`${btnSize}px`,height:`${btnSize}px`}}
+                className="rounded-full bg-[#19292B]/90 border border-[#9BBBC1]/60 text-[#E1F1F2] text-[10px] font-semibold disabled:opacity-50 active:scale-95"
+              >
+                {distractionReady ? (language==='bn'?'ঢিল':'Stone') : `${distractionCooldown}s`}
+              </button>
+            )}
           {/* Context-Sensitive Primary Action Button (Interact / Hide / Exit Hiding / Stand Up) */}
           {(showPrimaryAction || customizationMode) && (
             <button
@@ -525,6 +548,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               {primaryLabel}
             </button>
           )}
+
+          </div>
 
           {/* Secondary Ergonomic Row */}
           <div className="flex items-center gap-2">
