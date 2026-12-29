@@ -41,7 +41,7 @@ export function missionStep(ch:ChapterId,f:StoryFlags):MissionStep{
  case 'chapter5':
   if(!f.solvedPortraitPuzzle)return step('portraits','ch5_portraits','তৈলচিত্রের ধাঁধা সমাধান করো','Solve the portrait puzzle','উত্তর: ১৩১৮ বঙ্গাব্দ → নীরবতা → বটতলা।','Answer: 1911 → Silence → Banyan.');
   if(!f.brokeCorridorLoop){
-   if(f.corridorLoopsCount<1)return step('walkloop',null,'বারান্দায় সামনে এগোও','Walk through the looping hall','ডানদিকে বারান্দার শেষ পর্যন্ত যাও। ফিরে এলে লাল আলোয় উল্টানো ছবিটি পরীক্ষা করতে হবে।','Walk to the end of the corridor; after the loop, inspect the inverted picture.',54);
+   if(f.corridorLoopsCount<1)return step('walkloop',null,'বারান্দায় সামনে এগোও','Walk through the looping hall','ডানদিকে বারান্দার শেষ পর্যন্ত যাও। ফিরে এলে লাল আলোয় উল্টানো ছবিটি পরীক্ষা করতে হবে।','Walk to the end of the corridor; after the loop, inspect the inverted picture.',49.5);
    return step('mirror','ch5_corridor_mirror','উল্টানো তৈলচিত্র পরীক্ষা করো','Inspect the inverted portrait','লাল আলোয় মাঝের উল্টানো ছবিটি দেখে বিভ্রম ভাঙো।','Inspect the inverted portrait under the red light.');
   }
   if(!f.solvedMansionSeal)return step('seal','ch5_mansion_seal','ভূগর্ভস্থ শপথের তালা খোলো','Open the vault seal','ক্রম: নীরবতা → ছায়া → ঝড়।','Order: Silence → Shadow → Storm.');
@@ -54,10 +54,10 @@ export function missionStep(ch:ChapterId,f:StoryFlags):MissionStep{
   return step('ending',null,'রাতের অভিশাপ শেষ','The night is over','Ending দেখো।','Watch the ending.');
  }
 }
-export function directionForTarget(px:number,pz:number,target:{x:number;z:number;radius:number}|null){
+export function directionForTarget(px:number,pz:number,target:{x:number;z:number;radius:number;walkThrough?:boolean}|null){
  if(!target)return {direction:{bn:'',en:''},distance:null};
  const dx=target.x-px,dz=target.z-pz,dist=Math.hypot(dx,dz);
- if(dist<=target.radius)return {direction:{bn:'● কাছেই আছে — অ্যাকশন চাপো',en:'● In reach — press action'},distance:Math.round(dist)};
+ if(dist<=target.radius)return {direction:target.walkThrough?{bn:'→ ডানদিকে আরও এগোও',en:'→ Keep walking right'}:{bn:'● কাছেই আছে — অ্যাকশন চাপো',en:'● In reach — press action'},distance:Math.round(dist)};
  const direction= Math.abs(dx)>Math.abs(dz)*1.3?(dx>0?{bn:'→ ডানদিকে যাও',en:'→ Move right'}:{bn:'← বামদিকে যাও',en:'← Move left'}):(dz<0?{bn:'↑ পেছনের দিকে যাও',en:'↑ Move toward the background'}:{bn:'↓ সামনের দিকে যাও',en:'↓ Move toward the foreground'});
  return {direction,distance:Math.round(dist)};
 }
@@ -74,6 +74,8 @@ export function shortAction(id:string|null|undefined):LocalizedText{
  if(id.includes('drink'))return {bn:'পান করো',en:'Drink'};
  if(id.includes('wash'))return {bn:'ধোও',en:'Wash'};
  if(id.includes('light_switch'))return {bn:'সুইচ',en:'Switch'};
+ if(id==='ch6_illusion_gate')return {bn:'সমাধান',en:'Solve'};
+ if(id==='ch5_corridor_mirror')return {bn:'দেখো',en:'Inspect'};
  if(id==='ch1_forest_gate'||id==='ch2_sanctuary_door')return {bn:'প্রবেশ',en:'Enter'};
  if(id.includes('shutter')||id.includes('door')||id.includes('gate')&&!id.includes('key'))return id.includes('sanctuary')?{bn:'প্রবেশ',en:'Enter'}:{bn:'খোলো',en:'Open'};
  if(id.includes('exit')||id.includes('forest_gate'))return {bn:'প্রবেশ',en:'Enter'};

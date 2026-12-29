@@ -1,10 +1,25 @@
 {
-  "generatedAt": "2026-12-24T15:04:03.175Z",
+  "generatedAt": "2026-12-29T08:01:00.000Z",
   "gameTitle": "NISHI: The Midnight Call",
   "language": "bn-BD",
-  "totalRegistered": 102,
-  "validGenerated": 102,
-  "pendingCount": 0,
-  "coveragePercent": 100,
-  "pending": []
+  "totalRegistered": 103,
+  "validGenerated": 101,
+  "pendingCount": 2,
+  "coveragePercent": 98.1,
+  "pending": [
+    {
+      "id": "rahim_pro_tea_01",
+      "speaker": "villager_elder",
+      "chapter": "prologue",
+      "audioPath": "/audio/voices/villager_elder/rahim_pro_tea_01.mp3",
+      "status": "pending"
+    },
+    {
+      "id": "rahim_pro_tea_02",
+      "speaker": "villager_elder",
+      "chapter": "prologue",
+      "audioPath": "/audio/voices/villager_elder/rahim_pro_tea_02.mp3",
+      "status": "pending"
+    }
+  ]
 }

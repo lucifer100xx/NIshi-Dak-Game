@@ -1,3 +1,4 @@
+import {measureVoiceLevels,nishiVoiceGain} from './VoiceLevel.ts';
 import { withVoiceDeadline } from './VoiceDeadline.ts';
 import type { AudioManager } from '../game/AudioManager';
 import type { ChapterId, VoiceDiagnosticsSnapshot, VoiceFallbackMode } from '../game/types';
@@ -764,6 +765,19 @@ export class VoiceAudioEngine {
       tapGain.connect(spatialOut);
       cleanupNodes.push(tapGain);
       targetOut = tapGain;
+    }
+
+    // Normalize only exceptionally quiet recorded Nishi speech; human dialogue and
+    // inner monologues retain the original level. Preset/distance/volume/limiter still apply.
+    if(entry.speaker==='nishi'&&!isInnerThought){
+      const correction=nishiVoiceGain(measureVoiceLevels(buffer),this.reducedLoudSounds||this.reducedHorrorIntensity);
+      if(correction>1.01){
+        const level=ctx.createGain();
+        level.gain.value=correction;
+        level.connect(targetOut);
+        cleanupNodes.push(level);
+        targetOut=level;
+      }
     }
 
     this.routeWithHorrorPreset(

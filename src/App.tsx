@@ -587,6 +587,7 @@ export default function App() {
             onTogglePhotoMode={() => engineRef.current?.togglePhotoMode()}
             onSkipCinematic={() => engineRef.current?.skipCinematic()}
             onTriggerInteract={() => engineRef.current?.input.triggerTouchAction('interact')}
+            onTriggerHide={() => engineRef.current?.input.triggerTouchAction('hide')}
           />
 
           {/* Smooth Fade Transition Curtain (sleep, freshen-up, outfit change) */}

@@ -36,13 +36,14 @@ class MockNode {
 
 function harness(entries: VoiceManifestEntry[]) {
   const sources: MockNode[] = [];
+  const gains: MockNode[] = [];
   const decodes = new Map<number, ReturnType<typeof defer<AudioBuffer>>>();
   let resumeCount = 0;
   const ctx = {
     state: 'running', currentTime: 0, sampleRate: 1000,
     async resume() { resumeCount++; this.state = 'running'; },
     async suspend() { this.state = 'suspended'; },
-    createGain: () => new MockNode(),
+    createGain: () => {const gain=new MockNode();gains.push(gain);return gain;},
     createBiquadFilter: () => new MockNode(),
     createStereoPanner: () => new MockNode(),
     createConvolver: () => new MockNode(),
@@ -72,13 +73,13 @@ function harness(entries: VoiceManifestEntry[]) {
     return new Response(data);
   }) as typeof fetch;
   const engine = new VoiceAudioEngine(audio);
-  const decode = (id: number) => {
+  const decode = (id: number,buffer?:AudioBuffer) => {
     const d = decodes.get(id);
     assert.ok(d);
-    d.resolve({ duration: 3 } as AudioBuffer);
+    d.resolve(buffer??({ duration: 3 } as AudioBuffer));
   };
   return {
-    engine, sources, decodes, decode, ctx,
+    engine, sources, gains, decodes, decode, ctx,
     activeCount: () => sources.filter((s) => s.started && !s.stopped).length,
     resumes: () => resumeCount,
     restore: () => { engine.dispose(); globalThis.fetch = originalFetch; },
@@ -310,4 +311,26 @@ test('subtitles-only mode does not fetch a voice manifest before reading', async
     assert.equal(await h.engine.play({id:'1'}),false);
     assert.equal(requests,0);
   } finally {h.restore();}
+});
+
+
+test('quiet Nishi PCM receives measured correction through one speech source, accessibility preserves cap',async()=>{
+ const nishi={...entry(1),speaker:'nishi'} as VoiceManifestEntry;
+ for(const comfortable of [false,true]){
+  const h=harness([nishi]);
+  try{
+   h.engine.setAccessibilityOptions(comfortable,comfortable);
+   const request=h.engine.play({id:'1',priority:'story'});
+   await until(()=>h.decodes.has(1));
+   const pcm=new Float32Array(3000).fill(.012);
+   pcm[0]=.145;
+   h.decode(1,{duration:3,numberOfChannels:1,getChannelData:()=>pcm} as unknown as AudioBuffer);
+   assert.equal(await request,true);
+   assert.equal(h.sources.length,1);assert.equal(h.activeCount(),1);
+   const maximum=Math.max(...h.gains.map(n=>n.gain.value));
+   assert(maximum>1);
+   assert(maximum<=(comfortable?1.6:3.5)+1e-6);
+   h.engine.stopAll();assert.equal(h.activeCount(),0);
+  }finally{h.restore();}
+ }
 });

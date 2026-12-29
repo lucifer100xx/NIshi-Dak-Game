@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {buildServiceWorker} from './scripts/build-sw.mjs';
 
 export default defineConfig(() => {
   return {
@@ -25,6 +26,7 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          buildServiceWorker(distDir,path.resolve(__dirname,'public/sw.js'));
         },
       },
     ],

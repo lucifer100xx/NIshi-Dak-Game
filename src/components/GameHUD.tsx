@@ -37,6 +37,7 @@ interface GameHUDProps {
   onTogglePhotoMode: () => void;
   onSkipCinematic: () => void;
   onTriggerInteract?: () => void;
+  onTriggerHide?: () => void;
 }
 
 export function computeLetterboxHeightPx(
@@ -67,6 +68,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onTogglePhotoMode,
   onSkipCinematic,
   onTriggerInteract,
+  onTriggerHide,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
   const [confirmSkipScene, setConfirmSkipScene] = useState(false);
@@ -785,14 +787,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         !hud.activePuzzle ? (
         <button
           type="button"
-          onClick={() => onTriggerInteract?.()}
+          onClick={() => (onTriggerHide??onTriggerInteract)?.()}
           className={`pointer-events-auto absolute ${
             isCompactHud ? 'bottom-16 rounded-lg min-h-[40px]' : 'bottom-28 sm:bottom-32'
           } left-1/2 -translate-x-1/2 flex items-center gap-2 px-3.5 py-1.5 bg-[#091211]/92 border border-[#82B89A]/55 text-xs sm:text-sm text-[#E2F2E8] cursor-pointer`}
         >
           {!isTouch && (
             <span className="px-1.5 py-0.5 text-xs font-mono-num bg-[#82B89A]/20 text-[#9AD4B4] border border-[#82B89A]/55">
-              E
+              C / E
             </span>
           )}
           <span className={lang === 'bn' ? 'font-bengali' : ''}>

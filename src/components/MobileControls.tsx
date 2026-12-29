@@ -298,6 +298,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
 
   const showPrimaryAction = isHidingActive || canInteract || canHide || isSitting;
 
+  const primaryIsHide = !isHidingActive && !isSitting && canHide && (!canInteract || dangerChase);
+  const extraHide = !isHidingActive && !isSitting && canHide && canInteract && !dangerChase && !customizationMode;
   const primaryLabel = isHidingActive
     ? language === 'bn'
       ? 'বের'
@@ -528,6 +530,9 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
                 {distractionReady ? (language==='bn'?'ঢিল':'Stone') : `${distractionCooldown}s`}
               </button>
             )}
+            {extraHide && (
+              <button type="button" aria-label={language==='bn'?'আশ্রয়ে লুকাও':'Hide in shelter'} onPointerDown={e=>{e.preventDefault();pulseHaptic(14);input.triggerTouchAction('hide')}} style={{width:`${btnSize}px`,height:`${btnSize}px`}} className="rounded-full border-2 bg-[#82B89A] border-[#B6E2C8] text-[#070B0A] text-[11px] font-semibold shadow-lg active:scale-95">{language==='bn'?'লুকাও':'Hide'}</button>
+            )}
           {/* Context-Sensitive Primary Action Button (Interact / Hide / Exit Hiding / Stand Up) */}
           {(showPrimaryAction || customizationMode) && (
             <button
@@ -536,7 +541,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
                 if (customizationMode) return;
                 e.preventDefault();
                 pulseHaptic(14);
-                input.triggerTouchAction('interact');
+                input.triggerTouchAction(primaryIsHide?'hide':'interact');
               }}
               style={{ width: `${primaryBtnSize}px`, height: `${primaryBtnSize}px` }}
               className={`rounded-full border-2 font-semibold text-xs flex items-center justify-center shadow-lg transition-transform active:scale-95 ${

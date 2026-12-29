@@ -501,6 +501,10 @@ export class GameEngine {
             enemyForm: this.enemy?.form ?? null,
             enemyState: this.enemy?.state ?? null,
             hidingSpots: this.collision.hidingSpots.length,
+            nearbyHidingSpotId:this.nearbyHidingSpot?.id??null,
+            activeHidingSpotId:this.player?.activeHidingSpot?.id??null,
+            nearbyInteractableId:this.nearbyInteractable?.id??null,
+            missionTargetAvailable:(()=>{const id=missionStep(this.chapter,this.flags).targetId;return id?Boolean(this.currentLevel?.interactables.find(i=>i.id===id&&i.isAvailable(this.flags,this.inventoryIds))):null;})(),
             playerHiding:this.player?.isHiding??false,
             lanternOn:this.lantern.isOn,
             survivalPrompt:this.getSurvivalPrompt(),
@@ -4263,7 +4267,7 @@ export class GameEngine {
     if(!this.currentLevel||!this.player)return null;
     const step=missionStep(this.chapter,this.flags);
     const match=this.currentLevel.interactables.find(i=>i.id===step.targetId);
-    const target=match?{x:match.position.x,z:match.position.z,radius:match.radius}:step.fallbackX!==undefined?{x:step.fallbackX,z:0,radius:2}:null;
+    const target=match?{x:match.position.x,z:match.position.z,radius:match.radius}:step.fallbackX!==undefined?{x:step.fallbackX,z:0,radius:1.5,walkThrough:true}:null;
     return {...step,...directionForTarget(this.player.position.x,this.player.position.z,target),survival:survival??survivalGuide(this.chapter,this.enemy?.state??'DORMANT',this.lantern.isOn)};
   }
   private getCurrentObjective(): LocalizedText {
@@ -4274,6 +4278,9 @@ export class GameEngine {
     if (!this.player || !this.currentLevel || this.voiceEncounter || this.activePuzzle) {
       return { hint: null, worldX: null };
     }
+    // If the guide says an available mission action is in reach, make the actual
+    // context button agree. Otherwise keep the legacy nearest-interaction behavior.
+    const reachable: typeof this.currentLevel.interactables = [];
     let closest: InteractableHint | null = null;
     let closestX: number | null = null;
     let bestDist = Infinity;
@@ -4284,6 +4291,7 @@ export class GameEngine {
         this.player.position.x - item.position.x,
         this.player.position.z - item.position.z,
       );
+      if(d<=item.radius)reachable.push(item);
       if (d <= item.radius && d < bestDist) {
         bestDist = d;
         closestX = item.position.x;
@@ -4293,6 +4301,11 @@ export class GameEngine {
           canInteract: true,
         };
       }
+    }
+    if(reachable.length>1&&this.settings?.guidanceEnabled!==false){
+      const targetId=missionStep(this.chapter,this.flags).targetId;
+      const target=reachable.find(item=>item.id===targetId);
+      if(target)return {hint:{id:target.id,label:target.label,canInteract:true},worldX:target.position.x};
     }
     // Optional atmosphere must never mask a story item, puzzle or hiding interaction.
     if(!closest && !this.nearbyHidingSpot && !this.player.isHiding){

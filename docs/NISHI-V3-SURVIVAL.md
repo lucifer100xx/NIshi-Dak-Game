@@ -71,3 +71,38 @@ A stalled manifest request, audio fetch/decode, or suspended Web Audio context p
 - Regression verification: 42 automated tests plus real engine, controller, puzzle, save/replay, audio routing, horror pacing and survival-route QA scripts. TypeScript and source production build. Local test checkout uses procedural scene fallback and existing portrait assets; published repo retains all original audio, art and manifests.
 - Local 480×270 touch-viewport software WebGL smoke: actual Chapter 2 survival guide opened and its Continue button resumed play, real D input moved Arif, nearby shelter guidance appeared, and Chapter 6 loaded into PLAYING. Positive draw calls and no page exceptions. Dev replay/teleport used for scene access and advisory-state checks; this is not a complete natural campaign playthrough or native-device benchmark.
 - Independent touch-input smoke: real Chromium touchStart/touchMove/touchEnd dragged the floating joystick and moved Arif from x=-37.50 to -35.36 without a page exception. Physical phone and actual in-scene Hide button remain unverified; the synthetic position did not expose that button.
+
+## Campaign acceptance follow-up — mobile action and weak-network reliability
+
+- With guidance enabled, when two available interactables overlap, the authored
+  current mission target wins the context action. With guidance disabled the
+  nearest item still wins. Unavailable and out-of-range targets are never forced.
+  The Chapter 5 corridor intentionally says keep walking, not press action; the
+  final illusion gate correctly displays Solve rather than Open.
+- Mobile now offers a distinct one-shot shelter action when a mission interaction
+  and hiding trigger overlap. It cannot activate a different nearby story object.
+  Crouch, lantern, interact, hide and jump remain separate inputs. The existing
+  PC C shortcut and difficulty rules remain unchanged.
+- Production Vite builds generate a content-versioned service worker for matching
+  HTML, JS/CSS, icons and small optimized portraits. Network-first navigation;
+  offline fallback uses its own matching shell. Only NISHI caches are cleaned.
+  Large artwork, MP3s and 3D media are not bulk downloaded. Offline audio remains
+  subject to the existing subtitle fallback, not a promise of all recorded voices offline.
+- Audited 101/103 registered MP3 paths and byte sizes against the repository;
+  five sampled original recordings decode as mono 24 kHz. The sampled Nishi
+  line measured -37.8 dB RMS, -16.7 dB peak versus -16.6 to -17.5 dB RMS
+  for the sampled human characters. Quiet Nishi PCM now gets bounded playback
+  gain (up to 3.5×; reduced-intensity/loudness setting at most 1.6×), without
+  changing the recordings, creating extra voice sources, or overriding the
+  volume slider/limiter. Existing single-source regression tests pass.
+- Corrected the stale voice coverage report; the two optional Rahim lines remain
+  pending. See docs/audio/REMAINING-VOICES.md for the existing Charon pipeline.
+  No usable configured TTS access in this work environment.
+- Final automated verification: 47 tests, 15 engine/SSR/audio QA scripts,
+  including 38 sequential mission stages and 34 actual GameEngine context
+  selection regressions across the Prologue and all six chapters. TypeScript,
+  production build, and generated SW asset list pass. The local Chromium
+  installed the full 20-entry shell and displayed the real game menu after
+  network-off reload; final test locator matched both New Game and disabled
+  Continue, so no claim of an offline full playthrough or physical phone performance.
+- Additional real 480×270 software WebGL touch acceptance: Chapter 2 loaded into PLAYING. At the real tea-stall/key overlap, the authored false-call Ignore choice was selected in the UI, the dedicated mobile Hide button entered the actual tea-stall shelter, then the mobile Exit button left it. No page exceptions. Scene access was replay/QA teleport, not a natural end-to-end campaign.

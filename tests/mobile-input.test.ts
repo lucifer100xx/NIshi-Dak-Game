@@ -13,6 +13,9 @@ test('mobile context and lantern actions are independent one-shot input edges; C
   assert(sample.interactJustPressed);assert(sample.lanternJustPressed);assert(!sample.hideJustPressed);
   input.endFrame();sample=input.sample(.016);
   assert(!sample.interactJustPressed&&!sample.lanternJustPressed);
+  input.triggerTouchAction('hide');sample=input.sample(.016);
+  assert(sample.hideJustPressed&&!sample.crouch&&!sample.interactJustPressed);
+  input.endFrame();assert(!input.sample(.016).hideJustPressed);
   input.touchCrouch=true;sample=input.sample(.016);
   assert(sample.crouch&&!sample.hideJustPressed);
   const key=(type:string,code:string)=>Object.assign(new Event(type,{cancelable:true}),{code});
