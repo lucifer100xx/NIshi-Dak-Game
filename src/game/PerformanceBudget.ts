@@ -36,3 +36,32 @@ export function visualBlend(referenceBlend:number, seconds:number):number {
   const dt=Math.max(0,Math.min(.2,Number.isFinite(seconds)?seconds:0));
   return 1-Math.pow(1-blend,dt*60);
 }
+
+export interface AdaptiveResolution {
+  scale:number; slow:number; fast:number; cooldown:number;
+}
+export const initialAdaptiveResolution=():AdaptiveResolution=>({scale:1,slow:0,fast:0,cooldown:0});
+/** Balanced auto render scale. Hysteresis avoids resizes from a single slow frame,
+ * and the sustained recovery timer prevents flicker/thermal oscillation. */
+export function stepAdaptiveResolution(previous:AdaptiveResolution,rawSeconds:number,target:30|60):{state:AdaptiveResolution;changed:boolean;requestLowTier:boolean}{
+  const elapsed=Math.min(.2,Math.max(0,Number.isFinite(rawSeconds)?rawSeconds:0));
+  const next={...previous,cooldown:Math.max(0,previous.cooldown-elapsed)};
+  if(elapsed===0)return {state:next,changed:false,requestLowTier:false};
+  const slowThreshold=target===30?.055:.040;
+  const fastThreshold=target===30?.039:.022;
+  if(rawSeconds>slowThreshold){next.slow+=elapsed;next.fast=0;}
+  else if(rawSeconds<fastThreshold){next.fast+=elapsed;next.slow=Math.max(0,next.slow-elapsed);}
+  else{next.slow=Math.max(0,next.slow-elapsed*.5);next.fast=Math.max(0,next.fast-elapsed);}
+  if(next.cooldown>0)return {state:next,changed:false,requestLowTier:false};
+  if(next.slow>=3.2){
+    next.slow=next.fast=0;next.cooldown=5;
+    if(next.scale>.65){next.scale=Math.max(.65,Math.round((next.scale-.1)*100)/100);return {state:next,changed:true,requestLowTier:false};}
+    return {state:next,changed:false,requestLowTier:true};
+  }
+  if(next.fast>=12&&next.scale<1){
+    next.scale=Math.min(1,Math.round((next.scale+.05)*100)/100);
+    next.fast=next.slow=0;next.cooldown=8;
+    return {state:next,changed:true,requestLowTier:false};
+  }
+  return {state:next,changed:false,requestLowTier:false};
+}

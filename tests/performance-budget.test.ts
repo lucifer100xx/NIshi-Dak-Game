@@ -45,3 +45,29 @@ test('visual fade independent of number of physics substeps',()=>{
  assert(Math.abs(one-(1-Math.pow(1-step,4)))<1e-9);
  assert.equal(visualBlend(.12,0),0);assert.equal(visualBlend(.12,NaN),0);
 });
+
+import {initialAdaptiveResolution,stepAdaptiveResolution} from '../src/game/PerformanceBudget.ts';
+test('auto resolution ignores single stalls and maintains a stable scale at target FPS',()=>{
+ let s=initialAdaptiveResolution();
+ s=stepAdaptiveResolution(s,4,60).state;
+ assert.equal(s.scale,1);
+ for(let i=0;i<300;i++)s=stepAdaptiveResolution(s,1/60,60).state;
+ assert.equal(s.scale,1);
+});
+test('sustained slowdown reduces resolution first; low-tier request happens only at the floor',()=>{
+ let s=initialAdaptiveResolution(),fallback=false;
+ for(let i=0;i<650;i++){const r=stepAdaptiveResolution(s,.06,60);s=r.state;if(r.requestLowTier){fallback=true;assert.equal(s.scale,.65);}}
+ assert.equal(s.scale,.65);assert(fallback);
+});
+test('auto recovery uses sustained headroom, not sudden FPS spikes, and never exceeds 100%',()=>{
+ let s={...initialAdaptiveResolution(),scale:.75};
+ for(let i=0;i<120;i++)s=stepAdaptiveResolution(s,1/60,60).state;
+ assert.equal(s.scale,.75);
+ for(let i=0;i<1000;i++)s=stepAdaptiveResolution(s,1/60,60).state;
+ assert(s.scale>.75&&s.scale<=1);
+});
+test('30 FPS mobile target remains stable at ordinary 30 FPS frame times',()=>{
+ let s=initialAdaptiveResolution();
+ for(let i=0;i<1000;i++)s=stepAdaptiveResolution(s,.034,30).state;
+ assert.equal(s.scale,1);
+});

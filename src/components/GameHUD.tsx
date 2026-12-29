@@ -322,8 +322,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           )}
 
           {settings.guidanceEnabled && hud.survivalPrompt && (
-            <div className="rounded-md border border-[#D39A5D]/55 bg-[#201711]/92 text-[#FFE6B2] px-2 py-1 text-[10px] sm:text-xs font-medium leading-tight">
-              {t(hud.survivalPrompt,lang)}
+            <div className={`rounded-md border px-2 py-1 text-[10px] sm:text-xs font-medium leading-tight ${inDanger?'border-[#D98178]/70 bg-[#381919]/92 text-[#FFE4D9]':hud.enemyState==='RETREATING'||hud.inSafeZone?'border-[#82B89A]/65 bg-[#14291F]/92 text-[#DBF6E5]':'border-[#D39A5D]/55 bg-[#201711]/92 text-[#FFE6B2]'}`}>
+              {inDanger&&<strong>{lang==='bn'?'বিপদ · ':'Danger · '}</strong>}{hud.enemyState==='RETREATING'&&<strong>{lang==='bn'?'নিরাপদ বিরতি · ':'Calm window · '}</strong>}{t(hud.survivalPrompt,lang)}
             </div>
           )}
 
@@ -698,6 +698,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       {showPerfOverlay && (
         <div className="absolute top-24 left-4 sm:left-6 bg-[#070B10]/92 border border-white/15 px-3 py-2 text-[11px] font-mono-num text-[#9EB8CC] space-y-0.5">
           <div>FPS: {hud.perfStats.fps} · Draws: {hud.perfStats.drawCalls}</div>
+          {hud.perfStats.renderScale!==undefined&&<div>Auto scale: {Math.round(hud.perfStats.renderScale*100)}%</div>}
           <div>Tris: {hud.perfStats.triangles.toLocaleString()} · Geo: {hud.perfStats.geometries}</div>
           <div>Voices: {hud.perfStats.activeVoices} · MissingAudio: {hud.perfStats.missingAudioCount}</div>
         </div>

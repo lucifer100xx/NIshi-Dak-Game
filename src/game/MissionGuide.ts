@@ -62,7 +62,7 @@ export function directionForTarget(px:number,pz:number,target:{x:number;z:number
  return {direction,distance:Math.round(dist)};
 }
 export function survivalGuide(ch:ChapterId,enemyState:string,lanternOn:boolean):LocalizedText{
- if(enemyState==='CHASING'||enemyState==='AMBUSH_WARNING')return {bn:'বিপদ! ডানদিকে নিরাপদ জায়গায় দৌড়াও। বাধা এলে লাফ দাও। সাধারণ ধাওয়ায় কাছে লুকানোর জায়গা পেলে লুকাও ও আলো নেভাও।',en:'Danger! Sprint toward safety; jump obstacles. In ordinary pursuit, hide nearby and extinguish the light.'};
+ if(enemyState==='CHASING'||enemyState==='AMBUSH_WARNING')return {bn:'বিপদ! আলো নেভাও, নিশি থেকে দূরে নিরাপদ পথে যাও। বাধা এলে লাফ দাও। কাছে নিরাপদ আড়াল পেলে লুকাও।',en:'Danger! Sprint toward safety; jump obstacles. In ordinary pursuit, hide nearby and extinguish the light.'};
  if(['chapter2','chapter3','chapter4','chapter5','chapter6'].includes(ch))return {bn:lanternOn?'নিশি কাছে এলে আলো নেভাও। খড়ের গাদা/ঝোপের কাছে লুকাও বোতাম চাপো। নিশ্চুপ থাকো, নিশি সরে গেলে বের হও।':'আলো বন্ধ আছে। ধীরে চল, নিশি কাছে এলে নিরাপদ আড়ালে লুকাও।',en:'Douse the lantern near Nishi. Hide in hay or cover, wait until she leaves, then exit.'};
  return {bn:'কোনো অচেনা ডাকের উত্তর দিও না। কাছে গেলে যে অ্যাকশন দেখাবে সেটি চাপো।',en:'Never answer a strange call. Approach objects and use the shown action.'};
 }

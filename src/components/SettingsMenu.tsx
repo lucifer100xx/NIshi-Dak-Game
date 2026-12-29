@@ -676,6 +676,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({
                   </div>
                 </div>
 
+                {settings.graphics==='auto'&&<p className="text-[11px] leading-relaxed text-[#A9B9C5]">{lang==='bn'?'অটো মোডে ফ্রেম কমলে আগে রেজোলিউশন ধীরে কমে; ফ্রেম স্থির হলে বাড়ে। গল্প বা নিয়ন্ত্রণ বদলায় না।':'Auto preserves scene detail first, reducing render resolution gradually and restoring it when performance stabilizes. Story and controls are unchanged.'}</p>}
                 <div className="space-y-1.5">
                   <label className={`text-xs text-[#A5B4C0] ${lang === 'bn' ? 'font-bengali' : ''}`}>
                     {lang === 'bn' ? 'মোবাইল ফ্রেম রেট লক্ষ্য (ব্যাটারি সাশ্রয়)' : 'Mobile Frame Rate Target'}

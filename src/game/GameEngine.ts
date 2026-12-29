@@ -4,6 +4,7 @@ import {missionStep,directionForTarget,survivalGuide,automaticAssist,chaseGrace,
 import {sceneLightPalette,discoveryQuietSeconds} from './AtmosphereProfile';
 import {completeEvidence,endingForChoice} from './StoryDecision';
 import {closestOptionalInspection} from './AmbientDiscovery';
+import {chooseRefuge,forwardSafeZone} from './SurvivalRoute';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -76,7 +77,7 @@ import {
   UmbrellaVisualState,
 } from './types';
 import { WeatherSystem } from './WeatherSystem';
-import { renderPixelRatio, simulationFrame, renderIntervalMs, usesBloom } from './PerformanceBudget';
+import { renderPixelRatio, simulationFrame, renderIntervalMs, usesBloom, initialAdaptiveResolution, stepAdaptiveResolution } from './PerformanceBudget';
 import { VoiceAudioEngine } from '../voice/VoiceAudioEngine';
 import { withRequestDeadline } from '../shared/RequestDeadline';
 
@@ -232,8 +233,7 @@ export class GameEngine {
   private lastRenderTime = 0;
   private elapsed = 0;
   private hudSyncTimer = 0;
-  private lowFpsTimer = 0;
-  private adaptiveCooldown = 0;
+  private adaptiveResolution = initialAdaptiveResolution();
   private smoothedFps = 60;
   private fpsLowWarning = false;
   private orientationPaused = false;
@@ -510,6 +510,7 @@ export class GameEngine {
             isSoftwareGl: this.isSoftwareGl,
             effectiveQuality: this.resolveEffectiveQuality(),
             pixelRatio: this.renderer?.getPixelRatio() ?? 0,
+            adaptiveRenderScale:this.adaptiveResolution.scale,
             canvasWidth: this.renderer?.domElement.width ?? 0,
             canvasHeight: this.renderer?.domElement.height ?? 0,
             elapsed: this.elapsed,
@@ -598,7 +599,7 @@ export class GameEngine {
     const h = Math.max(1, this.lastViewportH || this.container.clientHeight);
     const ratio = renderPixelRatio({
       width: w, height: h, dpr: window.devicePixelRatio || 1,
-      resolutionScale: this.settings.resolutionScale,
+      resolutionScale: this.settings.resolutionScale * (this.settings.graphics==='auto'&&!this.isSoftwareGl?this.adaptiveResolution.scale:1),
       quality: this.resolveEffectiveQuality(), touch: this.isTouchHardware(), software: this.isSoftwareGl,
     });
     if (Math.abs(this.renderer.getPixelRatio() - ratio) > 0.001) this.renderer.setPixelRatio(ratio);
@@ -606,15 +607,16 @@ export class GameEngine {
 
   public updateSettings(next: GameSettings): void {
     const prevGraphics = this.settings.graphics;
+    const resetAdaptive=prevGraphics!==next.graphics||this.settings.resolutionScale!==next.resolutionScale||this.settings.mobileFpsTarget!==next.mobileFpsTarget;
     this.settings = { ...next };
     if (next.difficulty) {
       this.difficulty = next.difficulty;
       this.nightmareMode = next.difficulty === 'nightmare';
     }
-    if (prevGraphics !== next.graphics) {
+    if (resetAdaptive) {
       this.adaptiveLowQuality = false;
       this.fpsLowWarning = false;
-      this.lowFpsTimer = 0;
+      this.adaptiveResolution = initialAdaptiveResolution();
     }
     this.blockedFrameDrawn = false;
     SaveManager.saveSettings(this.settings);
@@ -4214,7 +4216,8 @@ export class GameEngine {
     const enemy=this.enemy;
     if(enemy.state==='RETREATING'&&enemy.calmSeconds>0){
       const seconds=Math.ceil(enemy.calmSeconds);
-      return {bn:'নিশি সরে গেছে। '+seconds+' সেকেন্ড নিরাপদ সময় — বের হয়ে ধীরে মিশনের দিকে যাও।',en:'Nishi retreated. '+seconds+'s of calm — leave hiding and continue your mission.'};
+      const hidden=this.player.isHiding||Boolean(this.player.activeHidingSpot);
+      return {bn:'নিশি সরে গেছে। '+seconds+' সেকেন্ড নিরাপদ সময় — '+(hidden?'বের হয়ে ':'')+'ধীরে মিশনের দিকে যাও।',en:'Nishi retreated. '+seconds+'s of calm — '+(hidden?'leave hiding and ':'')+'continue your mission.'};
     }
     const reason:Record<string,LocalizedText>={
       sound:{bn:'নিশি তোমার শব্দ শুনেছে। ',en:'Nishi heard your footsteps. '},
@@ -4228,27 +4231,40 @@ export class GameEngine {
     const cause=reason[enemy.detectionReason]??reason.none;
     if(this.player.isHiding||this.player.activeHidingSpot){
       if(this.lantern.isOn)return {bn:'লুকিয়ে আছো — এখনই নেভাও চাপো (PC: F)। নিশি সরে না যাওয়া পর্যন্ত বের হয়ো না।',en:'Hidden — douse the lantern now (F). Stay until Nishi retreats.'};
-      return enemy.state==='RETREATING'||enemy.getDistanceTo(this.player.position)>8?{bn:'নিশি সরে যাচ্ছে — নিরাপদ হলে বের হয়ে গন্তব্যের দিকে যাও।',en:'Nishi is moving away. Exit when clear and follow the mission.'}:{bn:'আলো বন্ধ। চুপ করে অপেক্ষা করো; নিশি সরে গেলে বের হও।',en:'Lantern off. Stay still until Nishi leaves.'};
+      return enemy.state==='RETREATING'||!enemy.active||enemy.state==='DORMANT'?{bn:'নিশি সরে যাচ্ছে — নিরাপদ হলে বের হয়ে গন্তব্যের দিকে যাও।',en:'Nishi is moving away. Exit when clear and follow the mission.'}:{bn:'আলো বন্ধ। চুপ করে অপেক্ষা করো; নিশি সরে গেলে বের হও।',en:'Lantern off. Stay still until Nishi leaves.'};
     }
     if(this.chapter==='chapter1'&&(!enemy.active||enemy.state==='DORMANT'||enemy.state==='RETREATING'))return null;
     const p=this.player.position;
     const danger=enemy.active&&enemy.state!=='DORMANT'&&enemy.state!=='RETREATING'&&(enemy.getDistanceTo(p)<=18||enemy.state==='CHASING'||enemy.state==='AMBUSH_WARNING');
-    const reachable=this.collision.hidingSpots.filter(s=>this.collision.hasLineOfSight(p.x,p.z,s.triggerX,s.triggerZ)).sort((a,b)=>Math.hypot(a.triggerX-p.x,a.triggerZ-p.z)-Math.hypot(b.triggerX-p.x,b.triggerZ-p.z));
-    const spot=reachable[0]??this.collision.findNearestHidingSpot(p.x,p.z,45);
-    if(!spot)return danger?{bn:'নিশি কাছে! দৌড়াও, আলো নেভাও এবং সামনের নিরাপদ পথে যাও।',en:'Nishi is near! Run, douse the lantern, and move toward safety.'}:null;
+    const forced=enemy.forcedChase&&(enemy.state==='CHASING'||enemy.state==='AMBUSH_WARNING');
+    const gentle=this.difficulty==='story'||(this.assistActive&&!this.nightmareMode);
+    const spot=chooseRefuge({player:p,enemy:danger?enemy.position:null,danger,gentle,forced,
+      spots:this.collision.hidingSpots,clear:(from,to)=>this.collision.hasLineOfSight(from.x,from.z,to.x,to.z)});
+    if(!spot){
+      if(!danger)return null;
+      if(forced){
+        const safeX=forwardSafeZone(p.x,this.currentLevel?.safeZones??[]);
+        const meters=safeX===null?'':' · '+Math.max(1,Math.ceil(safeX-p.x));
+        return {bn:'ডানদিকে নিরাপদ আলোর দিকে দৌড়াও'+(meters?meters+' মি.':'।')+' বাধা এলে লাফ দাও।',en:'Sprint right toward the lit safe area'+(meters?meters+'m.':'.')+' Jump obstacles.'};
+      }
+      const dx=p.x-enemy.position.x;
+      const canMoveAway=dx<0?p.x>this.collision.bounds.minX+3:p.x<this.collision.bounds.maxX-3;
+      const away=canMoveAway?(dx<0?{bn:'বামদিকে',en:'left'}:{bn:'ডানদিকে',en:'right'}):{bn:'খোলা পথ ধরে',en:'along the open path'};
+      return {bn:cause.bn+'আলো নেভাও, '+away.bn+' নিশি থেকে দূরে সরো; আড়াল খোঁজো।',en:cause.en+'Douse the light, move '+away.en+' away from Nishi and find cover.'};
+    }
     const {direction,distance}=directionForTarget(p.x,p.z,{x:spot.triggerX,z:spot.triggerZ,radius:spot.triggerRadius});
     if(Math.hypot(p.x-spot.triggerX,p.z-spot.triggerZ)<=spot.triggerRadius){
-      return {bn:'আশ্রয় কাছেই — লুকাও চাপো, তারপর আলো নেভাও। নিশি সরে যাওয়া পর্যন্ত থাকো।',en:'Shelter in reach — Hide, then douse the lantern. Wait until Nishi retreats.'};
+      return this.lantern.isOn?{bn:'আশ্রয় কাছেই — লুকাও চাপো, তারপর আলো নেভাও। নিশি সরে যাওয়া পর্যন্ত থাকো।',en:'Shelter in reach — Hide, then douse the lantern. Wait until Nishi retreats.'}:{bn:'আশ্রয় কাছেই — আলো বন্ধ আছে। লুকাও চাপো, চুপ করে অপেক্ষা করো।',en:'Shelter in reach — lantern is off. Hide and wait quietly.'};
     }
-    return {bn:(danger?cause.bn:'কাছের আশ্রয়: ')+direction.bn+' · '+distance+' মি. কাছে গেলে লুকাও ও আলো নেভাও।',en:(danger?cause.en:'Nearest shelter: ')+direction.en+' · '+distance+'m. Hide and douse the lantern on arrival.'};
+    return {bn:(danger?cause.bn:'কাছের আশ্রয়: ')+direction.bn+' · '+distance+' মি. ('+spot.label.bn+')। '+(this.lantern.isOn?'আলো নেভিয়ে লুকাও।':'আলো বন্ধ রেখেই লুকাও।'),en:(danger?cause.en:'Nearby shelter: ')+direction.en+' · '+distance+'m ('+spot.label.en+'). '+(this.lantern.isOn?'Douse the lantern and hide.':'Keep the lantern off and hide.')};
   }
 
-  private getMissionGuide(): MissionGuide | null {
+  private getMissionGuide(survival=this.getSurvivalPrompt()): MissionGuide | null {
     if(!this.currentLevel||!this.player)return null;
     const step=missionStep(this.chapter,this.flags);
     const match=this.currentLevel.interactables.find(i=>i.id===step.targetId);
     const target=match?{x:match.position.x,z:match.position.z,radius:match.radius}:step.fallbackX!==undefined?{x:step.fallbackX,z:0,radius:2}:null;
-    return {...step,...directionForTarget(this.player.position.x,this.player.position.z,target),survival:this.getSurvivalPrompt()??survivalGuide(this.chapter,this.enemy?.state??'DORMANT',this.lantern.isOn)};
+    return {...step,...directionForTarget(this.player.position.x,this.player.position.z,target),survival:survival??survivalGuide(this.chapter,this.enemy?.state??'DORMANT',this.lantern.isOn)};
   }
   private getCurrentObjective(): LocalizedText {
     return missionStep(this.chapter,this.flags).title;
@@ -4291,6 +4307,7 @@ export class GameEngine {
 
     // Suspend GPU rendering completely when tab/app is backgrounded
     if (document.hidden || this.contextLost) {
+      this.adaptiveResolution.slow=0;this.adaptiveResolution.fast=0;
       this.lastTime = performance.now();
       this.frameId = window.setTimeout(this.tick, 250);
       return;
@@ -4299,6 +4316,7 @@ export class GameEngine {
     const now = performance.now();
     // No ongoing GPU work while gameplay is frozen or a new scene is loading.
     if (this.gameState === 'PAUSED' || this.orientationPaused || this.gameState === 'LOADING') {
+      this.adaptiveResolution.slow=0;this.adaptiveResolution.fast=0;
       if (!this.blockedFrameDrawn && this.gameState !== 'LOADING') {
         this.lastRenderTime = now;
         this.renderFrame();
@@ -4327,32 +4345,26 @@ export class GameEngine {
       this.smoothedFps += (instFps - this.smoothedFps) * weight;
     }
 
-    if (this.adaptiveCooldown > 0) {
-      this.adaptiveCooldown = Math.max(0, this.adaptiveCooldown - dt);
-    }
-
-    const fpsDropThreshold = isTouch && this.settings.mobileFpsTarget === 30 ? 0.072 : 0.055;
-    if (
-      !this.isSoftwareGl &&
-      this.settings.graphics === 'auto' &&
-      this.gameState === 'PLAYING' &&
-      this.resolveEffectiveQuality() !== 'low' &&
-      this.adaptiveCooldown <= 0
-    ) {
-      if (rawDt > fpsDropThreshold) {
-        this.lowFpsTimer += dt;
-        if (this.lowFpsTimer > 5.0) {
-          this.lowFpsTimer = 0;
-          this.adaptiveCooldown = 10.0;
-          this.fpsLowWarning = true;
-          this.adaptiveLowQuality = true;
-          this.applyPixelRatio();
-          if (this.renderer) this.renderer.shadowMap.enabled = false;
-          this.disposePostProcessing();
-        }
-      } else {
-        this.lowFpsTimer = Math.max(0, this.lowFpsTimer - dt * 0.5);
+    // First lower render resolution, preserving lights, materials and world geometry.
+    // Only if sustained low FPS persists at the scale floor use the existing Low fallback.
+    // Auto is opt-in through the graphics setting; explicit quality never changes.
+    if(!this.isSoftwareGl&&this.settings.graphics==='auto'&&this.gameState==='PLAYING'){
+      const decision=stepAdaptiveResolution(this.adaptiveResolution,rawDt,isTouch?this.settings.mobileFpsTarget:60);
+      this.adaptiveResolution=decision.state;
+      if(decision.changed){
+        this.fpsLowWarning=decision.state.scale<1;
+        this.applyPixelRatio();
       }
+      if(decision.requestLowTier&&this.resolveEffectiveQuality()!=='low'){
+        this.fpsLowWarning=true;
+        this.adaptiveLowQuality=true;
+        this.applyPixelRatio();
+        if(this.renderer)this.renderer.shadowMap.enabled=false;
+        this.disposePostProcessing();
+      }
+    }else{
+      this.adaptiveResolution.slow=0;
+      this.adaptiveResolution.fast=0;
     }
 
     // Physics/game timers receive bounded substeps instead of slowing down to 50ms
@@ -4837,17 +4849,17 @@ export class GameEngine {
         lanternOn: this.lantern.isOn,
         inSafeZone,
         isHiding: this.player.isHiding || Boolean(this.player.activeHidingSpot),
-        enemyChasing: Boolean(this.enemy && this.enemy.state === 'CHASING'),
+        enemyChasing: Boolean(this.enemy && ['CHASING','AMBUSH_WARNING','RETREATING'].includes(this.enemy.state)),
         nightmareMode: this.nightmareMode,
         reducedHorrorIntensity: this.settings.reducedHorrorIntensity,
-        suppressDuringDialogue: this.dialogueController.isActive(),
+        suppressDuringDialogue: this.dialogueController.isActive() || Boolean(this.voiceEncounter) || voiceState.active,
         recentFailures: this.failureCounts[this.chapter] ?? 0,
       });
       if (hEvent) {
         this.fear.addSpike(hEvent.fearDelta);
         if (hEvent.flashNote) this.showHorrorFlash(hEvent.flashNote);
         if (hEvent.type === 'echo_footsteps') {
-          this.audio.playFootstep('mud', false, hEvent.pan);
+          this.audio.playNishiPresence('echo',hEvent.pan,.28);
         } else if (hEvent.type === 'bamboo_sway_gust') {
           this.audio.playFootstep('bamboo', false, hEvent.pan);
         } else if (hEvent.type === 'distant_whisper' && hEvent.whisperText) {
@@ -5044,14 +5056,15 @@ export class GameEngine {
     const renderInfo = this.renderer?.info.render;
     const memInfo = this.renderer?.info.memory;
 
+    const survivalPrompt=this.getSurvivalPrompt();
     this.onHUDUpdate({
       gameState: this.gameState,
       chapter: this.chapter,
       difficulty: this.difficulty,
       nightmareMode: this.nightmareMode,
       objective: this.getCurrentObjective(),
-      missionGuide: this.getMissionGuide(),
-      survivalPrompt:this.getSurvivalPrompt(),
+      missionGuide: this.getMissionGuide(survivalPrompt),
+      survivalPrompt,
       distractionReady:this.canThrowDistraction(),
       distractionCooldown:Math.ceil(this.distractionCooldown),
       fear: Math.round(this.fear.value),
@@ -5116,6 +5129,7 @@ export class GameEngine {
         geometries: memInfo?.geometries ?? 0,
         activeVoices: this.voiceEngine.isMainSpeaking() ? 1 : 0,
         missingAudioCount: this.dialogueController.getMissingAudioCount(),
+        renderScale: this.settings.graphics==='auto'&&!this.isSoftwareGl?this.adaptiveResolution.scale:1,
       },
       voiceDiagnostics: this.voiceEngine.getDiagnostics(),
       fpsLowWarning: this.fpsLowWarning,

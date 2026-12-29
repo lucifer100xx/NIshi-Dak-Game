@@ -501,6 +501,7 @@ export interface HUDSnapshot {
     geometries: number;
     activeVoices: number;
     missingAudioCount: number;
+    renderScale?: number;
   };
   fpsLowWarning: boolean;
   webglError: string | null;

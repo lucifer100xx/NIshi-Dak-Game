@@ -267,51 +267,39 @@ export class HorrorDirector {
       }
     }
 
-    // Track sudden stop for "footsteps continuing briefly after Arif stops" chill
-    if (params.playerSpeed > 1.2) {
-      this.lastStopTimer = 0;
-      this.echoStepPending = true;
-    } else if (this.echoStepPending) {
-      this.lastStopTimer += dt;
-      if (this.lastStopTimer > 0.34 && this.lastStopTimer < 0.56) {
-        this.echoStepPending = false;
-        if (
-          params.chapter !== 'prologue' &&
-          this.checkpointGraceTimer <= 0 &&
-          !params.inSafeZone &&
-          !params.enemyChasing &&
-          !params.isHiding &&
-          !params.suppressDuringDialogue &&
-          ambientScareAllowed(params.fear,Boolean(params.reducedHorrorIntensity)) &&
-          this.echoStepTimer <= 0 &&
-          Math.random() < (params.nightmareMode ? 0.34 : 0.22)
-        ) {
-          this.echoStepTimer = 24;
+    // A safe/recovery/voice window must not queue an echo that fires the instant it ends.
+    const blocked=params.chapter==='prologue'||this.checkpointGraceTimer>0||params.inSafeZone||
+      params.enemyChasing||params.suppressDuringDialogue||params.isHiding||
+      !ambientScareAllowed(params.fear,Boolean(params.reducedHorrorIntensity));
+    if(this.echoStepTimer>0)this.echoStepTimer=Math.max(0,this.echoStepTimer-dt);
+    if(blocked){
+      this.echoStepPending=false;
+      this.lastStopTimer=0;
+      this.cooldown=Math.max(this.cooldown,3);
+      return null;
+    }
+
+    // A genuine stop after movement can produce two wet footsteps, with room to breathe
+    // before the next otherwise independent event. Never overlap an existing apparition.
+    if(params.playerSpeed>1.2){
+      this.lastStopTimer=0;
+      this.echoStepPending=true;
+    }else if(this.echoStepPending){
+      this.lastStopTimer+=dt;
+      if(this.lastStopTimer>=.34){
+        this.echoStepPending=false;
+        if(this.lastStopTimer<=.70&&this.echoStepTimer<=0&&this.quietPhaseTimer<=0&&
+          this.phantomTimer<=0&&this.shadowTimer<=0&&this.reflectionTimer<=0&&
+          Math.random()<(params.nightmareMode?.34:.22)){
+          this.echoStepTimer=24;
+          this.cooldown=Math.max(this.cooldown,params.reducedHorrorIntensity?13:9);
           return {
-            type: 'echo_footsteps',
-            pan: Math.random() > 0.5 ? -0.62 : 0.62,
-            flashNote: {
-              bn: 'তুমি থামার পরেও পেছনে আরও দুটি ভেজা পায়ের শব্দ থেমে গেল...',
-              en: 'Even after you stop, two wet footsteps echo behind you before falling silent...',
-            },
-            fearDelta: params.reducedHorrorIntensity ? 3 : 6,
+            type:'echo_footsteps',pan:Math.random()>.5?-.62:.62,
+            flashNote:{bn:'তুমি থামার পরেও পেছনে আরও দুটি ভেজা পায়ের শব্দ থেমে গেল...',en:'Even after you stop, two wet footsteps echo behind you before falling silent...'},
+            fearDelta:params.reducedHorrorIntensity?3:6,
           };
         }
       }
-    }
-    if (this.echoStepTimer > 0) this.echoStepTimer -= dt;
-
-    // Respect pacing: never stack scares during Prologue, Safe Zones, Active Chases, Hiding, Checkpoint Grace, or Blocking Dialogue
-    if (
-      params.chapter === 'prologue' ||
-      this.checkpointGraceTimer > 0 ||
-      params.inSafeZone ||
-      params.enemyChasing ||
-      params.suppressDuringDialogue ||
-      params.isHiding ||
-      !ambientScareAllowed(params.fear,Boolean(params.reducedHorrorIntensity))
-    ) {
-      return null;
     }
 
     if (this.quietPhaseTimer > 0) {

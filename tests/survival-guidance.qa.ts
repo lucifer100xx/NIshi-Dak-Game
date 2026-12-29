@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {GameEngine} from '../src/game/GameEngine';
+import {CollisionSystem} from '../src/game/CollisionSystem';
+import * as THREE from 'three';
+const collision=new CollisionSystem();
+collision.reset({minX:-30,maxX:110,minZ:-3,maxZ:3});
+const player={position:new THREE.Vector3(0,0,0),isHiding:false,activeHidingSpot:null};
+const enemy={active:true,state:'CHASING',forcedChase:false,calmSeconds:0,detectionReason:'sound',position:new THREE.Vector3(5,0,0),getDistanceTo(p:THREE.Vector3){return this.position.distanceTo(p);}};
+const engine=Object.assign(Object.create(GameEngine.prototype),{chapter:'chapter2',player,enemy,difficulty:'story',assistActive:true,nightmareMode:false,collision,lantern:{isOn:true},currentLevel:{safeZones:[{minX:-30,maxX:-22},{minX:94,maxX:108}]}});
+function add(id:string,x:number,z:number){collision.addHidingSpot({id,type:'enclosed',label:{bn:id,en:id},triggerX:x,triggerZ:z,triggerRadius:1.5,hideX:x,hideZ:z,exitX:x,exitZ:z,peekDir:0});}
+add('occupied',5,0);add('clear shelter',-8,0);
+assert.match(engine.getSurvivalPrompt().en,/Move left.*clear shelter/);
+collision.addCollider({id:'wall',minX:-4,maxX:-3,minZ:-1,maxZ:1,topY:3,active:true});
+assert.doesNotMatch(engine.getSurvivalPrompt().en,/clear shelter/);
+enemy.forcedChase=true;assert.match(engine.getSurvivalPrompt().en,/Sprint right.*94m/);
+add('immediate shelter',.5,0);assert.match(engine.getSurvivalPrompt().en,/Shelter in reach/);
+engine.lantern.isOn=false;assert.match(engine.getSurvivalPrompt().en,/lantern is off/);engine.lantern.isOn=true;
+player.isHiding=true;assert.match(engine.getSurvivalPrompt().en,/douse the lantern now/);
+engine.lantern.isOn=false;enemy.position.set(20,0,0);assert.match(engine.getSurvivalPrompt().en,/Stay still until Nishi leaves/);
+enemy.state='RETREATING';enemy.calmSeconds=28.5;assert.match(engine.getSurvivalPrompt().en,/29s of calm/);
+console.log('Actual GameEngine survival HUD: enemy-side shelter avoidance, blocked paths, scripted route, immediate hide, lantern and calm PASS');
